@@ -108,6 +108,8 @@ export async function POST(req: NextRequest) {
       else if (extMatch === 'pdf') effectiveMime = 'application/pdf'
       else if (extMatch === 'gif') effectiveMime = 'image/gif'
       else if (extMatch === 'heic') effectiveMime = 'image/heic'
+      else if (extMatch === 'heif') effectiveMime = 'image/heif'
+      else if (extMatch === 'avif') effectiveMime = 'image/avif'
       else if (extMatch === 'pptx') effectiveMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
     }
 

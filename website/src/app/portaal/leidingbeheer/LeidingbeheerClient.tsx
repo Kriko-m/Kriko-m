@@ -406,6 +406,15 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
     const file = e.target.files?.[0]
     if (!file || !activePhotoCol) return
 
+    // 1. Client-side grootte controle (iPhone foto's / ProRAW kunnen makkelijk > 10 MB zijn)
+    const MAX_MB = 10
+    if (file.size > MAX_MB * 1024 * 1024) {
+      showToast(`Foto is te groot (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximaal ${MAX_MB} MB toegestaan. Maak evt. een screenshot van de foto om te uploaden.`, 'error')
+      if (e.target) e.target.value = ''
+      setActivePhotoCol(null)
+      return
+    }
+
     setUploadingCol(activePhotoCol)
     try {
       const formData = new FormData()
@@ -420,12 +429,24 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
         body: formData,
       })
 
-      if (!res.ok) {
-        const errData = await res.json()
-        throw new Error(errData.error || 'Upload mislukt')
+      // Veilig de response parsen (voorkomt Safari "The string did not match the expected pattern" bij HTML foutpagina's)
+      const resText = await res.text()
+      let data: any = {}
+      try {
+        data = JSON.parse(resText)
+      } catch {
+        // Indien geen JSON (bv. 413 Payload Too Large HTML of server crash)
+        throw new Error(
+          res.status === 413
+            ? 'Foto is te groot voor de server (max 10 MB).'
+            : 'Serverfout bij uploaden foto. Probeer een kleiner formaat of screenshot.'
+        )
       }
 
-      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Upload mislukt')
+      }
+
       const newPhotos = { ...photos, [activePhotoCol]: data.url }
       setPhotos(newPhotos)
       setHasUnsavedChanges(true)
@@ -519,7 +540,7 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
         type="file"
         ref={fileInputRef}
         onChange={handlePhotoFileChange}
-        accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/avif,.jpg,.jpeg,.png,.webp,.heic,.avif"
+        accept="image/*,.heic,.heif"
         style={{ display: 'none' }}
       />
 
