@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 export interface ToastState {
   text: string
@@ -13,14 +13,25 @@ interface Props {
   duration?: number
 }
 
+/**
+ * Melding rechtsonder. Deze component regelt zelf wanneer de melding verdwijnt:
+ * callers zetten alleen `toast` en geven `onClose` mee, zonder eigen setTimeout
+ * (een eigen timer kan een nieuwere melding te vroeg wegvegen).
+ */
 export default function PortaalToast({ toast, onClose, duration = 3500 }: Props) {
+  // onClose is meestal een inline functie (nieuw bij elke render). Via een ref hangt de
+  // timer daar niet van af: anders startte hij bij elke render van de parent opnieuw.
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
   useEffect(() => {
     if (!toast) return
-    const timer = setTimeout(() => {
-      onClose()
-    }, duration)
+    // Een nieuw toast-object (ook met dezelfde tekst) start een nieuwe timer.
+    const timer = setTimeout(() => onCloseRef.current(), duration)
     return () => clearTimeout(timer)
-  }, [toast, onClose, duration])
+  }, [toast, duration])
 
   if (!toast) return null
 
