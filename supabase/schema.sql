@@ -1,236 +1,330 @@
--- ============================================================
---  Scouts Kriko-M — Supabase Database Schema
---  Voer dit script uit in Supabase → SQL Editor → New query
--- ============================================================
+-- ============================================================================
+--  Scouts Kriko-M: volledig databaseschema (Supabase / PostgreSQL)
+--
+--  DIT BESTAND IS DE BRON VAN WAARHEID. Het beschrijft de live database zoals
+--  ze nu is, en bouwt ze op een LEGE database volledig opnieuw op (tabellen,
+--  standaardwaarden, constraints, indexen, RLS-policies, trigger, buckets).
+--
+--  Stand: live database van 2026-12-09, NA migrations/20261209_opkuis.sql.
+--  Elke nieuwe migratie in migrations/ moet hier ook verwerkt worden.
+--
+--  NIET op de live database draaien: alles bestaat daar al.
+--  Bevat geen persoonsgegevens, geen echte tokens en geen inhoud
+--  (alleen één lege settings-rij).
+-- ============================================================================
 
 
--- ── 1. SITE-INSTELLINGEN ────────────────────────────────────
--- Eén rij met alle configuratie van de site.
+-- ── Extensies ───────────────────────────────────────────────────────────────
+-- Standaard aanwezig in elk Supabase-project (schema "extensions"):
+-- pgcrypto, uuid-ossp, pg_stat_statements, supabase_vault.
+-- gen_random_uuid() hieronder zit in PostgreSQL zelf; geen extensie nodig.
 
-CREATE TABLE settings (
-  id              INTEGER PRIMARY KEY DEFAULT 1,
-  scouts_year     TEXT    NOT NULL DEFAULT '2026-2027',
-  bank_iban       TEXT    NOT NULL DEFAULT '',
-  bank_bic        TEXT    NOT NULL DEFAULT '',
-  bank_holder     TEXT    NOT NULL DEFAULT '',
-  contact_email   TEXT    NOT NULL DEFAULT '',
-  webshop_email   TEXT    NOT NULL DEFAULT 'vicverhaegen4@gmail.com',
-  contact_phone   TEXT    NOT NULL DEFAULT '',
-  contact_address TEXT    NOT NULL DEFAULT '',
-  alert_message   TEXT    NOT NULL DEFAULT '',
-  alert_active    BOOLEAN NOT NULL DEFAULT false,
-  reg_fee_first   NUMERIC(8,2) NOT NULL DEFAULT 50.00,
-  reg_fee_extra   NUMERIC(8,2) NOT NULL DEFAULT 45.00,
-  home_leiding_foto TEXT  NOT NULL DEFAULT '/images/leiding_25-26.jpg',
-  portal_backgrounds JSONB NOT NULL DEFAULT '{}',
-  -- Takken-configuratie als JSON (naam, leeftijd, leiding, activiteiten, ...)
-  takken          JSONB   NOT NULL DEFAULT '{}',
+
+-- ── Rechten ─────────────────────────────────────────────────────────────────
+-- Supabase geeft anon, authenticated en service_role standaard ALLE rechten op
+-- nieuwe tabellen in "public". RLS (staat op elke tabel aan) bepaalt dus wat
+-- anon/authenticated echt mogen. De app zelf gebruikt server-side de
+-- service_role-sleutel; die negeert RLS.
+--
+-- Supabase-project-instelling (beheerd door Supabase, niet zelf aanmaken):
+-- functie public.rls_auto_enable() + event trigger zetten RLS automatisch aan
+-- op elke nieuwe tabel in "public".
+
+
+-- ============================================================================
+--  1. SETTINGS: één rij (id = 1) met alle site-instellingen
+-- ============================================================================
+CREATE TABLE public.settings (
+  id                              integer       NOT NULL DEFAULT 1,
+  scouts_year                     text          NOT NULL DEFAULT '2026-2027',  -- actief werkjaar
+  bank_iban                       text          NOT NULL DEFAULT '',
+  bank_bic                        text          NOT NULL DEFAULT '',
+  bank_holder                     text          NOT NULL DEFAULT '',
+  contact_email                   text          NOT NULL DEFAULT '',
+  contact_phone                   text          NOT NULL DEFAULT '',
+  contact_address                 text          NOT NULL DEFAULT '',
+  reg_fee_first                   numeric(8,2)  NOT NULL DEFAULT 50.00,        -- lidgeld
+  -- Per tak: name, email, description, photo, whatsapp_url, leaders[]
+  -- (+ sleutels "groepsleiding" en "opslag" met enkel leaders/photo).
+  takken                          jsonb         NOT NULL DEFAULT '{}'::jsonb,
+  leiding_ics_token               text          NOT NULL DEFAULT '',           -- geheim: /api/leiding/ics/[token]
+  home_leiding_foto               text          NOT NULL DEFAULT '/images/leiding_25-26.jpg',
+  webshop_email                   text          NOT NULL DEFAULT '',           -- ontvangt bestelmeldingen
+  groepsleiding_ics_token         text          NOT NULL DEFAULT '',           -- geheim: /api/groepsleiding/ics/[token]
+  webshop_financial_email         text          NOT NULL DEFAULT 'financieel@kriko-m.be',
+  webshop_phone                   text          NOT NULL DEFAULT '',           -- uniformverantwoordelijke
+  -- LEGACY: vroeger vergaarbak voor velden zonder kolom. Blijft leeg dankzij
+  -- de trigger hieronder; mag weg zodra de code niet meer naar deze kolom schrijft.
+  portal_backgrounds              jsonb         NOT NULL DEFAULT '{}'::jsonb,
+  webshop_enable_customer_email   boolean       NOT NULL DEFAULT true,
+  webshop_enable_financial_email  boolean       NOT NULL DEFAULT true,
+  webshop_enable_team_email       boolean       NOT NULL DEFAULT true,
+  home_title_leiding              text          NOT NULL DEFAULT '',
+  home_subtitle_leiding           text          NOT NULL DEFAULT '',
+  home_title_groepsleiding        text          NOT NULL DEFAULT '',
+  home_subtitle_groepsleiding     text          NOT NULL DEFAULT '',
+  portal_login_foto               text          NOT NULL DEFAULT '',
+  CONSTRAINT settings_pkey       PRIMARY KEY (id),
   CONSTRAINT settings_single_row CHECK (id = 1)
 );
 
--- Vul de standaardwaarden in
-INSERT INTO settings (id, scouts_year, bank_iban, bank_bic, bank_holder,
-  contact_email, webshop_email, contact_phone, contact_address,
-  alert_message, alert_active, reg_fee_first, reg_fee_extra, home_leiding_foto, portal_backgrounds, takken)
-VALUES (1,
-  '2026-2027',
-  'BE76 1234 5678 9012', 'KRIKOBE2B', 'Scouts Kriko-M vzw',
-  'groepsleiding@kriko-m.be', 'vicverhaegen4@gmail.com', '+32 3 776 00 00', 'Industriepark-Noord 33, 9100 Sint-Niklaas',
-  'Welkom op de nieuwe website van Scouts Kriko-M!', true,
-  50.00, 45.00,
-  '/images/leiding_25-26.jpg', '{}'::jsonb,
-  '{
-    "kapoenen":   {"name":"Kapoenen",   "age_range":"6 - 8 jaar",   "school_year":"1e & 2e leerjaar",              "email":"kapoenenleiding@kriko-m.be",   "class":"kapoenen"},
-    "welpen":     {"name":"Welpen",     "age_range":"8 - 11 jaar",  "school_year":"3e, 4e & 5e leerjaar",         "email":"welpenleiding@kriko-m.be",     "class":"welpen"},
-    "jonggivers": {"name":"Jonggivers", "age_range":"11 - 14 jaar", "school_year":"6e leerjaar, 1e & 2e middelbaar","email":"jonggiverleiding@kriko-m.be", "class":"jonggivers"},
-    "givers":     {"name":"Givers",     "age_range":"14 - 17 jaar", "school_year":"3e, 4e & 5e middelbaar",       "email":"giverleiding@kriko-m.be",      "class":"givers"}
-  }'::jsonb
+-- TIJDELIJK (zie migrations/20261209_opkuis.sql): verhuist velden die de code
+-- nog in portal_backgrounds schrijft naar hun eigen kolom.
+CREATE FUNCTION public.settings_move_legacy_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  pb jsonb := COALESCE(NEW.portal_backgrounds, '{}'::jsonb);
+BEGIN
+  IF jsonb_typeof(pb) <> 'object' THEN
+    RETURN NEW;
+  END IF;
+
+  IF pb ? 'webshop_enable_customer_email' THEN
+    NEW.webshop_enable_customer_email := COALESCE((pb->>'webshop_enable_customer_email')::boolean, true);
+  END IF;
+  IF pb ? 'webshop_enable_financial_email' THEN
+    NEW.webshop_enable_financial_email := COALESCE((pb->>'webshop_enable_financial_email')::boolean, true);
+  END IF;
+  IF pb ? 'webshop_enable_team_email' THEN
+    NEW.webshop_enable_team_email := COALESCE((pb->>'webshop_enable_team_email')::boolean, true);
+  END IF;
+
+  IF pb ? 'home_title_leiding'          THEN NEW.home_title_leiding          := COALESCE(pb->>'home_title_leiding', '');          END IF;
+  IF pb ? 'home_subtitle_leiding'       THEN NEW.home_subtitle_leiding       := COALESCE(pb->>'home_subtitle_leiding', '');       END IF;
+  IF pb ? 'home_title_groepsleiding'    THEN NEW.home_title_groepsleiding    := COALESCE(pb->>'home_title_groepsleiding', '');    END IF;
+  IF pb ? 'home_subtitle_groepsleiding' THEN NEW.home_subtitle_groepsleiding := COALESCE(pb->>'home_subtitle_groepsleiding', ''); END IF;
+  IF pb ? 'portal_login_foto'           THEN NEW.portal_login_foto           := COALESCE(pb->>'portal_login_foto', '');           END IF;
+
+  IF pb ? 'bank_iban'     THEN NEW.bank_iban     := COALESCE(pb->>'bank_iban', NEW.bank_iban);         END IF;
+  IF pb ? 'bank_holder'   THEN NEW.bank_holder   := COALESCE(pb->>'bank_holder', NEW.bank_holder);     END IF;
+  IF pb ? 'webshop_phone' THEN NEW.webshop_phone := COALESCE(pb->>'webshop_phone', NEW.webshop_phone); END IF;
+
+  NEW.portal_backgrounds := pb - ARRAY[
+    'webshop_enable_customer_email', 'webshop_enable_financial_email', 'webshop_enable_team_email',
+    'home_title_leiding', 'home_subtitle_leiding', 'home_title_groepsleiding', 'home_subtitle_groepsleiding',
+    'portal_login_foto', 'bank_iban', 'bank_holder', 'webshop_phone'
+  ];
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER settings_move_legacy_fields
+  BEFORE INSERT OR UPDATE ON public.settings
+  FOR EACH ROW EXECUTE FUNCTION public.settings_move_legacy_fields();
+
+-- De enige rij, met nieuwe willekeurige ICS-tokens. Echte waarden (IBAN,
+-- e-mails, takken, ...) vul je in via het portaal.
+INSERT INTO public.settings (id, leiding_ics_token, groepsleiding_ics_token)
+VALUES (1, replace(gen_random_uuid()::text, '-', ''), replace(gen_random_uuid()::text, '-', ''));
+
+
+-- ============================================================================
+--  2. SITE_CONTENT: bewerkbare teksten en foto's van de publieke site
+--     key = "<pagina>.<blok>", bv. "home.welcome_title"
+-- ============================================================================
+CREATE TABLE public.site_content (
+  key         text  NOT NULL,
+  page        text  NOT NULL,
+  section     text  NOT NULL,
+  title       text,
+  content     text,
+  image_url   text,
+  updated_at  timestamptz DEFAULT now(),
+  updated_by  text,
+  CONSTRAINT site_content_pkey PRIMARY KEY (key)
 );
 
 
--- ── 2. KALENDER ─────────────────────────────────────────────
-
-CREATE TABLE calendar (
-  id          TEXT    PRIMARY KEY DEFAULT 'cal_' || gen_random_uuid(),
-  title       TEXT    NOT NULL,
-  date        DATE    NOT NULL,
-  time        TEXT    NOT NULL DEFAULT '',
-  location    TEXT    NOT NULL DEFAULT '',
-  description TEXT    NOT NULL DEFAULT '',
-  tak         TEXT    NOT NULL DEFAULT 'groep' CHECK (tak IN ('groep','kapoenen','welpen','jonggivers','givers')),
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+-- ============================================================================
+--  3. CALENDAR: één tabel voor de 3 agenda's; zichtbaarheid via audience-tags
+--     'groep' = publiek (website + /api/kalender/ics)
+--     'grl'   = enkel groepsleiding
+--     overige = leiding (leiding, kapoenen, welpen, jonggivers, givers)
+-- ============================================================================
+CREATE TABLE public.calendar (
+  id                  text        NOT NULL DEFAULT ('cal_' || gen_random_uuid()),
+  title               text        NOT NULL,
+  date                date        NOT NULL,
+  time                text        NOT NULL DEFAULT '',
+  location            text        NOT NULL DEFAULT '',
+  description         text        NOT NULL DEFAULT '',
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  werkjaar            text        NOT NULL DEFAULT '',
+  audience            text[]      NOT NULL DEFAULT '{}'::text[],
+  is_evenement        boolean     NOT NULL DEFAULT false,
+  document_url        text                 DEFAULT '',
+  datum_tot           date,                                    -- einddatum (meerdaags), anders NULL
+  facebook_event_url  text,
+  external_link_url   text,
+  banner_image        text                 DEFAULT '',
+  facebook_post_url   text,
+  icon                text,
+  CONSTRAINT calendar_pkey PRIMARY KEY (id),
+  CONSTRAINT calendar_audience_valid CHECK (
+    audience <@ ARRAY['leiding', 'kapoenen', 'welpen', 'jonggivers', 'givers', 'groep', 'grl']::text[]
+  )
 );
 
-INSERT INTO calendar (id, title, date, time, location, description) VALUES
-  ('cal_1', 'Startdag Scoutsjaar',    '2026-09-06', '14:00 - 17:00', 'Scoutslokalen, Industriepark-Noord', 'De allereerste scoutsvergadering van het nieuwe jaar!'),
-  ('cal_2', 'Kriko Dia-avond',        '2026-10-17', '19:00 - 22:30', 'Parochiecentrum Sint-Niklaas',        'Gezellige dia-avond met de leukste foto''s van de zomerkampen.'),
-  ('cal_3', 'Jaarlijkse BBQ & Eetdag','2026-11-15', '11:30 - 19:30', 'Grote Speelzaal College',             'Kom smullen op onze heerlijke jaarlijkse eetdag.');
+CREATE INDEX calendar_audience_idx ON public.calendar USING gin (audience);
+CREATE INDEX calendar_werkjaar_idx ON public.calendar USING btree (werkjaar);
 
 
--- ── 3. KRIKO ECHO''S (nieuwsbrieven) ────────────────────────
-
-CREATE TABLE echos (
-  id          TEXT    PRIMARY KEY DEFAULT 'echo_' || gen_random_uuid(),
-  title       TEXT    NOT NULL,
-  month       SMALLINT NOT NULL CHECK (month BETWEEN 1 AND 12),
-  year        SMALLINT NOT NULL,
-  tak         TEXT    NOT NULL CHECK (tak IN ('kapoenen','welpen','jonggivers','givers')),
-  file_name   TEXT    NOT NULL,
-  approved    BOOLEAN NOT NULL DEFAULT false,
-  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+-- ============================================================================
+--  4. ECHOS: Kriko Echo (PDF per tak per maand), bestanden in bucket "echos"
+-- ============================================================================
+CREATE TABLE public.echos (
+  id           text        NOT NULL DEFAULT ('echo_' || gen_random_uuid()),
+  title        text        NOT NULL,
+  month        smallint    NOT NULL,
+  year         smallint    NOT NULL,
+  tak          text        NOT NULL,
+  file_name    text        NOT NULL,
+  approved     boolean     NOT NULL DEFAULT false,   -- goedgekeurd door groepsleiding
+  uploaded_at  timestamptz NOT NULL DEFAULT now(),
+  werkjaar     text        NOT NULL DEFAULT '',
+  CONSTRAINT echos_pkey PRIMARY KEY (id),
+  CONSTRAINT echos_month_check CHECK (month >= 1 AND month <= 12),
+  CONSTRAINT echos_tak_check CHECK (tak = ANY (ARRAY['kapoenen', 'welpen', 'jonggivers', 'givers']))
 );
 
-
--- ── 4. WEBSHOP PRODUCTEN ────────────────────────────────────
-
-CREATE TABLE shop_products (
-  id          TEXT    PRIMARY KEY DEFAULT 'item_' || gen_random_uuid(),
-  name        TEXT    NOT NULL,
-  price       NUMERIC(8,2) NOT NULL,
-  description TEXT    NOT NULL DEFAULT '',
-  sizes       TEXT[]  NOT NULL DEFAULT '{}',
-  image       TEXT    NOT NULL DEFAULT '',
-  category    TEXT    NOT NULL DEFAULT 'kledij',
-  active      BOOLEAN NOT NULL DEFAULT true,
-  sort_order  INTEGER NOT NULL DEFAULT 0
-);
-
-INSERT INTO shop_products (id, name, price, description, sizes, image, category, active, sort_order) VALUES
-  ('item_1', 'Kriko-M T-shirt (Bordeaux)', 12.00,
-   'Het officiële Kriko-M scouts t-shirt van stevig bordeaux katoen.',
-   ARRAY['6 jaar','8 jaar','10 jaar','12 jaar','XS','S','M','L','XL'],
-   '/images/shop/tshirt.jpg', 'kledij', true, 1),
-  ('item_2', 'Kriko-M Trui (Comfortabele Hoodie)', 28.00,
-   'Onze heerlijke, warme bordeaux scouts hoodie met capuchon en buidelzak.',
-   ARRAY['8 jaar','10 jaar','12 jaar','XS','S','M','L','XL','XXL'],
-   '/images/shop/hoodie.jpg', 'kledij', true, 2),
-  ('item_3', 'Kriko-M Groepsdas', 10.00,
-   'De officiële tweekleurige groepsdas van Kriko-M (bordeaux met beige boordje).',
-   ARRAY['Eén maat'],
-   '/images/shop/das.jpg', 'uniform', true, 3),
-  ('item_4', 'Kriko Jaarkenteken', 2.00,
-   'Het nieuwste jaarkenteken van Scouts en Gidsen Vlaanderen.',
-   ARRAY['Standaard'],
-   '/images/shop/kenteken.jpg', 'accessoires', true, 4);
+CREATE INDEX echos_werkjaar_idx ON public.echos USING btree (werkjaar);
 
 
--- ── 5. BESTELLINGEN ─────────────────────────────────────────
-
-CREATE SEQUENCE order_number_seq START 1;
-
-CREATE TABLE orders (
-  id              TEXT    PRIMARY KEY DEFAULT 'ord_' || gen_random_uuid(),
-  order_number    INTEGER NOT NULL UNIQUE DEFAULT nextval('order_number_seq'),
-  order_ref       TEXT    GENERATED ALWAYS AS ('WEB-' || LPAD(order_number::text, 4, '0')) STORED,
-  status          TEXT    NOT NULL DEFAULT 'pending'
-                          CHECK (status IN ('pending','waiting_approval','paid','completed','cancelled')),
-  customer_name   TEXT    NOT NULL,
-  child_name      TEXT    NOT NULL DEFAULT '',
-  child_tak       TEXT    NOT NULL DEFAULT '',
-  email           TEXT    NOT NULL,
-  items           JSONB   NOT NULL DEFAULT '[]',
-  total           NUMERIC(10,2) NOT NULL DEFAULT 0,
-  communication   TEXT    NOT NULL DEFAULT '',
-  parent_id       UUID    REFERENCES auth.users(id) ON DELETE SET NULL,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX orders_status_idx    ON orders(status);
-CREATE INDEX orders_email_idx     ON orders(email);
-CREATE INDEX orders_parent_id_idx ON orders(parent_id);
-
-
--- ── 6. KAMPEN ───────────────────────────────────────────────
-
-CREATE TABLE kampen (
-  id                    TEXT    PRIMARY KEY DEFAULT 'kamp_' || gen_random_uuid(),
-  naam                  TEXT    NOT NULL,
-  tak                   TEXT    NOT NULL CHECK (tak IN ('kapoenen','welpen','jonggivers','givers','alle')),
-  datum_van             DATE    NOT NULL,
-  datum_tot             DATE    NOT NULL,
-  locatie               TEXT    NOT NULL DEFAULT '',
-  beschrijving          TEXT    NOT NULL DEFAULT '',
-  open_voor_inschrijving BOOLEAN NOT NULL DEFAULT false,
-  prijs                 NUMERIC(8,2) NOT NULL DEFAULT 0,
-  foto                  TEXT    NOT NULL DEFAULT '',
-  -- Paklijst als JSON: [{ categorie: string, items: string[] }]
-  paklijst              JSONB   NOT NULL DEFAULT '[]',
-  briefadres            TEXT    NOT NULL DEFAULT '',
-  contact_info          TEXT    NOT NULL DEFAULT '',
-  aangemaakt_op         TIMESTAMPTZ NOT NULL DEFAULT now(),
-  aangemaakt_door       TEXT    NOT NULL DEFAULT ''
-);
-
-CREATE INDEX kampen_tak_idx  ON kampen(tak);
-CREATE INDEX kampen_date_idx ON kampen(datum_van);
-
-
--- ── 7. KAMP BESTANDEN ───────────────────────────────────────
-
-CREATE TABLE kamp_bestanden (
-  id          TEXT    PRIMARY KEY DEFAULT 'best_' || gen_random_uuid(),
-  kamp_id     TEXT    NOT NULL REFERENCES kampen(id) ON DELETE CASCADE,
-  type        TEXT    NOT NULL CHECK (type IN ('paklijst_pdf','uitnodiging','infobrief','overige')),
-  naam        TEXT    NOT NULL,
-  file_name   TEXT    NOT NULL,
-  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX kamp_bestanden_kamp_idx ON kamp_bestanden(kamp_id);
-
-
--- ── 8. CONTACTBERICHTEN ────────────────────────────────────
-
-CREATE TABLE messages (
-  id         TEXT    PRIMARY KEY DEFAULT 'msg_' || gen_random_uuid(),
-  name       TEXT    NOT NULL,
-  email      TEXT    NOT NULL,
-  subject    TEXT    NOT NULL DEFAULT '',
-  message    TEXT    NOT NULL,
-  read       BOOLEAN NOT NULL DEFAULT false,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+-- ============================================================================
+--  5. SHOP_PRODUCTS: artikelen van de webwinkel
+--     stock = {"<maat>": aantal}; artikel zonder maat gebruikt sleutel "default"
+-- ============================================================================
+CREATE TABLE public.shop_products (
+  id           text          NOT NULL DEFAULT ('item_' || gen_random_uuid()),
+  name         text          NOT NULL,
+  price        numeric(8,2)  NOT NULL,
+  description  text          NOT NULL DEFAULT '',
+  sizes        text[]        NOT NULL DEFAULT '{}'::text[],
+  image        text          NOT NULL DEFAULT '',
+  category     text          NOT NULL DEFAULT 'kledij',
+  active       boolean       NOT NULL DEFAULT true,
+  sort_order   integer       NOT NULL DEFAULT 0,
+  stock        jsonb         NOT NULL DEFAULT '{}'::jsonb,
+  CONSTRAINT shop_products_pkey PRIMARY KEY (id)
 );
 
 
--- ── 9. VERSLAGEN ───────────────────────────────────────────
+-- ============================================================================
+--  6. ORDERS: accountloze bestellingen
+--     order_ref = betaalmededeling "KM-0001" (vrije mededeling, bewuste keuze)
+-- ============================================================================
+CREATE SEQUENCE public.order_number_seq START 1;
 
-CREATE TABLE verslagen (
-  id          TEXT    PRIMARY KEY DEFAULT 'vers_' || gen_random_uuid(),
-  title       TEXT    NOT NULL,
-  tak         TEXT    NOT NULL CHECK (tak IN ('kapoenen','welpen','jonggivers','givers','alle')),
-  date        DATE    NOT NULL,
-  content     TEXT    NOT NULL DEFAULT '',
-  author      TEXT    NOT NULL DEFAULT '',
-  published   BOOLEAN NOT NULL DEFAULT false,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+CREATE TABLE public.orders (
+  id              text           NOT NULL DEFAULT ('ord_' || gen_random_uuid()),
+  order_number    integer        NOT NULL DEFAULT nextval('public.order_number_seq'::regclass),
+  status          text           NOT NULL DEFAULT 'niet_betaald',
+  customer_name   text           NOT NULL,
+  child_name      text           NOT NULL DEFAULT '',
+  child_tak       text           NOT NULL DEFAULT '',
+  email           text           NOT NULL DEFAULT '',   -- optioneel: '' als enkel gsm opgegeven
+  items           jsonb          NOT NULL DEFAULT '[]'::jsonb,
+  total           numeric(10,2)  NOT NULL DEFAULT 0,
+  communication   text           NOT NULL DEFAULT '',
+  created_at      timestamptz    NOT NULL DEFAULT now(),
+  payment_method  text           NOT NULL DEFAULT 'overschrijving',
+  order_ref       text GENERATED ALWAYS AS ('KM-' || lpad(order_number::text, 4, '0')) STORED,
+  phone           text           NOT NULL DEFAULT '',
+  stock_deducted  boolean        NOT NULL DEFAULT false, -- voorkomt dubbele voorraad-aftrek
+  CONSTRAINT orders_pkey PRIMARY KEY (id),
+  CONSTRAINT orders_order_number_key UNIQUE (order_number),
+  CONSTRAINT orders_status_check CHECK (status IN ('niet_betaald', 'betaald', 'afgehaald')),
+  CONSTRAINT orders_payment_method_check CHECK (payment_method IN ('overschrijving', 'cash'))
+);
+
+CREATE INDEX orders_email_idx  ON public.orders USING btree (email);
+CREATE INDEX orders_status_idx ON public.orders USING btree (status);
+
+
+-- ============================================================================
+--  7. PORTAL_RESOURCES: documenten & snelkoppelingen in het leidingsportaal
+-- ============================================================================
+CREATE TABLE public.portal_resources (
+  id           text        NOT NULL DEFAULT ('res_' || gen_random_uuid()),
+  type         text        NOT NULL,
+  category     text        NOT NULL DEFAULT 'Algemeen',
+  label        text        NOT NULL,
+  description  text        NOT NULL DEFAULT '',
+  url          text        NOT NULL DEFAULT '',
+  icon         text        NOT NULL DEFAULT 'fa-solid fa-file',
+  sort_order   integer     NOT NULL DEFAULT 0,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT portal_resources_pkey PRIMARY KEY (id),
+  CONSTRAINT portal_resources_type_check CHECK (type = ANY (ARRAY['quicklink', 'document']))
 );
 
 
--- ============================================================
+-- ============================================================================
 --  ROW LEVEL SECURITY
--- ============================================================
+--  Staat op elke tabel aan. Geen policy = geen toegang voor anon/authenticated.
+--  orders heeft bewust GEEN policy: alleen de server (service_role) leest en schrijft.
+-- ============================================================================
+ALTER TABLE public.settings          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.site_content      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.calendar          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.echos             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shop_products     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.orders            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.portal_resources  ENABLE ROW LEVEL SECURITY;
 
-ALTER TABLE settings           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE calendar           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE echos              ENABLE ROW LEVEL SECURITY;
-ALTER TABLE shop_products      ENABLE ROW LEVEL SECURITY;
-ALTER TABLE orders             ENABLE ROW LEVEL SECURITY;
-ALTER TABLE kampen             ENABLE ROW LEVEL SECURITY;
-ALTER TABLE kamp_bestanden     ENABLE ROW LEVEL SECURITY;
-ALTER TABLE messages           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE verslagen          ENABLE ROW LEVEL SECURITY;
+-- LET OP (2026-12-09): deze policy laat iedereen met de publieke anon-sleutel
+-- de volledige rij lezen, ICS-tokens inbegrepen. Wordt aangepakt in de
+-- beveiligingsmigratie (sessie beveiliging); daarna hier bijwerken.
+CREATE POLICY "Publiek: settings lezen" ON public.settings
+  AS PERMISSIVE FOR SELECT TO public
+  USING (true);
 
--- Publiek leesbaar (anon mag lezen)
-CREATE POLICY "Publiek: settings lezen"      ON settings      FOR SELECT USING (true);
-CREATE POLICY "Publiek: kalender lezen"      ON calendar      FOR SELECT USING (true);
-CREATE POLICY "Publiek: echos lezen"         ON echos         FOR SELECT USING (approved = true);
-CREATE POLICY "Publiek: shop lezen"          ON shop_products FOR SELECT USING (active = true);
-CREATE POLICY "Publiek: kampen lezen"        ON kampen        FOR SELECT USING (true);
-CREATE POLICY "Publiek: kamp bestanden"      ON kamp_bestanden FOR SELECT USING (true);
+CREATE POLICY "Public read access for site_content" ON public.site_content
+  AS PERMISSIVE FOR SELECT TO public
+  USING (true);
 
--- Contactberichten: iedereen mag schrijven (anoniem contactformulier)
-CREATE POLICY "Iedereen mag contact sturen"  ON messages FOR INSERT WITH CHECK (true);
+CREATE POLICY "Leiding write access for site_content" ON public.site_content
+  AS PERMISSIVE FOR ALL TO authenticated
+  USING (((auth.jwt() -> 'app_metadata') ->> 'role') = ANY (ARRAY['admin', 'groepsleiding']))
+  WITH CHECK (((auth.jwt() -> 'app_metadata') ->> 'role') = ANY (ARRAY['admin', 'groepsleiding']));
 
--- Alles wat hierboven niet gedekt is, verloopt via de service_role key
--- (server-side API routes) — die bypassen RLS automatisch.
+CREATE POLICY "Publiek: kalender lezen" ON public.calendar
+  AS PERMISSIVE FOR SELECT TO public
+  USING ('groep' = ANY (audience));
 
+CREATE POLICY "Publiek: echos lezen" ON public.echos
+  AS PERMISSIVE FOR SELECT TO public
+  USING (approved = true);
+
+CREATE POLICY "Publiek: shop lezen" ON public.shop_products
+  AS PERMISSIVE FOR SELECT TO public
+  USING (active = true);
+
+-- LET OP (2026-12-09): ook anon kan alle documentlinks lezen. Zie beveiligingsmigratie.
+CREATE POLICY "Leiding: portal_resources lezen" ON public.portal_resources
+  AS PERMISSIVE FOR SELECT TO public
+  USING (true);
+
+
+-- ============================================================================
+--  STORAGE-BUCKETS
+--  Alle drie publiek leesbaar via URL, zonder grootte- of typelimiet.
+--  Geen policies op storage.objects: alleen de server (service_role) uploadt
+--  en verwijdert. Bestanden staan in de root van elke bucket.
+--
+--  De namen "kamp-*" zijn historisch (kampfeature bestaat niet meer) maar
+--  worden bewust behouden: hernoemen = alle bestanden verplaatsen en elke
+--  opgeslagen URL in de database aanpassen.
+--    echos           PDF's van de Kriko Echo
+--    kamp-fotos      alle foto's (tak-, leiding-, home-, login-, activiteit- en productfoto's)
+--    kamp-bestanden  overige geüploade bestanden (bv. documenten bij activiteiten)
+-- ============================================================================
+INSERT INTO storage.buckets (id, name, public) VALUES
+  ('echos',          'echos',          true),
+  ('kamp-fotos',     'kamp-fotos',     true),
+  ('kamp-bestanden', 'kamp-bestanden', true)
+ON CONFLICT (id) DO NOTHING;

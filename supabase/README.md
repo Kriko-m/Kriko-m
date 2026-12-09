@@ -1,0 +1,40 @@
+# Database (Supabase)
+
+| Bestand | Wat |
+|---|---|
+| `schema.sql` | **Bron van waarheid.** Beschrijft de live database volledig: tabellen, standaardwaarden, constraints, indexen, RLS-policies, triggers en storage-buckets. Bouwt een lege database volledig op. Draai het niet op de live database. |
+| `migrations/JJJJMMDD_onderwerp.sql` | Eén bestand per wijziging aan de live database, op datum. |
+
+## Een wijziging aan de database doorvoeren
+
+1. Schrijf een nieuw bestand `migrations/JJJJMMDD_onderwerp.sql`. Twee op dezelfde dag? Geef het tweede bestand een `b` na de datum (bv. `20261209b_...`).
+   - Bovenaan in gewone taal: wat het doet en waarom.
+   - Zet alles in `BEGIN; … COMMIT;`, zodat er niets halfwegs blijft hangen.
+   - Maak het idempotent waar het kan (`IF NOT EXISTS`, `DROP … IF EXISTS`), zodat opnieuw draaien geen kwaad kan.
+   - Wordt er data verwijderd? Controleer dat eerst en stop met `RAISE EXCEPTION` als er iets verloren zou gaan.
+2. Verwerk dezelfde wijziging in **`schema.sql`**, zodat dat bestand de database blijft beschrijven zoals ze na de migratie is.
+3. Draai de migratie **met de hand**: Supabase → **SQL Editor** → **New query** → plak het hele bestand → **Run**.
+   `npx supabase db push` gebruikt deze bestanden **niet**.
+4. Controleer het resultaat, bv. door de structuur opnieuw op te vragen (`information_schema.columns`, `pg_policies`, `pg_constraint`).
+5. Commit de migratie en `schema.sql` samen.
+
+## Regels
+
+- **Geen persoonsgegevens** in SQL-bestanden (namen, gsm-nummers, e-mails van personen, echte tokens). De GitHub-repo is publiek.
+- De app praat server-side met de database via de **service_role**-sleutel (die negeert RLS). RLS-policies zijn een extra slot voor wie de publieke anon-sleutel gebruikt: geef anon alleen leesrechten op wat echt publiek is.
+- Wijzig nooit een migratie die al gedraaid is. Een correctie wordt een nieuwe migratie.
+- Lokaal (`website/.env.local`) wijst naar de **productiedatabase**. Test geen schrijfacties lokaal.
+
+## Overzicht
+
+| Tabel | Inhoud |
+|---|---|
+| `settings` | één rij (`id = 1`): werkjaar, bankgegevens, e-mails, takken + leiding (JSONB), ICS-tokens, webshop- en portaalinstellingen |
+| `site_content` | bewerkbare teksten en foto's van de publieke site (`key = pagina.blok`) |
+| `calendar` | alle activiteiten; zichtbaarheid via `audience`-tags (`groep` = publiek, `grl` = enkel groepsleiding) |
+| `echos` | Kriko Echo per tak per maand (PDF in bucket `echos`) |
+| `shop_products` | webwinkelartikelen + voorraad (`stock` JSONB per maat) |
+| `orders` | bestellingen: status `niet_betaald` → `betaald` → `afgehaald`, betaalwijze `overschrijving` of `cash` |
+| `portal_resources` | documenten en snelkoppelingen in het portaal |
+
+Storage-buckets: `echos`, `kamp-fotos` (alle foto's), `kamp-bestanden` (overige bestanden). De `kamp-`namen zijn historisch maar blijven zo: hernoemen betekent alle bestanden verplaatsen en alle opgeslagen URL's aanpassen.
