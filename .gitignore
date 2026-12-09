@@ -1,14 +1,11 @@
-# Environment variables
+# Environment variables (alleen website/.env.example wordt gecommit)
 .env
-.env.local
-.env.*.local
+.env.*
 !**/.env.example
 
-
-# Node.js (voor de Next.js migratie later)
+# Node.js / Next.js (details in website/.gitignore)
 node_modules/
 .next/
-out/
 
 # OS
 .DS_Store

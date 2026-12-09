@@ -7,8 +7,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      // Privélinks, portaal en checkout horen niet in de index.
-      disallow: ['/portaal', '/kamp/', '/api/', '/webwinkel/afrekenen', '/webwinkel/bevestiging', '/shop/checkout', '/shop/bevestiging'],
+      // Portaal, API en checkout horen niet in de index.
+      disallow: ['/portaal', '/api/', '/webwinkel/afrekenen', '/webwinkel/bevestiging'],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
   }
