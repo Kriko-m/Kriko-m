@@ -248,8 +248,11 @@ export async function PATCH(req: NextRequest) {
   if ('home_leiding_foto' in update && currentSettings?.home_leiding_foto !== data.home_leiding_foto) {
     replaced.push(currentSettings?.home_leiding_foto)
   }
-  if (oldPb.portal_login_foto !== (data.portal_backgrounds ?? {}).portal_login_foto) {
-    replaced.push(oldPb.portal_login_foto)
+  // Login-foto staat (na 20261209_opkuis.sql) in een echte kolom, daarvoor in portal_backgrounds.
+  const oldLoginFoto = currentSettings?.portal_login_foto || oldPb.portal_login_foto
+  const newLoginFoto = data.portal_login_foto || (data.portal_backgrounds ?? {}).portal_login_foto
+  if (oldLoginFoto && oldLoginFoto !== newLoginFoto) {
+    replaced.push(oldLoginFoto)
   }
   if ('takken' in update) {
     for (const [tak, cfg] of Object.entries(oldTakken)) {
