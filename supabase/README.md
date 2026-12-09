@@ -21,7 +21,8 @@
 ## Regels
 
 - **Geen persoonsgegevens** in SQL-bestanden (namen, gsm-nummers, e-mails van personen, echte tokens). De GitHub-repo is publiek.
-- De app praat server-side met de database via de **service_role**-sleutel (die negeert RLS). RLS-policies zijn een extra slot voor wie de publieke anon-sleutel gebruikt: geef anon alleen leesrechten op wat echt publiek is.
+- De app praat **alleen server-side** met de database, via de **service_role**-sleutel (die negeert RLS). De publieke anon-sleutel dient enkel om in te loggen. Daarom: RLS aan op elke tabel, **geen policies** en **geen tabelrechten** voor `anon`/`authenticated`.
+- Een nieuwe tabel krijgt van Supabase automatisch alle rechten voor `anon`/`authenticated`. Zet daarom in dezelfde migratie `ALTER TABLE … ENABLE ROW LEVEL SECURITY;` en `REVOKE ALL ON public.<tabel> FROM anon, authenticated;`.
 - Wijzig nooit een migratie die al gedraaid is. Een correctie wordt een nieuwe migratie.
 - Lokaal (`website/.env.local`) wijst naar de **productiedatabase**. Test geen schrijfacties lokaal.
 
@@ -30,11 +31,13 @@
 | Tabel | Inhoud |
 |---|---|
 | `settings` | één rij (`id = 1`): werkjaar, bankgegevens, e-mails, takken + leiding (JSONB), ICS-tokens, webshop- en portaalinstellingen |
-| `site_content` | bewerkbare teksten en foto's van de publieke site (`key = pagina.blok`) |
+| `site_content` | bewerkbare teksten en foto's van de publieke site (`key = pagina.blok.veld`; NULL = standaardtekst uit de code) |
 | `calendar` | alle activiteiten; zichtbaarheid via `audience`-tags (`groep` = publiek, `grl` = enkel groepsleiding) |
 | `echos` | Kriko Echo per tak per maand (PDF in bucket `echos`) |
 | `shop_products` | webwinkelartikelen + voorraad (`stock` JSONB per maat) |
 | `orders` | bestellingen: status `niet_betaald` → `betaald` → `afgehaald`, betaalwijze `overschrijving` of `cash` |
 | `portal_resources` | documenten en snelkoppelingen in het portaal |
+| `portal_account_secrets` | versleutelde wachtwoorden van de 3 portaalaccounts (sleutel `PORTAL_PASSWORD_KEY` staat in Vercel, niet in de database) |
+| `rate_limits` | tellers voor de limiet op bestellingen en contactberichten (via functie `hit_rate_limit`) |
 
 Storage-buckets: `echos`, `kamp-fotos` (alle foto's), `kamp-bestanden` (overige bestanden). De `kamp-`namen zijn historisch maar blijven zo: hernoemen betekent alle bestanden verplaatsen en alle opgeslagen URL's aanpassen.

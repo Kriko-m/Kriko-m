@@ -5,7 +5,11 @@
 --  ze nu is, en bouwt ze op een LEGE database volledig opnieuw op (tabellen,
 --  standaardwaarden, constraints, indexen, RLS-policies, trigger, buckets).
 --
---  Stand: live database van 2026-12-09, NA migrations/20261209_opkuis.sql.
+--  Stand: live database van 2026-12-09 (structuur opgevraagd en vergeleken),
+--  plus deze drie migraties:
+--    migrations/20261209_opkuis.sql     (database-opkuis)
+--    migrations/20261208_content.sql    (website-gegevens naar settings)
+--    migrations/20261208_security.sql   (geen policies/rechten voor anon, nieuwe tabellen)
 --  Elke nieuwe migratie in migrations/ moet hier ook verwerkt worden.
 --
 --  NIET op de live database draaien: alles bestaat daar al.
@@ -20,11 +24,15 @@
 -- gen_random_uuid() hieronder zit in PostgreSQL zelf; geen extensie nodig.
 
 
--- ── Rechten ─────────────────────────────────────────────────────────────────
--- Supabase geeft anon, authenticated en service_role standaard ALLE rechten op
--- nieuwe tabellen in "public". RLS (staat op elke tabel aan) bepaalt dus wat
--- anon/authenticated echt mogen. De app zelf gebruikt server-side de
--- service_role-sleutel; die negeert RLS.
+-- ── Toegang ─────────────────────────────────────────────────────────────────
+-- De app leest en schrijft ALLES server-side met de service_role-sleutel (die
+-- negeert RLS). De publieke anon-sleutel dient enkel om in te loggen (Supabase
+-- Auth). Daarom: RLS aan op elke tabel, GEEN policies, en geen tabelrechten
+-- voor anon/authenticated (zie onderaan).
+--
+-- Opgelet: Supabase geeft nieuwe tabellen in "public" automatisch alle rechten
+-- voor anon/authenticated. Bij elke nieuwe tabel dus ook:
+--   REVOKE ALL ON public.<tabel> FROM anon, authenticated;
 --
 -- Supabase-project-instelling (beheerd door Supabase, niet zelf aanmaken):
 -- functie public.rls_auto_enable() + event trigger zetten RLS automatisch aan
@@ -64,6 +72,13 @@ CREATE TABLE public.settings (
   home_title_groepsleiding        text          NOT NULL DEFAULT '',
   home_subtitle_groepsleiding     text          NOT NULL DEFAULT '',
   portal_login_foto               text          NOT NULL DEFAULT '',
+  -- Publieke gegevens van de vzw (20261208_content.sql; NULL toegelaten).
+  facebook_url                    text,
+  instagram_url                   text,
+  kampas_url                      text,
+  verhuur_email                   text,
+  groepsadmin_inschrijf_url       text,
+  kbo_number                      text,
   CONSTRAINT settings_pkey       PRIMARY KEY (id),
   CONSTRAINT settings_single_row CHECK (id = 1)
 );
@@ -123,7 +138,8 @@ VALUES (1, replace(gen_random_uuid()::text, '-', ''), replace(gen_random_uuid():
 
 -- ============================================================================
 --  2. SITE_CONTENT: bewerkbare teksten en foto's van de publieke site
---     key = "<pagina>.<blok>", bv. "home.welcome_title"
+--     key = "<pagina>.<blok>.<veld>", bv. "home.welcome.title"
+--     NULL = niet aangepast (standaardtekst uit de code), '' = bewust leeg
 -- ============================================================================
 CREATE TABLE public.site_content (
   key         text  NOT NULL,
@@ -264,50 +280,78 @@ CREATE TABLE public.portal_resources (
 
 
 -- ============================================================================
---  ROW LEVEL SECURITY
---  Staat op elke tabel aan. Geen policy = geen toegang voor anon/authenticated.
---  orders heeft bewust GEEN policy: alleen de server (service_role) leest en schrijft.
+--  8. PORTAL_ACCOUNT_SECRETS: portaalwachtwoorden van de 3 gedeelde accounts,
+--     AES-256-GCM-versleuteld met PORTAL_PASSWORD_KEY (env-variabele in
+--     Vercel, NIET in de database). Enkel de server kan erbij.
 -- ============================================================================
-ALTER TABLE public.settings          ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.site_content      ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.calendar          ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.echos             ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.shop_products     ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.orders            ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.portal_resources  ENABLE ROW LEVEL SECURITY;
+CREATE TABLE public.portal_account_secrets (
+  role          text        NOT NULL,
+  password_enc  text        NOT NULL,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT portal_account_secrets_pkey PRIMARY KEY (role),
+  CONSTRAINT portal_account_secrets_role_check CHECK (role IN ('leiding', 'groepsleiding', 'webshop'))
+);
 
--- LET OP (2026-12-09): deze policy laat iedereen met de publieke anon-sleutel
--- de volledige rij lezen, ICS-tokens inbegrepen. Wordt aangepakt in de
--- beveiligingsmigratie (sessie beveiliging); daarna hier bijwerken.
-CREATE POLICY "Publiek: settings lezen" ON public.settings
-  AS PERMISSIVE FOR SELECT TO public
-  USING (true);
 
-CREATE POLICY "Public read access for site_content" ON public.site_content
-  AS PERMISSIVE FOR SELECT TO public
-  USING (true);
+-- ============================================================================
+--  9. RATE_LIMITS: tellers voor /api/orders en /api/contact
+--     key bevat enkel een HMAC-hash van het IP-adres, nooit het IP zelf.
+-- ============================================================================
+CREATE TABLE public.rate_limits (
+  key           text        NOT NULL,
+  window_start  timestamptz NOT NULL,
+  count         integer     NOT NULL DEFAULT 0,
+  CONSTRAINT rate_limits_pkey PRIMARY KEY (key, window_start)
+);
 
-CREATE POLICY "Leiding write access for site_content" ON public.site_content
-  AS PERMISSIVE FOR ALL TO authenticated
-  USING (((auth.jwt() -> 'app_metadata') ->> 'role') = ANY (ARRAY['admin', 'groepsleiding']))
-  WITH CHECK (((auth.jwt() -> 'app_metadata') ->> 'role') = ANY (ARRAY['admin', 'groepsleiding']));
+-- Telt één verzoek in het huidige tijdvenster; true zolang de limiet niet
+-- overschreden is. Ruimt af en toe rijen ouder dan 1 dag op.
+CREATE FUNCTION public.hit_rate_limit(p_key text, p_window_seconds integer, p_limit integer)
+RETURNS boolean
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_window timestamptz;
+  v_count  integer;
+BEGIN
+  v_window := to_timestamp(floor(extract(epoch from now()) / p_window_seconds) * p_window_seconds);
 
-CREATE POLICY "Publiek: kalender lezen" ON public.calendar
-  AS PERMISSIVE FOR SELECT TO public
-  USING ('groep' = ANY (audience));
+  INSERT INTO public.rate_limits (key, window_start, count)
+  VALUES (p_key, v_window, 1)
+  ON CONFLICT (key, window_start) DO UPDATE SET count = public.rate_limits.count + 1
+  RETURNING count INTO v_count;
 
-CREATE POLICY "Publiek: echos lezen" ON public.echos
-  AS PERMISSIVE FOR SELECT TO public
-  USING (approved = true);
+  IF random() < 0.05 THEN
+    DELETE FROM public.rate_limits WHERE window_start < now() - interval '1 day';
+  END IF;
 
-CREATE POLICY "Publiek: shop lezen" ON public.shop_products
-  AS PERMISSIVE FOR SELECT TO public
-  USING (active = true);
+  RETURN v_count <= p_limit;
+END;
+$$;
 
--- LET OP (2026-12-09): ook anon kan alle documentlinks lezen. Zie beveiligingsmigratie.
-CREATE POLICY "Leiding: portal_resources lezen" ON public.portal_resources
-  AS PERMISSIVE FOR SELECT TO public
-  USING (true);
+REVOKE ALL ON FUNCTION public.hit_rate_limit(text, integer, integer) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hit_rate_limit(text, integer, integer) TO service_role;
+
+
+-- ============================================================================
+--  ROW LEVEL SECURITY & RECHTEN
+--  RLS staat op elke tabel aan en er bestaan GEEN policies: anon en
+--  authenticated kunnen niets lezen of schrijven. Daarbovenop hebben ze geen
+--  tabelrechten. Alleen de server (service_role) heeft toegang.
+--  Voeg geen policies toe voor anon/authenticated: de site heeft ze niet nodig.
+-- ============================================================================
+ALTER TABLE public.settings                ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.site_content            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.calendar                ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.echos                   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shop_products           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.orders                  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.portal_resources        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.portal_account_secrets  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rate_limits             ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 
 
 -- ============================================================================
