@@ -87,7 +87,7 @@ export default async function ContactPage() {
                 <li className="contact-sidebar-item">
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.9rem' }}>E-mail</span>
                   <CopyButton
-                    text={settings?.contact_email ?? 'groepsleiding@kriko-m.be'}
+                    text={settings?.contact_email ?? ''}
                     variant="button"
                     style={{
                       backgroundColor: 'transparent',
@@ -103,7 +103,7 @@ export default async function ContactPage() {
                       gap: '6px'
                     }}
                   >
-                    <span>{settings?.contact_email ?? 'groepsleiding@kriko-m.be'}</span>
+                    <span>{settings?.contact_email ?? ''}</span>
                     <i className="fa-regular fa-copy" style={{ fontSize: '0.85em', opacity: 0.7 }}></i>
                   </CopyButton>
                 </li>

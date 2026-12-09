@@ -10,13 +10,15 @@ interface Props {
   bankHolder: string
   /** Lidgeld per kind in euro (settings.reg_fee_first); null = niet tonen */
   lidgeld: number | null
+  /** Inschrijvingsformulier in Groepsadmin (settings.groepsadmin_inschrijf_url) */
+  inschrijfUrl: string
 }
 
 function formatEuro(bedrag: number): string {
   return '€ ' + bedrag.toLocaleString('nl-BE', { minimumFractionDigits: Number.isInteger(bedrag) ? 0 : 2, maximumFractionDigits: 2 })
 }
 
-export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld }: Props) {
+export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld, inschrijfUrl }: Props) {
   const lidgeldTekst = lidgeld ? formatEuro(lidgeld) : ''
   const [activeTab, setActiveTab] = useState<'nieuw' | 'bestaand'>('nieuw')
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -288,7 +290,7 @@ export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld
                   }}
                 >
                   <iframe
-                    src="https://groepsadmin.scoutsengidsenvlaanderen.be/groepsadmin/frontend/formulier/lidworden/O3108G"
+                    src={inschrijfUrl || undefined}
                     title="Inschrijvingsformulier Scouts Kriko-M"
                     style={{
                       width: '100%',
@@ -307,7 +309,7 @@ export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld
                     style={{ fontSize: '0.92rem', color: 'var(--color-text-muted)', lineHeight: 1.4 }}
                   />
                   <a
-                    href="https://groepsadmin.scoutsengidsenvlaanderen.be/groepsadmin/frontend/formulier/lidworden/O3108G"
+                    href={inschrijfUrl || undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-secondary"

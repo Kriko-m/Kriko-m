@@ -1,17 +1,14 @@
 import type { Metadata } from 'next'
-import { getSettings, getSiteContent } from '@/lib/db'
+import { getSettings } from '@/lib/db'
 import InfoTabbedContent from './InfoTabbedContent'
 
 export const metadata: Metadata = { title: 'Algemene Info' }
 
 export default async function InfoPage() {
-  const [settings, siteContent] = await Promise.all([
-    getSettings(),
-    getSiteContent(),
-  ])
+  const settings = await getSettings()
 
-  const email = settings?.contact_email ?? 'groepsleiding@kriko-m.be'
-  const address = settings?.contact_address ?? 'Industriepark-Noord 33, 9100 Sint-Niklaas'
+  const email = settings?.contact_email ?? ''
+  const address = settings?.contact_address ?? ''
 
   return (
     <>
@@ -22,7 +19,7 @@ export default async function InfoPage() {
       </section>
 
       <section className="section container section--no-top">
-        <InfoTabbedContent email={email} address={address} siteContent={siteContent} />
+        <InfoTabbedContent email={email} address={address} />
       </section>
     </>
   )

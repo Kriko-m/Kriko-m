@@ -18,6 +18,22 @@ interface Props {
   role?: string
 }
 
+type WebsiteGegevenKey =
+  | 'contact_email' | 'contact_address' | 'verhuur_email' | 'reg_fee_first'
+  | 'facebook_url' | 'instagram_url' | 'kampas_url' | 'groepsadmin_inschrijf_url' | 'kbo_number'
+
+const WEBSITE_GEGEVENS: { key: WebsiteGegevenKey; label: string; type?: 'email' | 'url' | 'number'; placeholder?: string }[] = [
+  { key: 'contact_email', label: 'Algemeen e-mailadres', type: 'email' },
+  { key: 'contact_address', label: 'Adres lokaal (straat nr, postcode gemeente)', placeholder: 'Straat 1, 9100 Sint-Niklaas' },
+  { key: 'verhuur_email', label: 'E-mailadres verhuur', type: 'email' },
+  { key: 'reg_fee_first', label: 'Lidgeld per kind (€)', type: 'number' },
+  { key: 'groepsadmin_inschrijf_url', label: 'Link inschrijvingsformulier Groepsadmin', type: 'url' },
+  { key: 'kampas_url', label: 'Link verhuurpagina Kampas', type: 'url' },
+  { key: 'facebook_url', label: 'Facebookpagina', type: 'url' },
+  { key: 'instagram_url', label: 'Instagrampagina', type: 'url' },
+  { key: 'kbo_number', label: 'Ondernemingsnummer (KBO)', placeholder: 'BE0000.000.000' },
+]
+
 export default function PortaalInstellingenClient({ initialSettings }: Props) {
   const router = useRouter()
 
@@ -48,6 +64,16 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
   const [webshopEmail] = useState<string>(
     initialSettings?.webshop_email || 'groepsleiding@kriko-m.be'
   )
+
+  // Website-gegevens: feiten die op de publieke site staan (enige bron = settings)
+  const [siteData, setSiteData] = useState<Record<WebsiteGegevenKey, string>>(() => {
+    const init = {} as Record<WebsiteGegevenKey, string>
+    for (const f of WEBSITE_GEGEVENS) {
+      const v = initialSettings?.[f.key]
+      init[f.key] = v === null || v === undefined ? '' : String(v)
+    }
+    return init
+  })
 
   const [activeTitleRoleTab, setActiveTitleRoleTab] = useState<'leiding' | 'groepsleiding'>('leiding')
 
@@ -222,6 +248,7 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
         home_leiding_foto: homeLeidingFoto,
         portal_login_foto: portalLoginFoto,
         webshop_email: webshopEmail,
+        ...Object.fromEntries(WEBSITE_GEGEVENS.map(f => [f.key, siteData[f.key].trim()])),
       }
 
       const res = await fetch('/api/admin/settings', {
@@ -286,7 +313,37 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
         <PortaalToast toast={flashMessage} onClose={() => setFlashMessage(null)} />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
-          
+
+          {/* SECTIE 0: WEBSITE-GEGEVENS (publieke site) */}
+          <div style={{ backgroundColor: '#F8FAFC', padding: 20, borderRadius: 16, border: '1.5px solid #E2E8F0' }}>
+            <h4 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: 900, color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>
+              Website-gegevens
+            </h4>
+            <p style={{ margin: '0 0 14px', fontSize: '0.84rem', color: '#64748B' }}>
+              Deze gegevens staan op de publieke website (contact, footer, inschrijven, verhuur). Pas ze hier aan, niet in de teksten.
+              IBAN en begunstigde stel je in bij Webshop &rarr; Instellingen.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+              {WEBSITE_GEGEVENS.map(f => (
+                <div key={f.key}>
+                  <label htmlFor={`site-${f.key}`} style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#162544', textTransform: 'uppercase', marginBottom: 4 }}>
+                    {f.label}
+                  </label>
+                  <input
+                    id={`site-${f.key}`}
+                    type={f.type === 'number' ? 'number' : f.type ?? 'text'}
+                    min={f.type === 'number' ? 0 : undefined}
+                    step={f.type === 'number' ? '0.01' : undefined}
+                    value={siteData[f.key]}
+                    placeholder={f.placeholder}
+                    onChange={e => setSiteData(prev => ({ ...prev, [f.key]: e.target.value }))}
+                    style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #CBD5E1', borderRadius: 8, fontSize: '0.9rem', background: '#fff', color: '#162544', boxSizing: 'border-box' }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* SECTIE 1: STARTPAGINA TITELS PER ROL */}
           <div style={{ backgroundColor: '#F8FAFC', padding: 20, borderRadius: 16, border: '1.5px solid #E2E8F0' }}>
             <h4 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: 900, color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>

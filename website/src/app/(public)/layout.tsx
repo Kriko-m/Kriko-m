@@ -8,6 +8,7 @@ import EditModeBar from '@/components/editing/EditModeBar'
 import { EditProvider } from '@/components/editing/EditContext'
 import ContentLinkInterceptor from '@/components/editing/ContentLinkInterceptor'
 import { getSettings, getSiteContent } from '@/lib/db'
+import { organisationJsonLd } from '@/lib/json-ld'
 
 export const revalidate = 86400 // 24 uur ISR cache voor publieke pagina's
 
@@ -29,8 +30,13 @@ export default async function PublicLayout({ children }: { children: React.React
           {children}
         </ContentLinkInterceptor>
         <Footer
-          contactEmail={settings?.contact_email}
           contactAddress={settings?.contact_address}
+          facebookUrl={settings?.facebook_url}
+          instagramUrl={settings?.instagram_url}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(organisationJsonLd(settings)).replace(/</g, '\\u003c') }}
         />
         <ScrollTopButton />
       </CartProvider>

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { getPublicCalendarEvents, getSettings, getSiteContent } from '@/lib/db'
+import { getPublicCalendarEvents, getSettings } from '@/lib/db'
 import HeroCTA from '@/components/HeroCTA'
 import UpcomingEvent from '@/components/EventDetailModal'
 import EditableText from '@/components/editing/EditableText'
@@ -7,23 +7,19 @@ import EditableImage from '@/components/editing/EditableImage'
 import { CalendarEvent } from '@/lib/types'
 
 export default async function HomePage() {
-  const [allEvents, settings, siteContent] = await Promise.all([
+  const [allEvents, settings] = await Promise.all([
     getPublicCalendarEvents() as Promise<CalendarEvent[]>,
     getSettings(),
-    getSiteContent(),
   ])
 
-  const welcomeBlock = siteContent['home.welcome_title'] || siteContent['home.welcome'] || {}
-  const joinBlock = siteContent['home.join_title'] || siteContent['home.join'] || {}
+  // Standaardteksten; aanpassingen staan in site_content onder home.welcome.* / home.join.*
+  const welcomeTitle = 'Welkom bij Kriko-M!'
+  const welcomeContent = 'Wat fijn dat je een kijkje komt nemen! Bij Kriko-M draait alles om avontuur, vriendschap en samen ontdekken. Elke week staat onze enthousiaste leidingsploeg klaar om onze leden een onvergetelijke tijd vol uitdagende spelen, bosrafels en fantastische herinneringen te bezorgen.'
+  const joinTitle = 'Zin om mee te doen?'
+  const joinContent = 'Wil je lid worden of kom je graag een keertje proberen? Neem een kijkje op onze inschrijvingspagina om je aan te melden! Benieuwd waar en wanneer jouw tak afspreekt? De maandelijkse planningen en verzamelplekken vind je overzichtelijk in onze Kriko Echo.'
 
-  const rawWelcomeTitle = welcomeBlock.title || 'Welkom bij Kriko\u2011M!'
-  const welcomeTitle = typeof rawWelcomeTitle === 'string' ? rawWelcomeTitle.replace(/Kriko-M/gi, 'Kriko\u2011M') : rawWelcomeTitle
-  const welcomeContent = welcomeBlock.content || 'Wat fijn dat je een kijkje komt nemen! Bij Kriko-M draait alles om avontuur, vriendschap en samen ontdekken. Elke week staat onze enthousiaste leidingsploeg klaar om onze leden een onvergetelijke tijd vol uitdagende spelen, bosrafels en fantastische herinneringen te bezorgen.'
-
-  const joinTitle = joinBlock.title || 'Zin om mee te doen?'
-  const joinContent = joinBlock.content || 'Wil je lid worden of kom je graag een keertje proberen? Neem een kijkje op onze inschrijvingspagina om je aan te melden! Benieuwd waar en wanneer jouw tak afspreekt? De maandelijkse planningen en verzamelplekken vind je overzichtelijk in onze Kriko Echo.'
-
-  const homeLeidingFoto = welcomeBlock.image_url || siteContent['home.welcome.photo']?.image_url || settings?.home_leiding_foto || '/images/leiding_25-26.jpg'
+  // De foto zelf is live bewerkbaar (home.welcome.photo); dit is de standaard.
+  const homeLeidingFoto = settings?.home_leiding_foto || '/images/leiding_25-26.jpg'
 
   // Toon enkel aankomende activiteiten (vanaf vandaag), max. 3.
   const today = new Date()

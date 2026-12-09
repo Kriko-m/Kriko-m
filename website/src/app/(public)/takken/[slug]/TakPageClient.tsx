@@ -110,7 +110,6 @@ interface Props {
   leadersToDisplay: Leader[]
   recentEchos: Echo[]
   dark: string
-  siteContent?: Record<string, { title?: string; content?: string; image_url?: string }>
 }
 
 export default function TakPageClient({
@@ -465,18 +464,19 @@ export default function TakPageClient({
                 style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginBottom: 8 }}
               />
 
-              <CopyButton
-                text={takEmail}
-                className="btn btn-secondary"
-                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 8 }}
-              >
-                <span>{takEmail}</span>
-                <i className="fa-regular fa-copy" style={{ fontSize: '0.85em', opacity: 0.7 }}></i>
-              </CopyButton>
-              <WhatsAppJoinButton
-                takName={takName}
-                whatsappUrl={takWhatsapp || `https://chat.whatsapp.com/placeholder-${slug}`}
-              />
+              {takEmail && (
+                <CopyButton
+                  text={takEmail}
+                  className="btn btn-secondary"
+                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 8 }}
+                >
+                  <span>{takEmail}</span>
+                  <i className="fa-regular fa-copy" style={{ fontSize: '0.85em', opacity: 0.7 }}></i>
+                </CopyButton>
+              )}
+              {takWhatsapp && (
+                <WhatsAppJoinButton takName={takName} whatsappUrl={takWhatsapp} />
+              )}
             </div>
 
             {/* Uniform & Webshop kaart */}

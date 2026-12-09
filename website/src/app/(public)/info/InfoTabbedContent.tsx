@@ -9,7 +9,6 @@ import EditableImage from '@/components/editing/EditableImage'
 interface InfoTabbedContentProps {
   email: string
   address: string
-  siteContent?: Record<string, { title?: string; content?: string; image_url?: string }>
 }
 
 type TabType = 'praktisch' | 'takken' | 'uniform' | 'op-maat' | 'oudertak'

@@ -155,8 +155,8 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
   const [deleteConfirm, setDeleteConfirm] = useState<{ col: LeidingbeheerTak; leader: Leader } | null>(null)
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    // PortaalToast sluit zichzelf; een eigen timer kan een nieuwere melding te vroeg wissen.
     setToastMessage({ text, type })
-    setTimeout(() => setToastMessage(null), 3500)
   }
 
   // Annuleren: herstel alles naar originele server state

@@ -34,6 +34,14 @@ export interface Settings {
   home_subtitle_groepsleiding?: string
   portal_login_foto?: string
 
+  // Website-gegevens (Portaal → Instellingen), migratie supabase/migrations/20261208_content.sql
+  facebook_url?: string | null
+  instagram_url?: string | null
+  kampas_url?: string | null
+  verhuur_email?: string | null
+  groepsadmin_inschrijf_url?: string | null
+  kbo_number?: string | null
+
   takken: Record<string, TakConfig>
   // Geheim token voor de private leiding-ICS-feed (zie /api/leiding/ics).
   leiding_ics_token?: string
