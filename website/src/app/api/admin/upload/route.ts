@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import sharp from 'sharp'
 import { createAdminClient } from '@/lib/supabase'
-import { requireLeiding } from '@/lib/auth'
-import { getActiveWerkjaar } from '@/lib/db'
-import { revalidateTag } from 'next/cache'
+import { requireGroepsleiding, requireLeiding, requireWebshop } from '@/lib/auth'
 
 const MAX_BYTES = 10 * 1024 * 1024 // 10 MB
 // Toegestane MIME-types → extensie. Extensie wordt afgeleid van het
@@ -19,7 +17,7 @@ const ALLOWED_MIME: Record<string, string> = {
   'image/heic': 'heic',
   'image/heif': 'heif',
   'image/avif': 'avif',
-  // Presentaties (enkel zinvol voor kamp-bijlagen, type 'presentatie').
+  // Presentaties (bijlage bij een activiteit).
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
 }
 // Omslagfoto's & productfoto's: enkel afbeeldingen.
@@ -80,6 +78,64 @@ async function optimizeImageBuffer(
   }
 }
 
+type UploadRole = 'leiding' | 'groepsleiding' | 'webshop'
+
+interface UploadRule {
+  role: UploadRole
+  bucket: 'kamp-fotos' | 'kamp-bestanden'
+  imageOnly: boolean
+  filename: (ext: string, formData: FormData) => string
+}
+
+// Elk uploadtype met de minimaal vereiste rol. Prefixen moeten overeenkomen met
+// OWNED_PREFIXES in lib/storage-cleanup.ts (anders wordt een vervangen foto nooit opgeruimd).
+function uploadRuleFor(uploadType: string): UploadRule | null {
+  const now = Date.now()
+  // Activiteiten in de agenda: elke leiding.
+  if (uploadType === 'evenement-banner') {
+    return { role: 'leiding', bucket: 'kamp-fotos', imageOnly: true, filename: ext => `ev-banner-${now}.${ext}` }
+  }
+  if (uploadType === 'evenement-document') {
+    return { role: 'leiding', bucket: 'kamp-bestanden', imageOnly: false, filename: ext => `ev-doc-${now}.${ext}` }
+  }
+  // Productfoto's: webshop + groepsleiding.
+  if (uploadType === 'shop-product-foto') {
+    return {
+      role: 'webshop',
+      bucket: 'kamp-fotos',
+      imageOnly: true,
+      filename: (ext, formData) => {
+        const rawId = String(formData.get('productId') ?? '')
+        const productId = rawId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || 'item'
+        return `shop-product-${productId}-${now}.${ext}`
+      },
+    }
+  }
+  // Leidingbeheer (tak-/groepsleidingfoto's): groepsleiding.
+  if (uploadType === 'tak-leiding-foto' || /^tak-foto-[a-z]+$/.test(uploadType)) {
+    return { role: 'groepsleiding', bucket: 'kamp-fotos', imageOnly: true, filename: ext => `tak-leiding-${now}.${ext}` }
+  }
+  // Portaalinstellingen: groepsleiding.
+  if (uploadType === 'home-leiding-foto' || uploadType === 'portal-login-foto') {
+    return { role: 'groepsleiding', bucket: 'kamp-fotos', imageOnly: true, filename: ext => `${uploadType}-${now}.${ext}` }
+  }
+  // Live bewerken van de publieke site: groepsleiding.
+  if (['site-content', 'home-hero-foto', 'verhuur', 'tak-banner', 'general-photo'].includes(uploadType)) {
+    return { role: 'groepsleiding', bucket: 'kamp-fotos', imageOnly: true, filename: ext => `site-${uploadType}-${now}.${ext}` }
+  }
+  return null
+}
+
+async function hasRole(role: UploadRole) {
+  if (role === 'groepsleiding') return Boolean(await requireGroepsleiding())
+  if (role === 'webshop') return Boolean(await requireWebshop())
+  return Boolean(await requireLeiding())
+}
+
+// Uploadt een nieuw bestand en geeft de publieke URL terug. Oude bestanden worden
+// hier bewust NIET verwijderd: dat gebeurt pas na het opslaan van de nieuwe waarde
+// (zie removeReplacedFiles in lib/storage-cleanup.ts). Een eventuele 'oldUrl' in
+// het formulier wordt genegeerd.
 export async function POST(req: NextRequest) {
   try {
     const user = await requireLeiding()
@@ -88,11 +144,19 @@ export async function POST(req: NextRequest) {
     }
 
     const formData = await req.formData()
-    const file = formData.get('file') as File | null
-    const uploadType = formData.get('type') as string | null
+    const file = formData.get('file')
+    const uploadType = formData.get('type')
 
-    if (!file || !uploadType) {
+    if (!(file instanceof File) || typeof uploadType !== 'string' || !uploadType) {
       return NextResponse.json({ error: 'Bestand en type zijn verplicht' }, { status: 400 })
+    }
+
+    const rule = uploadRuleFor(uploadType)
+    if (!rule) {
+      return NextResponse.json({ error: 'Ongeldig uploadtype' }, { status: 400 })
+    }
+    if (!(await hasRole(rule.role))) {
+      return NextResponse.json({ error: 'Geen toegang voor dit soort upload' }, { status: 403 })
     }
 
     if (file.size > MAX_BYTES) {
@@ -117,6 +181,9 @@ export async function POST(req: NextRequest) {
     if (!initialExt) {
       return NextResponse.json({ error: 'Bestandstype niet toegestaan. Enkel PDF, JPG, PNG of WebP.' }, { status: 400 })
     }
+    if (rule.imageOnly && !IMAGE_MIME.has(effectiveMime)) {
+      return NextResponse.json({ error: 'Foto moet een afbeelding zijn (JPG, PNG, WebP of HEIC).' }, { status: 400 })
+    }
 
     const arrayBuffer = await file.arrayBuffer()
     const rawBuffer = Buffer.from(arrayBuffer)
@@ -125,196 +192,15 @@ export async function POST(req: NextRequest) {
     const { buffer, contentType, ext } = await optimizeImageBuffer(rawBuffer, effectiveMime)
 
     const admin = createAdminClient()
-    const oldUrl = formData.get('oldUrl') as string | null
+    const filename = rule.filename(ext, formData)
 
-    /**
-     * Verwijdert het oude bestand uit de storage bucket als oldUrl is meegegeven
-     */
-    async function cleanupOldFile(bucket: string, url: string | null) {
-      if (!url) return
-      try {
-        const cleanUrl = url.split('?')[0]
-        const urlParts = cleanUrl.split('/')
-        const filename = urlParts[urlParts.length - 1]
-        if (filename && !filename.startsWith('http') && filename.length > 3) {
-          await admin.storage.from(bucket).remove([filename])
-        }
-      } catch (err) {
-        console.error('Fout bij automatisch opruimen oud bestand:', err)
-      }
-    }
+    const { error: storageError } = await admin.storage
+      .from(rule.bucket)
+      .upload(filename, buffer, { contentType, upsert: false })
+    if (storageError) throw storageError
 
-    if (uploadType === 'evenement-cover' || uploadType === 'evenement-banner' || uploadType === 'evenement-document') {
-      const isImageType = uploadType === 'evenement-cover' || uploadType === 'evenement-banner'
-      if (isImageType && !IMAGE_MIME.has(file.type)) {
-        return NextResponse.json({ error: 'Afbeelding moet een JPG, PNG of WebP zijn.' }, { status: 400 })
-      }
-      const bucket = isImageType ? 'kamp-fotos' : 'kamp-bestanden'
-      await cleanupOldFile(bucket, oldUrl)
-
-      const prefix = uploadType === 'evenement-cover' ? 'ev-cover' : uploadType === 'evenement-banner' ? 'ev-banner' : 'ev-doc'
-      const filename = `${prefix}-${Date.now()}.${ext}`
-
-      const { error: storageError } = await admin.storage
-        .from(bucket)
-        .upload(filename, buffer, { contentType, upsert: true })
-      if (storageError) throw storageError
-
-      const { data: pub } = admin.storage.from(bucket).getPublicUrl(filename)
-      return NextResponse.json({ url: pub.publicUrl })
-    }
-
-    if (uploadType === 'echo') {
-      const echoTak = formData.get('echoTak') as string | null
-      const echoMonth = formData.get('echoMonth') as string | null
-      const echoYear = formData.get('echoYear') as string | null
-
-      if (!echoTak || !echoMonth || !echoYear) {
-        return NextResponse.json({ error: 'echoTak, echoMonth en echoYear zijn verplicht' }, { status: 400 })
-      }
-
-      // Controleer of er al een Kriko Echo bestaat voor deze maand & jaar voor deze tak (max 1 per maand)
-      const { data: existingEcho } = await admin
-        .from('echos')
-        .select('id')
-        .eq('tak', echoTak)
-        .eq('month', Number(echoMonth))
-        .eq('year', Number(echoYear))
-        .maybeSingle()
-
-      if (existingEcho) {
-        return NextResponse.json({
-          error: `Er bestaat al een Kriko Echo voor deze maand. Verwijder eerst de bestaande Echo als je deze wilt vervangen.`
-        }, { status: 400 })
-      }
-
-      await cleanupOldFile('echos', oldUrl)
-      const filename = `echo-${echoYear}-${echoMonth}-${echoTak}-${Date.now()}.${ext}`
-      const capitalizedTak = echoTak.charAt(0).toUpperCase() + echoTak.slice(1)
-      const title = `Kriko Echo ${capitalizedTak} ${echoMonth}/${echoYear}`
-
-      // Upload naar storage
-      const { error: storageError } = await admin.storage
-        .from('echos')
-        .upload(filename, buffer, { contentType, upsert: true })
-
-      if (storageError) throw storageError
-
-      // Database invoegen
-      const { data, error: dbError } = await admin
-        .from('echos')
-        .insert({
-          title,
-          month: Number(echoMonth),
-          year: Number(echoYear),
-          tak: echoTak,
-          file_name: filename,
-          approved: false,
-          werkjaar: await getActiveWerkjaar(),
-        })
-        .select()
-        .single()
-
-      if (dbError) throw dbError
-
-      revalidateTag('echos', 'max')
-      return NextResponse.json(data)
-    }
-
-    if (uploadType === 'portal-document') {
-      await cleanupOldFile('kamp-bestanden', oldUrl)
-      const filename = `doc-${Date.now()}.${ext}`
-
-      const { error: storageError } = await admin.storage
-        .from('kamp-bestanden')
-        .upload(filename, buffer, { contentType, upsert: true })
-
-      if (storageError) throw storageError
-
-      const { data: pub } = admin.storage.from('kamp-bestanden').getPublicUrl(filename)
-      return NextResponse.json({ url: pub.publicUrl })
-    }
-
-    if (uploadType === 'tak-leiding-foto' || uploadType.startsWith('tak-foto-') || uploadType.startsWith('tak-')) {
-      if (!IMAGE_MIME.has(effectiveMime)) {
-        return NextResponse.json({ error: 'Leidingsfoto moet een afbeelding zijn (JPG, PNG, WebP of HEIC).' }, { status: 400 })
-      }
-
-      await cleanupOldFile('kamp-fotos', oldUrl)
-      const filename = `tak-leiding-${Date.now()}.${ext}`
-
-      const { error: storageError } = await admin.storage
-        .from('kamp-fotos')
-        .upload(filename, buffer, { contentType, upsert: true })
-
-      if (storageError) throw storageError
-
-      const { data: pub } = admin.storage.from('kamp-fotos').getPublicUrl(filename)
-      return NextResponse.json({ url: pub.publicUrl, filename })
-    }
-
-    if (uploadType === 'home-leiding-foto' || uploadType === 'portal-login-foto') {
-      if (!IMAGE_MIME.has(effectiveMime)) {
-        return NextResponse.json({ error: 'Foto moet een afbeelding zijn (JPG, PNG, WebP of HEIC).' }, { status: 400 })
-      }
-
-      await cleanupOldFile('kamp-fotos', oldUrl)
-      const filename = `${uploadType}-${Date.now()}.${ext}`
-
-      const { error: storageError } = await admin.storage
-        .from('kamp-fotos')
-        .upload(filename, buffer, { contentType, upsert: true })
-
-      if (storageError) throw storageError
-
-      const { data: pub } = admin.storage.from('kamp-fotos').getPublicUrl(filename)
-      return NextResponse.json({ url: pub.publicUrl, filename })
-    }
-
-    if (uploadType === 'shop-product-foto') {
-      if (!IMAGE_MIME.has(effectiveMime)) {
-        return NextResponse.json({ error: 'Productfoto moet een afbeelding zijn (JPG, PNG, WebP of HEIC).' }, { status: 400 })
-      }
-
-      await cleanupOldFile('kamp-fotos', oldUrl)
-      const productId = formData.get('productId') as string | null
-      const filename = `shop-product-${productId || 'item'}-${Date.now()}.${ext}`
-
-      const { error: storageError } = await admin.storage
-        .from('kamp-fotos')
-        .upload(filename, buffer, { contentType, upsert: true })
-
-      if (storageError) throw storageError
-
-      const { data: pub } = admin.storage.from('kamp-fotos').getPublicUrl(filename)
-      return NextResponse.json({ url: pub.publicUrl, filename })
-    }
-
-    if (
-      uploadType === 'site-content' ||
-      uploadType === 'home-hero-foto' ||
-      uploadType === 'verhuur' ||
-      uploadType === 'tak-banner' ||
-      uploadType === 'general-photo'
-    ) {
-      if (!IMAGE_MIME.has(effectiveMime)) {
-        return NextResponse.json({ error: 'Foto moet een geldig afbeeldingsformaat zijn (JPG, PNG, WebP of HEIC).' }, { status: 400 })
-      }
-
-      await cleanupOldFile('kamp-fotos', oldUrl)
-      const filename = `site-${uploadType}-${Date.now()}.${ext}`
-
-      const { error: storageError } = await admin.storage
-        .from('kamp-fotos')
-        .upload(filename, buffer, { contentType, upsert: true })
-
-      if (storageError) throw storageError
-
-      const { data: pub } = admin.storage.from('kamp-fotos').getPublicUrl(filename)
-      return NextResponse.json({ url: pub.publicUrl, filename })
-    }
-
-    return NextResponse.json({ error: 'Ongeldig uploadtype' }, { status: 400 })
+    const { data: pub } = admin.storage.from(rule.bucket).getPublicUrl(filename)
+    return NextResponse.json({ url: pub.publicUrl, filename })
   } catch (err: unknown) {
     console.error('Upload API error:', err)
     const message = err instanceof Error
@@ -325,4 +211,3 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
-

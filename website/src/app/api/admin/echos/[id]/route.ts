@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase'
-import { requireLeiding, requireGroepsleiding } from '@/lib/auth'
+import { requireGroepsleiding } from '@/lib/auth'
 import { revalidateTag } from 'next/cache'
 
 export async function DELETE(
@@ -8,8 +8,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireLeiding()
-    if (!user) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
+    // Verwijderen van een Echo: enkel groepsleiding.
+    const user = await requireGroepsleiding()
+    if (!user) return NextResponse.json({ error: 'Enkel groepsleiding mag een Kriko Echo verwijderen.' }, { status: 403 })
 
     const { id } = await params
     const admin = createAdminClient()

@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase'
 import { requireWebshop } from '@/lib/auth'
 import { revalidateTag } from 'next/cache'
 import { PORTAAL_TAKKEN } from '@/lib/constants'
-import { normalizeSettings } from '@/lib/db'
+import { removeReplacedFiles } from '@/lib/storage-cleanup'
 
 // Welke publieke tak-velden de website-content-editor mag aanpassen.
 const TAK_EDITABLE_FIELDS = ['email', 'whatsapp_url', 'description', 'uniform', 'photo'] as const
@@ -15,7 +15,10 @@ export async function PATCH(req: NextRequest) {
 
   const isGroepsleiding = webshopUser.app_metadata?.role === 'admin' || webshopUser.app_metadata?.role === 'groepsleiding'
 
-  const body = await req.json()
+  const body = await req.json().catch(() => null)
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: 'Ongeldig verzoek' }, { status: 400 })
+  }
   const admin = createAdminClient()
 
   // 1. Fetch current settings (including portal_backgrounds JSONB)
@@ -112,6 +115,11 @@ export async function PATCH(req: NextRequest) {
 
   // Takken-content (publieke takpagina's + groepsleiding): veilige per-tak merge op de
   // bestaande JSONB zodat we nooit andere takken/velden overschrijven.
+  // Takken (alle leiding, publieke teksten, foto's): enkel groepsleiding.
+  if (body.takken !== undefined && !isGroepsleiding) {
+    return NextResponse.json({ error: 'Enkel groepsleiding mag de takken en leiding aanpassen.' }, { status: 403 })
+  }
+
   if (body.takken && typeof body.takken === 'object') {
     const merged: Record<string, Record<string, unknown>> = { ...(currentSettings?.takken ?? {}) }
 
@@ -227,12 +235,31 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error || !data) return NextResponse.json({ error: error?.message ?? 'Opslaan mislukt' }, { status: 500 })
 
   revalidateTag('settings', 'max')
 
-  const normalized = normalizeSettings(data)
-  return NextResponse.json(normalized)
+  // Pas NA het opslaan: vervangen foto's opruimen (enkel eigen bestanden die
+  // nergens meer gebruikt worden).
+  const oldPb = (currentSettings?.portal_backgrounds ?? {}) as Record<string, unknown>
+  const oldTakken = (currentSettings?.takken ?? {}) as Record<string, { photo?: unknown }>
+  const newTakken = (data.takken ?? {}) as Record<string, { photo?: unknown }>
+  const replaced: unknown[] = []
+  if ('home_leiding_foto' in update && currentSettings?.home_leiding_foto !== data.home_leiding_foto) {
+    replaced.push(currentSettings?.home_leiding_foto)
+  }
+  if (oldPb.portal_login_foto !== (data.portal_backgrounds ?? {}).portal_login_foto) {
+    replaced.push(oldPb.portal_login_foto)
+  }
+  if ('takken' in update) {
+    for (const [tak, cfg] of Object.entries(oldTakken)) {
+      if (cfg?.photo && cfg.photo !== newTakken[tak]?.photo) replaced.push(cfg.photo)
+    }
+  }
+  if (replaced.length > 0) await removeReplacedFiles(replaced)
+
+  // Bewust geen volledige rij terugsturen (die bevat o.a. de ICS-tokens).
+  return NextResponse.json({ ok: true })
 }
 
 export async function POST(req: NextRequest) {
