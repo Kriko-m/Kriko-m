@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import { Leader } from '@/lib/types'
 import EditableText from '@/components/editing/EditableText'
-import ProtectedPhone from '@/components/anti-scraping/ProtectedPhone'
+import PhoneLink from '@/components/PhoneLink'
 
 interface Props {
   initialLeaders: Leader[]
@@ -64,7 +64,7 @@ export default function ContactGroepsleidingCard({
                 </div>
 
                 {leader.phone ? (
-                  <ProtectedPhone phone={leader.phone} />
+                  <PhoneLink phone={leader.phone} />
                 ) : (
                   <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', fontStyle: 'italic', flexShrink: 0 }}>
                     -

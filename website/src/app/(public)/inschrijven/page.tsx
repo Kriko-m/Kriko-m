@@ -11,7 +11,7 @@ export default async function InschrijvenPage() {
   const settings = await getSettings()
 
   const email = settings?.contact_email ?? 'groepsleiding@kriko-m.be'
-  const year = settings?.scouts_year ?? '2026-2027'
+  const lidgeld = Number(settings?.reg_fee_first) || null
 
   return (
     <>
@@ -24,7 +24,12 @@ export default async function InschrijvenPage() {
 
       {/* Main Content Layout */}
       <section className="section container section--no-top">
-        <InschrijvenClient email={email} year={year} />
+        <InschrijvenClient
+          email={email}
+          bankIban={settings?.bank_iban ?? ''}
+          bankHolder={settings?.bank_holder ?? ''}
+          lidgeld={lidgeld}
+        />
       </section>
     </>
   )

@@ -3,7 +3,7 @@ import { getSettings, getSiteContent } from '@/lib/db'
 import PhotoGallery from '@/components/PhotoGallery'
 import EditableText from '@/components/editing/EditableText'
 import EditableImage from '@/components/editing/EditableImage'
-import ProtectedEmail from '@/components/anti-scraping/ProtectedEmail'
+import CopyButton from '@/components/CopyButton'
 
 export const metadata: Metadata = { title: 'Verhuur lokaal' }
 
@@ -138,11 +138,7 @@ export default async function VerhuurPage() {
                   defaultValue="Aarzel niet om contact met ons op te nemen. Stuur gerust een mailtje naar "
                   as="span"
                 />
-                <ProtectedEmail
-                  email="verhuur@kriko-m.be"
-                  showMailto
-                  className="vh-contact-email-link"
-                />
+                <CopyButton text="verhuur@kriko-m.be">verhuur@kriko-m.be</CopyButton>
                 .
               </p>
             </div>
