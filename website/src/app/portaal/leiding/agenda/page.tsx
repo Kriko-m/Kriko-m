@@ -43,7 +43,6 @@ export default async function FullAgendaPage() {
         canPublish={canPublish}
         isGroepsleiding={isGroepsleiding}
         icsToken={icsToken}
-        twoColumn={true}
       />
     </div>
   )
