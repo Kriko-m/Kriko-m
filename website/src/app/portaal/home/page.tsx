@@ -1,47 +1,43 @@
-import { redirect } from 'next/navigation'
-import { createServerSupabaseClient, createAdminClient } from '@/lib/supabase'
+import { createAdminClient } from '@/lib/supabase'
+import { requirePortalPage } from '@/lib/auth'
+import { getSettingsFields } from '@/lib/portal-settings'
 import LeidingPanel from '../leiding/LeidingPanel'
-import { Settings } from '@/lib/types'
-import { normalizeSettings } from '@/lib/db'
+import type { Settings } from '@/lib/types'
+
+export const metadata = { title: 'Overzicht' }
+
+async function countUnapprovedEchos(): Promise<number> {
+  try {
+    const { count } = await createAdminClient()
+      .from('echos')
+      .select('id', { count: 'exact', head: true })
+      .eq('approved', false)
+    return count ?? 0
+  } catch (err) {
+    console.error('Error counting unapproved echos:', err)
+    return 0
+  }
+}
 
 export default async function HomePage() {
-  const supabase = await createServerSupabaseClient()
-  const { data: { session } } = await supabase.auth.getSession()
-  if (!session?.user) redirect('/portaal')
+  const { isGroepsleiding, naam } = await requirePortalPage('leiding')
 
-  const { data: { user: verified }, error } = await supabase.auth.getUser()
-  if (error || !verified) redirect('/portaal')
-
-  const role = verified.app_metadata?.role || ''
-  if (role === 'webshop') redirect('/portaal?error=unauthorized')
-
-  const isLeiding = role === 'admin' || role === 'groepsleiding' || role === 'leiding'
-  if (!isLeiding) redirect('/portaal')
-
-  const isGroepsleiding = role === 'admin' || role === 'groepsleiding'
-  const naam = verified.user_metadata?.naam || (isGroepsleiding ? 'Groepsleiding' : 'Leiding')
-
-  let settings: Settings | null = null
-  let unapprovedEchosCount = 0
-  try {
-    const admin = createAdminClient()
-    const [settingsRes, echosRes] = await Promise.all([
-      admin.from('settings').select('*').eq('id', 1).single(),
-      isGroepsleiding
-        ? admin.from('echos').select('*', { count: 'exact', head: true }).eq('approved', false)
-        : Promise.resolve({ count: 0 }),
-    ])
-    if (settingsRes.data) settings = normalizeSettings(settingsRes.data) as Settings
-    if (echosRes.count) unapprovedEchosCount = echosRes.count
-  } catch (err) {
-    console.error('Error loading data on portaal home:', err)
-  }
+  const [settings, unapprovedEchosCount] = await Promise.all([
+    // Enkel de welkomstteksten: geen tokens of andere instellingen naar de client.
+    getSettingsFields([
+      'home_title_leiding',
+      'home_subtitle_leiding',
+      'home_title_groepsleiding',
+      'home_subtitle_groepsleiding',
+    ]),
+    isGroepsleiding ? countUnapprovedEchos() : Promise.resolve(0),
+  ])
 
   return (
     <LeidingPanel
       isGroepsleiding={isGroepsleiding}
       naam={naam}
-      settings={settings}
+      settings={settings as Settings | null}
       unapprovedEchosCount={unapprovedEchosCount}
     />
   )

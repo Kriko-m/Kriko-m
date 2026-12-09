@@ -1,25 +1,12 @@
-import { redirect } from 'next/navigation'
-import { createServerSupabaseClient, createAdminClient } from '@/lib/supabase'
+import { createAdminClient } from '@/lib/supabase'
+import { requirePortalPage } from '@/lib/auth'
 import EchoManager from '../_components/EchoManager'
 import { Echo } from '@/lib/types'
 
-export const metadata = { title: 'Kriko Echo — Portaal' }
+export const metadata = { title: 'Kriko Echo' }
 
 export default async function EchosPortaalPage() {
-  const supabase = await createServerSupabaseClient()
-  const { data: { session } } = await supabase.auth.getSession()
-  if (!session?.user) redirect('/portaal')
-
-  const { data: { user: verified }, error } = await supabase.auth.getUser()
-  if (error || !verified) redirect('/portaal')
-
-  const role = verified.app_metadata?.role || ''
-  if (role === 'webshop') redirect('/portaal?error=unauthorized')
-
-  const isLeiding = role === 'admin' || role === 'groepsleiding' || role === 'leiding'
-  if (!isLeiding) redirect('/portaal')
-
-  const isGroepsleiding = role === 'admin' || role === 'groepsleiding'
+  const { isGroepsleiding } = await requirePortalPage('leiding')
 
   const admin = createAdminClient()
   const [echosRes, storageFilesRes] = await Promise.all([
