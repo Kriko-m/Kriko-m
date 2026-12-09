@@ -1,7 +1,9 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-export async function middleware(request: NextRequest) {
+// Next 16: 'middleware' heet nu 'proxy' (zie node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md).
+// Ververst enkel de Supabase-sessiecookie; autorisatie gebeurt in de pagina's/API's zelf.
+export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
   })
@@ -16,8 +18,9 @@ export async function middleware(request: NextRequest) {
     return supabaseResponse
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dcvrjpbbybkasppgjiyh.supabase.co'
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder'
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!supabaseUrl || !supabaseAnonKey) return supabaseResponse
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {

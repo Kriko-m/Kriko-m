@@ -15,8 +15,20 @@ function getClient(): Resend | null {
 }
 
 import { formatPrice as euro } from './utils'
+// HTML-escape voor tekst EN attribuutwaarden (href="..."): ook aanhalingstekens.
 const esc = (s: string) =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
+// Telefoonnummer voor een tel:-link: enkel cijfers en een eventuele leidende +.
+const telHref = (phone: string) => {
+  const trimmed = phone.trim()
+  return (trimmed.startsWith('+') ? '+' : '') + trimmed.replace(/[^0-9]/g, '')
+}
 
 interface OrderConfirmationParams {
   to: string
@@ -75,8 +87,8 @@ export function createOrderPdfBuffer(params: OrderConfirmationParams): Buffer {
     y += 105
   } else {
     doc.text('Betaalmethode: Handmatige bankoverschrijving', 56, y + 44)
-    doc.text(`Begunstigde: ${bankHolder || 'Scouts Kriko-M vzw'}`, 56, y + 60)
-    doc.text(`IBAN: ${bankIban || 'BE59 7360 6413 2626'}`, 56, y + 76)
+    doc.text(`Begunstigde: ${bankHolder}`, 56, y + 60)
+    doc.text(`IBAN: ${bankIban}`, 56, y + 76)
     doc.text(`Mededeling bij overschrijving: ${communication || orderRef}`, 56, y + 92)
     doc.setFont('helvetica', 'bold')
     doc.text(`Te overschrijven bedrag: ${euro(total)}`, 56, y + 108)
@@ -212,7 +224,7 @@ export async function sendOrderConfirmation(params: OrderConfirmationParams) {
           <p style="margin:0;font-size:13px;color:#444;line-height:1.5;">
             Bestelde artikelen worden niet per post verzonden, maar persoonlijk overhandigd aan onze lokalen. Onze uniformverantwoordelijke neemt binnenkort via bericht (WhatsApp / SMS) of telefonisch contact met je op om een geschikt afhaalmoment af te spreken.
           </p>
-          ${webshopPhone ? `<p style="margin:10px 0 0;font-size:13px;color:#1A3D2A;"><strong>Vragen over de afhaling?</strong> Contacteer onze uniformverantwoordelijke op <a href="tel:${esc(webshopPhone.replace(/\\s+/g, ''))}" style="color:#650B19;font-weight:bold;text-decoration:underline;">${esc(webshopPhone)}</a>.</p>` : ''}
+          ${webshopPhone ? `<p style="margin:10px 0 0;font-size:13px;color:#1A3D2A;"><strong>Vragen over de afhaling?</strong> Contacteer onze uniformverantwoordelijke op <a href="tel:${esc(telHref(webshopPhone))}" style="color:#650B19;font-weight:bold;text-decoration:underline;">${esc(webshopPhone)}</a>.</p>` : ''}
         </div>
         
         <div style="margin:20px 0 0;padding-top:16px;border-top:1px solid #eee;font-size:13px;color:#888;line-height:1.4;">
@@ -340,7 +352,7 @@ export async function sendWebshopOrderNotification(params: WebshopOrderNotificat
             <tr>
               <td style="padding:4px 0;color:#666;">Telefoonnummer:</td>
               <td style="padding:4px 0;font-weight:bold;">
-                ${cleanPhone ? `<a href="tel:${esc(cleanPhone)}" style="color:#162544;text-decoration:underline;">${esc(cleanPhone)}</a> &nbsp;&bull;&nbsp; <a href="https://wa.me/${waPhone}" target="_blank" style="color:#25D366;font-weight:bold;text-decoration:none;">WhatsApp</a>` : '<span style="color:#888;">(Niet ingevuld)</span>'}
+                ${cleanPhone ? `<a href="tel:${esc(telHref(cleanPhone))}" style="color:#162544;text-decoration:underline;">${esc(cleanPhone)}</a> &nbsp;&bull;&nbsp; <a href="https://wa.me/${waPhone}" target="_blank" style="color:#25D366;font-weight:bold;text-decoration:none;">WhatsApp</a>` : '<span style="color:#888;">(Niet ingevuld)</span>'}
               </td>
             </tr>
             <tr>
