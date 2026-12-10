@@ -42,8 +42,6 @@ const ACTIVE_COLUMNS: ColumnConfig[] = [
   },
 ]
 
-const DEFAULT_GROEPSLEIDING_NAMES = ['marie', 'lucas', 'jelle', 'vic']
-
 export default function LeidingbeheerClient({ initialSettings }: Props) {
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
@@ -70,7 +68,6 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
       if (isGrlFlag) return true
       if (role && role.toLowerCase().includes('groepsleiding')) return true
       const lower = name.trim().toLowerCase()
-      if (DEFAULT_GROEPSLEIDING_NAMES.some(gn => lower.includes(gn))) return true
       if (grlList.some(g => g.name.toLowerCase().trim() === lower)) return true
       return false
     }
@@ -113,37 +110,12 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
       }
     }
 
-    // 3. Zorg dat de 4 vaste groepsleidingleden ergens voorkomen
-    const defaultGrlFull = [
-      { name: 'Marie Vanesbroek', col: 'jonggivers' as LeidingbeheerKolom, totem: 'Karmozijn rode karaktervolle Kavka', phone: '+32 468 53 49 81' },
-      { name: 'Lucas Van Cleemput', col: 'givers' as LeidingbeheerKolom, totem: 'Kiene Kia', phone: '+32 468 41 95 02' },
-      { name: 'Jelle Scholiers', col: 'jonggivers' as LeidingbeheerKolom, totem: 'Blijmoedige Beo', phone: '+32 491 91 99 90' },
-      { name: 'Vic Verhaegen', col: 'welpen' as LeidingbeheerKolom, totem: 'Wasabigroene Vindingrijke Mus', phone: '+32 477 21 36 53' },
-    ]
-
-    for (const defGrl of defaultGrlFull) {
-      const alreadyInAny = Object.values(cols).some(list =>
-        list.some(l => l.name.toLowerCase().includes(defGrl.name.split(' ')[0].toLowerCase()))
-      )
-      if (!alreadyInAny) {
-        const cleanKey = defGrl.name.toLowerCase().replace(/[^a-z0-9]/g, '')
-        cols[defGrl.col].push({
-          id: `grl-def-${cleanKey}`,
-          name: defGrl.name,
-          totem: defGrl.totem,
-          phone: defGrl.phone,
-          role: 'Groepsleiding',
-          is_groepsleiding: true,
-        })
-      }
-    }
-
     // Sorteer alle takken en opslag initieel alfabetisch op naam
     for (const key of ['kapoenen', 'welpen', 'jonggivers', 'givers', 'groepsleiding', 'opslag'] as LeidingbeheerTak[]) {
       cols[key].sort((a, b) => a.name.localeCompare(b.name, 'nl', { sensitivity: 'base' }))
     }
 
-    // 4. Foto's ophalen
+    // 3. Foto's ophalen
     const initPhotos: Record<string, string> = {
       groepsleiding: takken?.groepsleiding?.photo || '',
       kapoenen: takken?.kapoenen?.photo || '',
@@ -183,8 +155,8 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
   const [deleteConfirm, setDeleteConfirm] = useState<{ col: LeidingbeheerTak; leader: Leader } | null>(null)
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    // PortaalToast sluit zichzelf; een eigen timer kan een nieuwere melding te vroeg wissen.
     setToastMessage({ text, type })
-    setTimeout(() => setToastMessage(null), 3500)
   }
 
   // Annuleren: herstel alles naar originele server state
@@ -378,9 +350,13 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
 
   const handleConfirmDelete = () => {
     if (!deleteConfirm) return
-    const { col, leader } = deleteConfirm
+    // Wis op id uit alle kolommen: in de bewerkpopup kan de tak al gewijzigd zijn,
+    // dus de kolom in deleteConfirm is niet altijd de kolom waar de leiding nu staat.
+    const { leader } = deleteConfirm
     const newColumns = { ...columns }
-    newColumns[col] = newColumns[col].filter(l => l.id !== leader.id)
+    for (const key of Object.keys(newColumns) as LeidingbeheerTak[]) {
+      newColumns[key] = newColumns[key].filter(l => l.id !== leader.id)
+    }
     setColumns(newColumns)
     setDeleteConfirm(null)
     setHasUnsavedChanges(true)

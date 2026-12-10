@@ -150,15 +150,15 @@ export function EditProvider({
 
   const getContent = useCallback(
     (key: string, field: 'title' | 'content' | 'image_url', fallback: string): string => {
-      const pending = pendingUpdates[key]
-      if (pending && pending[field] !== undefined) {
-        return pending[field] || fallback
+      // Tekst: een bewaarde lege string betekent "bewust leeg gemaakt" en wint van de
+      // standaardtekst. Afbeeldingen vallen bij een lege waarde wel terug op de standaard.
+      const allowEmpty = field !== 'image_url'
+      const pick = (value: string | undefined | null): string | undefined => {
+        if (value === undefined || value === null) return undefined
+        if (value === '' && !allowEmpty) return undefined
+        return value
       }
-      const live = liveContent[key]
-      if (live && live[field] !== undefined && live[field] !== null && live[field] !== '') {
-        return live[field] || fallback
-      }
-      return fallback
+      return pick(pendingUpdates[key]?.[field]) ?? pick(liveContent[key]?.[field]) ?? fallback
     },
     [liveContent, pendingUpdates]
   )

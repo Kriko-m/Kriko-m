@@ -3,12 +3,11 @@ import { getSettings, getSiteContent } from '@/lib/db'
 import PhotoGallery from '@/components/PhotoGallery'
 import EditableText from '@/components/editing/EditableText'
 import EditableImage from '@/components/editing/EditableImage'
-import ProtectedEmail from '@/components/anti-scraping/ProtectedEmail'
+import CopyButton from '@/components/CopyButton'
 
 export const metadata: Metadata = { title: 'Verhuur lokaal' }
 
 const PHOTOS = Array.from({length: 8}, (_,i) => `/images/verhuur/lokaal-0${i+1}.jpg`)
-const KAMPAS_URL = 'https://www.kampas.be/nl/domein/scouts-kriko-m-lokaal-terrein'
 
 export default async function VerhuurPage() {
   const [settings, siteContent] = await Promise.all([
@@ -16,13 +15,10 @@ export default async function VerhuurPage() {
     getSiteContent(),
   ])
 
-  const address = settings?.contact_address ?? 'Industriepark-Noord 33, 9100 Sint-Niklaas'
-  const vhBlock = siteContent['verhuur.intro_title'] || siteContent['verhuur.intro'] || {}
-  const vhTitle = vhBlock.title || 'Huur ons lokaal voor jouw groep'
-  const vhContent = vhBlock.content || 'Ons verwarmde lokaal met ruime keuken en groot omheind terrein in Sint-Niklaas staat te huur voor groepen: ideaal voor weekends, kampen, vergaderingen en familiefeesten.'
-  const heroImage = (vhBlock.image_url && vhBlock.image_url !== '/images/lokaal.jpg')
-    ? vhBlock.image_url
-    : '/images/verhuur/lokaal-04.jpg'
+  // Feiten uit Portaal → Instellingen (geen vaste waarden in de code)
+  const address = settings?.contact_address ?? ''
+  const kampasUrl = settings?.kampas_url ?? ''
+  const verhuurEmail = settings?.verhuur_email ?? ''
 
   const galleryBlock = siteContent['verhuur.gallery.photos'] || {}
   let galleryPhotos = PHOTOS
@@ -42,7 +38,7 @@ export default async function VerhuurPage() {
           blockKey="verhuur.hero.image"
           page="verhuur"
           section="hero"
-          defaultSrc={heroImage}
+          defaultSrc="/images/verhuur/lokaal-04.jpg"
           alt="Scouts Kriko-M Lokaal"
           fill
           priority
@@ -60,15 +56,17 @@ export default async function VerhuurPage() {
             as="h1"
             className="verhuur-hero-title"
           />
-          <a href={KAMPAS_URL} target="_blank" rel="noopener" className="btn btn-secondary verhuur-hero-btn">
-            <i className="fas fa-calendar-check" style={{ marginRight: 8 }}></i>
-            <EditableText
-              blockKey="verhuur.hero.btn"
-              page="verhuur"
-              section="hero"
-              defaultValue="Reserveer via KAMPAS"
-            />
-          </a>
+          {kampasUrl && (
+            <a href={kampasUrl} target="_blank" rel="noopener" className="btn btn-secondary verhuur-hero-btn">
+              <i className="fas fa-calendar-check" style={{ marginRight: 8 }}></i>
+              <EditableText
+                blockKey="verhuur.hero.btn"
+                page="verhuur"
+                section="hero"
+                defaultValue="Reserveer via KAMPAS"
+              />
+            </a>
+          )}
         </div>
       </section>
 
@@ -88,7 +86,7 @@ export default async function VerhuurPage() {
             page="verhuur"
             section="intro"
             field="title"
-            defaultValue={vhTitle}
+            defaultValue="Huur ons lokaal voor jouw groep"
             as="h2"
             className="vh-intro-title"
           />
@@ -98,20 +96,24 @@ export default async function VerhuurPage() {
               page="verhuur"
               section="intro"
               field="content"
-              defaultValue={vhContent}
+              defaultValue="Ons verwarmde lokaal met ruime keuken en groot omheind terrein in Sint-Niklaas staat te huur voor groepen: ideaal voor weekends, kampen, vergaderingen en familiefeesten."
               as="span"
               multiline
-            />{' '}
-            Bekijk de beschikbaarheid en boek meteen online via{' '}
-            <a
-              href={KAMPAS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: 'var(--color-primary)', textDecoration: 'underline', fontWeight: 700 }}
-            >
-              <strong>KAMPAS</strong>
-            </a>
-            .
+            />
+            {kampasUrl && (
+              <>
+                {' '}Bekijk de beschikbaarheid en boek meteen online via{' '}
+                <a
+                  href={kampasUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--color-primary)', textDecoration: 'underline', fontWeight: 700 }}
+                >
+                  <strong>KAMPAS</strong>
+                </a>
+                .
+              </>
+            )}
           </p>
 
           <div className="vh-contact-notice">
@@ -138,12 +140,11 @@ export default async function VerhuurPage() {
                   defaultValue="Aarzel niet om contact met ons op te nemen. Stuur gerust een mailtje naar "
                   as="span"
                 />
-                <ProtectedEmail
-                  email="verhuur@kriko-m.be"
-                  showMailto
-                  className="vh-contact-email-link"
-                />
-                .
+                {verhuurEmail && (
+                  <>
+                    <CopyButton text={verhuurEmail}>{verhuurEmail}</CopyButton>.
+                  </>
+                )}
               </p>
             </div>
           </div>

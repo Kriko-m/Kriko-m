@@ -1,16 +1,25 @@
 'use client'
 
 import { useState } from 'react'
-import ProtectedEmail from '@/components/anti-scraping/ProtectedEmail'
-import ProtectedIBAN from '@/components/anti-scraping/ProtectedIBAN'
+import CopyButton from '@/components/CopyButton'
 import EditableText from '@/components/editing/EditableText'
 
 interface Props {
   email: string
-  year: string
+  bankIban: string
+  bankHolder: string
+  /** Lidgeld per kind in euro (settings.reg_fee_first); null = niet tonen */
+  lidgeld: number | null
+  /** Inschrijvingsformulier in Groepsadmin (settings.groepsadmin_inschrijf_url) */
+  inschrijfUrl: string
 }
 
-export default function InschrijvenClient({ email, year: _year }: Props) {
+function formatEuro(bedrag: number): string {
+  return '€ ' + bedrag.toLocaleString('nl-BE', { minimumFractionDigits: Number.isInteger(bedrag) ? 0 : 2, maximumFractionDigits: 2 })
+}
+
+export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld, inschrijfUrl }: Props) {
+  const lidgeldTekst = lidgeld ? formatEuro(lidgeld) : ''
   const [activeTab, setActiveTab] = useState<'nieuw' | 'bestaand'>('nieuw')
   const [isFormOpen, setIsFormOpen] = useState(false)
 
@@ -187,7 +196,10 @@ export default function InschrijvenClient({ email, year: _year }: Props) {
                   />
                 </span>
               </div>
-              <ProtectedEmail email={email} showCopy className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '0.86rem', whiteSpace: 'nowrap' }} />
+              <CopyButton text={email} className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '0.86rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span>{email}</span>
+                <i className="fa-regular fa-copy" style={{ fontSize: '0.85em', opacity: 0.7 }}></i>
+              </CopyButton>
             </div>
           </div>
 
@@ -278,7 +290,7 @@ export default function InschrijvenClient({ email, year: _year }: Props) {
                   }}
                 >
                   <iframe
-                    src="https://groepsadmin.scoutsengidsenvlaanderen.be/groepsadmin/frontend/formulier/lidworden/O3108G"
+                    src={inschrijfUrl || undefined}
                     title="Inschrijvingsformulier Scouts Kriko-M"
                     style={{
                       width: '100%',
@@ -297,7 +309,7 @@ export default function InschrijvenClient({ email, year: _year }: Props) {
                     style={{ fontSize: '0.92rem', color: 'var(--color-text-muted)', lineHeight: 1.4 }}
                   />
                   <a
-                    href="https://groepsadmin.scoutsengidsenvlaanderen.be/groepsadmin/frontend/formulier/lidworden/O3108G"
+                    href={inschrijfUrl || undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-secondary"
@@ -341,7 +353,7 @@ export default function InschrijvenClient({ email, year: _year }: Props) {
                 blockKey="inschrijven.stap2.title"
                 page="inschrijven"
                 field="title"
-                defaultValue="Lidgeld overschrijven (€ 50)"
+                defaultValue="Lidgeld overschrijven"
                 as="h2"
                 style={{ margin: 0, fontSize: '1.4rem', color: 'var(--color-primary-dark)', fontWeight: 800 }}
               />
@@ -371,20 +383,17 @@ export default function InschrijvenClient({ email, year: _year }: Props) {
             >
               <div>
                 <span style={{ fontSize: '1.05rem', display: 'block', marginBottom: 2 }}>
-                  <strong>IBAN:</strong>{' '}
-                  <EditableText
-                    blockKey="inschrijven.stap2.iban"
-                    page="inschrijven"
-                    defaultValue="BE59 7360 6413 2626"
-                    as="code"
-                    style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-primary-dark)' }}
-                  />
+                  <strong>IBAN:</strong> <code style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-primary-dark)' }}>{bankIban}</code>
                 </span>
                 <span style={{ fontSize: '0.92rem', color: 'var(--color-text-dark)' }}>
-                  <strong>Begunstigde:</strong> Scouts Kriko-M &nbsp;|&nbsp; <strong>Vermelding:</strong> <code>[Naam Kind] + [Tak]</code>
+                  {lidgeldTekst && <><strong>Bedrag:</strong> {lidgeldTekst} per kind &nbsp;|&nbsp; </>}
+                  <strong>Begunstigde:</strong> {bankHolder} &nbsp;|&nbsp; <strong>Vermelding:</strong> <code>[Naam Kind] + [Tak]</code>
                 </span>
               </div>
-              <ProtectedIBAN className="btn btn-secondary" buttonStyle={{ padding: '10px 20px', fontSize: '0.92rem' }} />
+              <CopyButton text={bankIban.replace(/\s+/g, '')} className="btn btn-secondary" style={{ padding: '10px 20px', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <i className="fa-regular fa-copy"></i>
+                <span>Kopieer IBAN</span>
+              </CopyButton>
             </div>
 
             <div style={{ backgroundColor: 'rgba(101, 11, 25, 0.04)', borderRadius: 'var(--border-radius-sm)', padding: '12px 16px', borderLeft: '4px solid var(--color-primary)' }}>
@@ -531,7 +540,7 @@ export default function InschrijvenClient({ email, year: _year }: Props) {
             <EditableText
               blockKey="inschrijven.her.betaal_title"
               page="inschrijven"
-              defaultValue="Om te herinschrijven hoef je enkel het lidgeld (€ 50) over te schrijven:"
+              defaultValue="Om te herinschrijven hoef je enkel het lidgeld over te schrijven:"
               as="h3"
               style={{ margin: 0, fontSize: '1.2rem', color: 'var(--color-primary-dark)', fontWeight: 800 }}
             />
@@ -551,13 +560,17 @@ export default function InschrijvenClient({ email, year: _year }: Props) {
             >
               <div>
                 <span style={{ fontSize: '1.05rem', display: 'block', marginBottom: 2 }}>
-                  <strong>IBAN:</strong> <code style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-primary-dark)' }}>BE59 7360 6413 2626</code>
+                  <strong>IBAN:</strong> <code style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-primary-dark)' }}>{bankIban}</code>
                 </span>
                 <span style={{ fontSize: '0.9rem', color: 'var(--color-text-dark)' }}>
-                  <strong>Begunstigde:</strong> Scouts Kriko-M &nbsp;|&nbsp; <strong>Vermelding:</strong> <code>[Naam Kind] + [Tak]</code>
+                  {lidgeldTekst && <><strong>Bedrag:</strong> {lidgeldTekst} per kind &nbsp;|&nbsp; </>}
+                  <strong>Begunstigde:</strong> {bankHolder} &nbsp;|&nbsp; <strong>Vermelding:</strong> <code>[Naam Kind] + [Tak]</code>
                 </span>
               </div>
-              <ProtectedIBAN className="btn btn-secondary" buttonStyle={{ padding: '10px 20px', fontSize: '0.9rem' }} />
+              <CopyButton text={bankIban.replace(/\s+/g, '')} className="btn btn-secondary" style={{ padding: '10px 20px', fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <i className="fa-regular fa-copy"></i>
+                <span>Kopieer IBAN</span>
+              </CopyButton>
             </div>
           </div>
 

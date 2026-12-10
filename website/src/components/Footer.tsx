@@ -1,14 +1,13 @@
 import Link from 'next/link'
+import EditableText from '@/components/editing/EditableText'
 
 interface FooterProps {
-  contactEmail?: string
-  contactAddress?: string
+  contactAddress?: string | null
+  facebookUrl?: string | null
+  instagramUrl?: string | null
 }
 
-export default function Footer({
-  contactEmail: _contactEmail = 'groepsleiding@kriko-m.be',
-  contactAddress = 'Industriepark-Noord 33, 9100 Sint-Niklaas',
-}: FooterProps) {
+export default function Footer({ contactAddress, facebookUrl, instagramUrl }: FooterProps) {
   const year = new Date().getFullYear()
 
   return (
@@ -20,16 +19,29 @@ export default function Footer({
           <span className="footer-brand-name">Kriko-M</span>
           <span className="footer-brand-sub">Scouts &mdash; Sint-Niklaas</span>
           <div className="footer-brand-divider"></div>
-          <span className="footer-brand-desc">Elke zondag paraat op het VP-plein!</span>
-          <span className="footer-social-label">Volg ons</span>
-          <div className="footer-social">
-            <a href="https://www.facebook.com/ScoutsKrikoM/" target="_blank" rel="noopener" aria-label="Facebook">
-              <i className="fab fa-facebook-f"></i>
-            </a>
-            <a href="https://www.instagram.com/scouts_kriko_m/" target="_blank" rel="noopener" aria-label="Instagram">
-              <i className="fab fa-instagram"></i>
-            </a>
-          </div>
+          <EditableText
+            blockKey="footer.tagline"
+            page="footer"
+            defaultValue="Elke zondag paraat op het VP-plein!"
+            className="footer-brand-desc"
+          />
+          {(facebookUrl || instagramUrl) && (
+            <>
+              <span className="footer-social-label">Volg ons</span>
+              <div className="footer-social">
+                {facebookUrl && (
+                  <a href={facebookUrl} target="_blank" rel="noopener" aria-label="Facebook">
+                    <i className="fab fa-facebook-f"></i>
+                  </a>
+                )}
+                {instagramUrl && (
+                  <a href={instagramUrl} target="_blank" rel="noopener" aria-label="Instagram">
+                    <i className="fab fa-instagram"></i>
+                  </a>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Kolom 2: Quick links */}
@@ -62,9 +74,20 @@ export default function Footer({
           <Link href="/contact" className="footer-contact-btn">
             <i className="fas fa-envelope"></i> Contacteer ons
           </Link>
-          <ul className="footer-links">
-            <li style={{ color: '#bbb', fontSize: '0.85rem' }}>{contactAddress}</li>
-          </ul>
+          {contactAddress && (
+            <ul className="footer-links">
+              <li style={{ fontSize: '0.85rem' }}>
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(contactAddress)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#bbb' }}
+                >
+                  {contactAddress}
+                </a>
+              </li>
+            </ul>
+          )}
         </div>
 
       </div>

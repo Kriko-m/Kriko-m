@@ -97,6 +97,14 @@ export async function PATCH(req: NextRequest) {
     'home_leiding_foto',
     'home_title',
     'home_subtitle',
+    // Website-gegevens (groepsleiding), zie supabase/migrations/20261208_content.sql
+    'contact_address',
+    'facebook_url',
+    'instagram_url',
+    'kampas_url',
+    'verhuur_email',
+    'groepsadmin_inschrijf_url',
+    'kbo_number',
   ]
 
   for (const key of STANDARD_SQL_FIELDS) {

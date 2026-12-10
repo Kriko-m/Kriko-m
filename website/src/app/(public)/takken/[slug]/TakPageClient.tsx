@@ -4,8 +4,8 @@ import { useState, useEffect } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import ProtectedPhone from '@/components/anti-scraping/ProtectedPhone'
-import ProtectedEmail from '@/components/anti-scraping/ProtectedEmail'
+import PhoneLink from '@/components/PhoneLink'
+import CopyButton from '@/components/CopyButton'
 import WhatsAppJoinButton from '@/components/WhatsAppJoinButton'
 import EditableText from '@/components/editing/EditableText'
 import EditableImage from '@/components/editing/EditableImage'
@@ -73,7 +73,7 @@ Op het einde van het jaar gaan ze begin augustus gedurende zeven dagen samen op 
   },
   jonggivers: {
     title: 'Wat is een jonggiver?',
-    defaultContent: `Jonggivers zijn tussen 11 en 13 jaar oud.
+    defaultContent: `Jonggivers zijn tussen 11 en 14 jaar oud.
 
 Jonggivers houden van avontuur en steken graag de handen uit de mouwen. Ze vinden het leuk om inspraak te hebben en gaan graag nieuwe uitdagingen aan: vlottentocht, koken op houtvuur, slapen in patrouilletenten. Jonggivers leren samenwerken, engagement tonen en zich inzetten voor anderen. Zo ontdekken ze stilaan wat scouting echt inhoudt en leggen hun belofte met trots af.
 
@@ -110,7 +110,6 @@ interface Props {
   leadersToDisplay: Leader[]
   recentEchos: Echo[]
   dark: string
-  siteContent?: Record<string, { title?: string; content?: string; image_url?: string }>
 }
 
 export default function TakPageClient({
@@ -341,7 +340,7 @@ export default function TakPageClient({
                       </div>
 
                       {leader.phone ? (
-                        <ProtectedPhone
+                        <PhoneLink
                           phone={leader.phone}
                           className="tak-leader-phone-btn"
                           style={{
@@ -465,16 +464,19 @@ export default function TakPageClient({
                 style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginBottom: 8 }}
               />
 
-              <ProtectedEmail
-                email={takEmail}
-                showCopy
-                className="btn btn-secondary"
-                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 8 }}
-              />
-              <WhatsAppJoinButton
-                takName={takName}
-                whatsappUrl={takWhatsapp || `https://chat.whatsapp.com/placeholder-${slug}`}
-              />
+              {takEmail && (
+                <CopyButton
+                  text={takEmail}
+                  className="btn btn-secondary"
+                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 8 }}
+                >
+                  <span>{takEmail}</span>
+                  <i className="fa-regular fa-copy" style={{ fontSize: '0.85em', opacity: 0.7 }}></i>
+                </CopyButton>
+              )}
+              {takWhatsapp && (
+                <WhatsAppJoinButton takName={takName} whatsappUrl={takWhatsapp} />
+              )}
             </div>
 
             {/* Uniform & Webshop kaart */}

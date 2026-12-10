@@ -53,6 +53,8 @@ export default function EditableText({
 
   // Normal visitor mode
   if (!isEditMode) {
+    // Bewust leeg gemaakt blok: niets tonen (ook geen lege tag met marges).
+    if (currentText === '' && (children === undefined || typeof children === 'string')) return null
     const rawContent = currentText || children
     const formattedContent =
       typeof rawContent === 'string'

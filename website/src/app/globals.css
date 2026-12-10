@@ -8675,3 +8675,12 @@ body.portal-theme .portaal-nav {
 
 
 
+
+/* Live bewerken: een bewust leeg gemaakt tekstblok blijft klikbaar met een hint. */
+.editable-live-text:empty::before {
+    content: 'Leeg blok - klik om te typen';
+    opacity: 0.45;
+    font-style: italic;
+    font-weight: 400;
+    pointer-events: none;
+}

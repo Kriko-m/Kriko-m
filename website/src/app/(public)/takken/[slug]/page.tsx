@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { getSettings, getEchos, getSiteContent } from '@/lib/db'
+import { getSettings, getEchos } from '@/lib/db'
 import type { Metadata } from 'next'
 import { Echo, Leader } from '@/lib/types'
 import TakPageClient from './TakPageClient'
@@ -65,10 +65,9 @@ export default async function TakPage({ params }: { params: Promise<{ slug: stri
   const { slug } = await params
   if (!VALID_TAKKEN.includes(slug)) notFound()
 
-  const [settings, allEchos, siteContent] = await Promise.all([
+  const [settings, allEchos] = await Promise.all([
     getSettings(),
     getEchos(),
-    getSiteContent(),
   ])
 
   const tak = settings?.takken?.[slug] ?? {}
@@ -95,13 +94,12 @@ export default async function TakPage({ params }: { params: Promise<{ slug: stri
       slug={slug}
       takName={tak.name || slug}
       takDescription={tak.description || ''}
-      takEmail={tak.email || `${slug}@kriko-m.be`}
+      takEmail={tak.email || ''}
       takWhatsapp={tak.whatsapp_url || ''}
       takPhotoSrc={takPhotoSrc}
       leadersToDisplay={leadersToDisplay}
       recentEchos={recentEchos}
       dark={dark}
-      siteContent={siteContent}
     />
   )
 }

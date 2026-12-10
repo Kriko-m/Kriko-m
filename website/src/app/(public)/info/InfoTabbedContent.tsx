@@ -2,14 +2,13 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import ProtectedEmail from '@/components/anti-scraping/ProtectedEmail'
+import CopyButton from '@/components/CopyButton'
 import EditableText from '@/components/editing/EditableText'
 import EditableImage from '@/components/editing/EditableImage'
 
 interface InfoTabbedContentProps {
   email: string
   address: string
-  siteContent?: Record<string, { title?: string; content?: string; image_url?: string }>
 }
 
 type TabType = 'praktisch' | 'takken' | 'uniform' | 'op-maat' | 'oudertak'
@@ -834,7 +833,10 @@ export default function InfoTabbedContent({ email, address: _address }: InfoTabb
                 style={{ fontSize: '0.98rem', lineHeight: 1.6, color: 'var(--color-text-dark)', margin: 0, whiteSpace: 'pre-line' }}
               />
               <div style={{ marginTop: 4 }}>
-                <ProtectedEmail email={email} showCopy className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: '0.95rem' }} />
+                <CopyButton text={email} className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: '0.95rem' }}>
+                  <span>{email}</span>
+                  <i className="fa-regular fa-copy" style={{ fontSize: '0.85em', opacity: 0.7 }}></i>
+                </CopyButton>
               </div>
             </div>
 

@@ -7,8 +7,8 @@ export function normalizeSettings(data: any): any {
   const pb = data.portal_backgrounds ?? {}
   return {
     ...data,
-    bank_iban: data.bank_iban || pb.bank_iban || 'BE59 7360 6413 2626',
-    bank_holder: data.bank_holder || pb.bank_holder || 'Scouts Kriko-M vzw',
+    bank_iban: data.bank_iban || pb.bank_iban || '',
+    bank_holder: data.bank_holder || pb.bank_holder || '',
     webshop_phone: data.webshop_phone ?? pb.webshop_phone ?? '',
     home_title_leiding: data.home_title_leiding ?? null,
     home_subtitle_leiding: data.home_subtitle_leiding ?? null,
@@ -21,16 +21,20 @@ export function normalizeSettings(data: any): any {
   }
 }
 
+// Zonder Supabase-sleutels (bv. een lokale build zonder .env.local) geven de publieke
+// lezers gewoon leeg terug. Met sleutels gooien ze bij een fout: dan bewaart Next de
+// laatste goede versie van de pagina, in plaats van 24 u een lege pagina te cachen.
+function supabaseConfigured(): boolean {
+  return Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+}
+
 export const getSettings = unstable_cache(
   async () => {
-    try {
-      const supabase = createAdminClient()
-      const { data } = await supabase.from('settings').select('*').single()
-      return normalizeSettings(data)
-    } catch (err) {
-      console.error('getSettings exception:', err)
-      return null
-    }
+    if (!supabaseConfigured()) return null
+    const supabase = createAdminClient()
+    const { data, error } = await supabase.from('settings').select('*').single()
+    if (error) throw new Error(`getSettings: ${error.message}`)
+    return normalizeSettings(data)
   },
   ['settings-cache'],
   { revalidate: 86400, tags: ['settings'] }
@@ -155,28 +159,20 @@ export const getShopProducts = unstable_cache(
 
 export const getSiteContent = unstable_cache(
   async () => {
-    try {
-      const supabase = createAdminClient()
-      const { data, error } = await supabase.from('site_content').select('*')
-      if (error) {
-        console.error('getSiteContent error:', error.message)
-        return {}
-      }
-      const contentMap: Record<string, { title?: string; content?: string; image_url?: string }> = {}
-      if (data) {
-        for (const row of data) {
-          contentMap[row.key] = {
-            title: row.title || '',
-            content: row.content || '',
-            image_url: row.image_url || '',
-          }
-        }
-      }
-      return contentMap
-    } catch (err) {
-      console.error('getSiteContent exception:', err)
-      return {}
+    if (!supabaseConfigured()) return {}
+    const supabase = createAdminClient()
+    const { data, error } = await supabase.from('site_content').select('key, title, content, image_url')
+    if (error) throw new Error(`getSiteContent: ${error.message}`)
+    // NULL = niet aangepast (de standaardtekst uit de code geldt); '' = bewust leeg gemaakt.
+    const contentMap: Record<string, { title?: string; content?: string; image_url?: string }> = {}
+    for (const row of data ?? []) {
+      const item: { title?: string; content?: string; image_url?: string } = {}
+      if (row.title !== null) item.title = row.title
+      if (row.content !== null) item.content = row.content
+      if (row.image_url !== null) item.image_url = row.image_url
+      contentMap[row.key] = item
     }
+    return contentMap
   },
   ['site-content-cache'],
   { revalidate: 86400, tags: ['site-content'] }
