@@ -530,6 +530,18 @@ body.portaal :is(button, input, select, textarea) {
   box-sizing: border-box;
   outline: none;
 }
+/* iOS Safari: datum- en tijdvelden hebben een eigen minimumbreedte en lopen anders
+   uit hun kolom of venster. Breedte vastzetten en de native weergave links uitlijnen. */
+.p-input[type="date"], .p-input[type="time"], .p-input[type="datetime-local"] {
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  line-height: 38px;
+}
+.p-input::-webkit-date-and-time-value { text-align: left; min-height: 1.2em; }
+.p-field, .p-form-row > * { min-width: 0; }
 textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-height: 1.5; resize: vertical; }
 .p-input:focus { border-color: var(--p-navy-2); box-shadow: 0 0 0 3px rgba(36, 59, 107, 0.15); }
 .p-search { position: relative; min-width: 0; flex: 1 1 220px; max-width: 360px; }

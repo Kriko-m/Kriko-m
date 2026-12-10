@@ -167,8 +167,19 @@ export function Tabs<T extends string>({ tabs, value, onChange, block = false, l
   block?: boolean
   label?: string
 }) {
+  const listRef = useRef<HTMLDivElement>(null)
+  // Smalle schermen: de tabbalk scrollt horizontaal; hou de actieve tab in beeld.
+  useEffect(() => {
+    const list = listRef.current
+    const active = list?.querySelector<HTMLElement>('.p-tab.is-active')
+    if (!list || !active || list.scrollWidth <= list.clientWidth) return
+    const left = active.offsetLeft - list.offsetLeft
+    if (left < list.scrollLeft || left + active.offsetWidth > list.scrollLeft + list.clientWidth) {
+      list.scrollLeft = Math.max(0, left - (list.clientWidth - active.offsetWidth) / 2)
+    }
+  }, [value])
   return (
-    <div className={`p-tabs${block ? ' p-tabs--block' : ''}`} role="tablist" aria-label={label}>
+    <div ref={listRef} className={`p-tabs${block ? ' p-tabs--block' : ''}`} role="tablist" aria-label={label}>
       {tabs.map(t => (
         <button
           key={t.id}
