@@ -4725,28 +4725,30 @@ body:has(.scroll-top-btn.visible) .cart-floating-trigger {
    Alleen actief als body.portal-theme aanwezig is; hoofdsite blijft bordeaux. */
 body.portal-theme {
     padding-top: 0;
-    --color-primary: #1A3D2A;
-    --color-primary-light: #2A5C3F;
-    --color-primary-dark: #1A3D2A;
-    --color-primary-hover: #2A5C3F;
-    --color-accent: #C9963A;
-    --color-accent-hover: #B8862F;
-    --color-accent-light: #E2C58D;
-    --color-bg-linen: #D6E8DC;
-    --color-text-muted: #6A8A75;
-    --color-border: #C2D9C9;
-    --color-success: #3F7D5A;
-    --color-warning: #BE8A2E;
+    /* Het portaal is navy: de algemene --color-* tokens wijzen hier naar de portaalkleuren,
+       zodat componenten die ze gebruiken (koppen, randen, focus) niet groen/goud kleuren. */
+    --color-primary: #162544;
+    --color-primary-light: #243B6B;
+    --color-primary-dark: #162544;
+    --color-primary-hover: #243B6B;
+    --color-accent: #243B6B;
+    --color-accent-hover: #162544;
+    --color-accent-light: #D8E4F7;
+    --color-bg-linen: #F6F8FB;
+    --color-text-muted: #5B6577;
+    --color-border: #D5DAE3;
+    --color-success: #15803D;
+    --color-warning: #A04B05;
     --color-error: #B23A4D;
-    background-color: #1A3D2A;
+    background-color: #162544;
 }
 
-/* Ouderportaal-specifieke extra vars bovenop portal-theme */
+/* Portaal: extra vars bovenop portal-theme */
 body.portaal {
-    --color-bg-page: #EEF5F1;
-    --color-sidebar: #1A3D2A;
-    --color-sidebar-hover: #2A5C3F;
-    --color-text-secondary: #2A4A35;
+    --color-bg-page: #D9D9D9;
+    --color-sidebar: #162544;
+    --color-sidebar-hover: #243B6B;
+    --color-text-secondary: #3A4660;
     background: var(--color-bg-page);
 }
 body.portaal::before { display: none; } /* geen perkament-laag in het portaal */

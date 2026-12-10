@@ -168,7 +168,7 @@ export default function SubscribeCalendarButton({
   return (
     <>
       <button onClick={() => setOpen(true)} className={buttonClassName} style={buttonStyle}>
-        <i className="fa-regular fa-calendar-plus"></i> {buttonText}
+        <i className="fa-regular fa-calendar-plus"></i> <span className="p-btn-label">{buttonText}</span>
       </button>
 
       {mounted && typeof document !== 'undefined' && modal ? createPortal(modal, document.body) : null}

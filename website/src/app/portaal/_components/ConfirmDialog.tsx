@@ -3,9 +3,9 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useScrollLock } from '@/lib/useScrollLock'
+import { useEscapeKey } from './ui'
 
-// Boven alle portaalmodals (kalender/evenement: 3500–3700, .portaal-modal-overlay: 2000),
-// onder de toast (99999).
+// Boven alle portaalvensters (.p-modal-overlay: 2000, menu's: 2100), onder de toast (99999).
 const CONFIRM_Z_INDEX = 4000
 
 interface Props {
@@ -31,59 +31,36 @@ export default function ConfirmDialog({
 }: Props) {
   useScrollLock(true)
   const handleCancel = onCancel || onConfirm
+  useEscapeKey(handleCancel)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleCancel()
       if (e.key === 'Enter') { e.preventDefault(); onConfirm() }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [onConfirm, handleCancel])
+  }, [onConfirm])
 
   if (typeof document === 'undefined') return null
 
-  // Via een portal op <body>: anders zit de dialoog vast in de stacking context van
-  // <main> (z-index 2) en valt hij onder de bovenbalk of onder een ander modaal venster.
+  // Via een portal op <body>, zodat de dialoog altijd boven bovenbalk en andere vensters ligt.
   return createPortal(
-    <div
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: CONFIRM_Z_INDEX, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
-      onClick={handleCancel}
-    >
-      <div
-        style={{ background: '#fff', borderRadius: 16, padding: '28px 28px 24px', maxWidth: 420, width: '100%', boxShadow: '0 24px 60px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', gap: 20 }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
-          <div style={{ width: 38, height: 38, borderRadius: '50%', background: danger ? '#FEE9EC' : '#EBF0F9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <i className={`fa-solid ${danger ? 'fa-triangle-exclamation' : 'fa-circle-info'}`} style={{ color: danger ? '#B23A4D' : '#243B6B', fontSize: '1rem' }} />
+    <div className="p-modal-overlay" style={{ zIndex: CONFIRM_Z_INDEX }} onClick={handleCancel}>
+      <div className="p-modal p-modal--sm" role="alertdialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+        <div className="p-modal-body" style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingTop: 24 }}>
+          <div style={{ width: 38, height: 38, borderRadius: '50%', background: danger ? 'var(--p-danger-bg)' : 'var(--p-navy-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <i className={`fa-solid ${danger ? 'fa-triangle-exclamation' : 'fa-circle-info'}`} style={{ color: danger ? 'var(--p-danger)' : 'var(--p-navy-2)' }} />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 4 }}>
-            {title && (
-              <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#162544' }}>
-                {title}
-              </h4>
-            )}
-            <p style={{ margin: 0, fontSize: '.95rem', color: '#64748B', lineHeight: 1.5, fontWeight: 500 }}>
-              {message}
-            </p>
+            {title && <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>{title}</h4>}
+            <p style={{ margin: 0, fontSize: '0.94rem', color: 'var(--p-muted)', lineHeight: 1.5 }}>{message}</p>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+        <div className="p-modal-foot" style={{ justifyContent: 'flex-end' }}>
           {showCancel && onCancel && (
-            <button
-              type="button"
-              onClick={onCancel}
-              style={{ padding: '8px 20px', background: '#f5f5f5', border: 'none', borderRadius: 9, fontFamily: 'inherit', fontWeight: 600, fontSize: '.88rem', color: '#64748B', cursor: 'pointer' }}
-            >
-              {cancelLabel}
-            </button>
+            <button type="button" className="p-btn p-btn--ghost" onClick={onCancel}>{cancelLabel}</button>
           )}
-          <button
-            type="button"
-            onClick={onConfirm}
-            style={{ padding: '8px 20px', background: danger ? '#B23A4D' : '#243B6B', color: '#fff', border: 'none', borderRadius: 9, fontFamily: 'inherit', fontWeight: 700, fontSize: '.88rem', cursor: 'pointer' }}
-          >
+          <button type="button" className={`p-btn ${danger ? 'p-btn--danger' : 'p-btn--primary'}`} onClick={onConfirm} autoFocus>
             {confirmLabel}
           </button>
         </div>
