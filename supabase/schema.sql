@@ -5,11 +5,13 @@
 --  ze nu is, en bouwt ze op een LEGE database volledig opnieuw op (tabellen,
 --  standaardwaarden, constraints, indexen, RLS-policies, trigger, buckets).
 --
---  Stand: live database van 2026-12-09 (structuur opgevraagd en vergeleken),
---  plus deze drie migraties:
---    migrations/20261209_opkuis.sql     (database-opkuis)
---    migrations/20261208_content.sql    (website-gegevens naar settings)
---    migrations/20261208_security.sql   (geen policies/rechten voor anon, nieuwe tabellen)
+--  Stand: de live database NA deze drie migraties:
+--    migrations/20261209_opkuis.sql     gedraaid en gecontroleerd op 2026-12-10
+--    migrations/20261208_content.sql    nog te draaien (vóór deploy van de content-code)
+--    migrations/20261208_security.sql   nog te draaien (direct ná de deploy)
+--  Tot die twee gedraaid zijn, verschilt live nog van dit bestand: de 6
+--  content-kolommen in settings, portal_account_secrets, rate_limits,
+--  hit_rate_limit() ontbreken, en de oude policies/rechten voor anon bestaan nog.
 --  Elke nieuwe migratie in migrations/ moet hier ook verwerkt worden.
 --
 --  NIET op de live database draaien: alles bestaat daar al.
@@ -35,8 +37,9 @@
 --   REVOKE ALL ON public.<tabel> FROM anon, authenticated;
 --
 -- Supabase-project-instelling (beheerd door Supabase, niet zelf aanmaken):
--- functie public.rls_auto_enable() + event trigger zetten RLS automatisch aan
--- op elke nieuwe tabel in "public".
+-- functie public.rls_auto_enable() + event trigger "ensure_rls" zetten RLS
+-- automatisch aan op elke nieuwe tabel in "public". De overige event triggers
+-- (pgrst_*, issue_pg_*, issue_graphql_placeholder) zijn standaard Supabase.
 
 
 -- ============================================================================
