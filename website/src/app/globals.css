@@ -2795,10 +2795,10 @@ body:has(.scroll-top-btn.visible) .cart-floating-trigger {
 .echo-card-givers     { background-image: url('/images/tak_givers.jpg');     background-color: #1A3FB5; border-color: var(--color-givers); }
 
 /* Hover: enkel een gekleurde gloed, geen zoom */
-.echo-card-kapoenen:hover   { box-shadow: 0 0 24px color-mix(in srgb, var(--color-kapoenen) 60%, transparent); }
-.echo-card-welpen:hover     { box-shadow: 0 0 24px color-mix(in srgb, var(--color-welpen) 60%, transparent); }
-.echo-card-jonggivers:hover { box-shadow: 0 0 24px color-mix(in srgb, var(--color-jonggivers) 60%, transparent); }
-.echo-card-givers:hover     { box-shadow: 0 0 24px color-mix(in srgb, var(--color-givers) 60%, transparent); }
+.echo-card-kapoenen:hover   { box-shadow: 0 0 24px color-mix(in srgb, var(--color-kapoenen) 30%, transparent); }
+.echo-card-welpen:hover     { box-shadow: 0 0 24px color-mix(in srgb, var(--color-welpen) 30%, transparent); }
+.echo-card-jonggivers:hover { box-shadow: 0 0 24px color-mix(in srgb, var(--color-jonggivers) 30%, transparent); }
+.echo-card-givers:hover     { box-shadow: 0 0 24px color-mix(in srgb, var(--color-givers) 30%, transparent); }
 
 .echo-card-inner {
     position: relative;
