@@ -92,20 +92,20 @@ export default function PortaalLoginClient({ loginBgUrl }: Props) {
   const currentRoleObj = ROLES.find(r => r.id === selectedRole) || ROLES[0]
 
   return (
-    <div style={{ minHeight: '100vh', backgroundImage: `url(${loginBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center top', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '40px 20px', gap: 24, fontFamily: 'var(--font-body, Outfit, sans-serif)', position: 'relative' }}>
+    <div className="p-login" style={{ minHeight: '100dvh', backgroundImage: `url(${loginBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center top', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '40px 20px', gap: 24, fontFamily: 'var(--font-body, Outfit, sans-serif)', position: 'relative' }}>
       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(135deg, rgba(22, 37, 68, 0.65) 0%, rgba(36, 59, 107, 0.75) 100%)', pointerEvents: 'none' }} />
 
       {/* Logo */}
-      <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center' }}>
-        <Image src="/images/logo-finaal.png" alt="Kriko-M logo" width={68} height={68} style={{ objectFit: 'contain', filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.4))' }} unoptimized />
+      <div className="p-login-brand" style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center' }}>
+        <Image className="p-login-logo" src="/images/logo-finaal.png" alt="Kriko-M logo" width={68} height={68} style={{ objectFit: 'contain', filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.4))' }} unoptimized />
         <div style={{ lineHeight: 1.2 }}>
-          <span style={{ display: 'block', fontFamily: 'var(--font-heading, Nunito, sans-serif)', fontWeight: 900, fontSize: '2rem', letterSpacing: '.06em', textTransform: 'uppercase', color: '#fff', textShadow: '0 2px 8px rgba(0,0,0,0.4)' }}>Kriko-M</span>
+          <span className="p-login-name" style={{ display: 'block', fontFamily: 'var(--font-heading, Nunito, sans-serif)', fontWeight: 900, fontSize: '2rem', letterSpacing: '.06em', textTransform: 'uppercase', color: '#fff', textShadow: '0 2px 8px rgba(0,0,0,0.4)' }}>Kriko-M</span>
         </div>
       </div>
 
       {/* Card - overflow must remain visible for iOS WebKit touch responders */}
-      <div style={{ position: 'relative', zIndex: 2, width: '100%', maxWidth: 440, background: '#fff', borderRadius: 20, boxShadow: '0 24px 60px rgba(0,0,0,0.35)', borderTop: '5px solid #243B6B' }}>
-        <div style={{ padding: '36px 36px 38px' }}>
+      <div style={{ position: 'relative', zIndex: 2, width: '100%', maxWidth: 440, background: '#fff', borderRadius: 20, boxShadow: '0 24px 60px rgba(0,0,0,0.35)', borderTop: '5px solid var(--color-primary, #650B19)' }}>
+        <div className="p-login-card-body" style={{ padding: '36px 36px 38px' }}>
           <div style={{ fontFamily: 'var(--font-heading, Nunito, sans-serif)', fontSize: '1.4rem', fontWeight: 900, color: '#162544', marginBottom: 22, textAlign: 'center' }}>Inloggen op het Portaal</div>
 
           {error && <div style={{ padding: '12px 14px', borderRadius: 12, fontSize: '.88rem', fontWeight: 600, textAlign: 'center', marginBottom: 20, background: 'rgba(178,58,77,0.08)', border: '1.5px solid #B23A4D', color: '#B23A4D' }}>{error}</div>}

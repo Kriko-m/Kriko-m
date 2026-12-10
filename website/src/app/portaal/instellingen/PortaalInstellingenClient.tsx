@@ -3,7 +3,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Settings } from '@/lib/types'
+import Link from 'next/link'
 import PortaalToast from '../_components/PortaalToast'
+import { SaveBar, Tabs } from '../_components/ui'
 
 type AccountRole = 'leiding' | 'groepsleiding' | 'webshop'
 
@@ -25,7 +27,20 @@ interface AccountSaveResult {
 interface Props {
   initialSettings: Settings
   role?: string
+  initialTab?: string
 }
+
+type SettingsTab = 'startpagina' | 'fotos' | 'website' | 'accounts'
+const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string }[] = [
+  { id: 'startpagina', label: 'Startpagina', icon: 'fa-solid fa-house' },
+  { id: 'fotos', label: "Foto's", icon: 'fa-regular fa-image' },
+  { id: 'website', label: 'Website', icon: 'fa-solid fa-globe' },
+  { id: 'accounts', label: 'Accounts', icon: 'fa-solid fa-key' },
+]
+
+const ROLE_LABEL: Record<AccountRole, string> = { leiding: 'Leiding', groepsleiding: 'Groepsleiding', webshop: 'Webshop' }
+const DEFAULT_HOME_FOTO = '/images/leiding_25-26.jpg'
+const DEFAULT_LOGIN_FOTO = '/images/hero-nieuw.webp'
 
 type WebsiteGegevenKey =
   | 'contact_email' | 'contact_address' | 'verhuur_email' | 'reg_fee_first'
@@ -43,8 +58,18 @@ const WEBSITE_GEGEVENS: { key: WebsiteGegevenKey; label: string; type?: 'email' 
   { key: 'kbo_number', label: 'Ondernemingsnummer (KBO)', placeholder: 'BE0000.000.000' },
 ]
 
-export default function PortaalInstellingenClient({ initialSettings }: Props) {
+export default function PortaalInstellingenClient({ initialSettings, initialTab }: Props) {
   const router = useRouter()
+  const [tab, setTab] = useState<SettingsTab>(
+    SETTINGS_TABS.some(t => t.id === initialTab) ? (initialTab as SettingsTab) : 'startpagina'
+  )
+  function changeTab(next: SettingsTab) {
+    setTab(next)
+    // Tab in de URL zodat terugkeren/herladen op dezelfde tab uitkomt.
+    const url = new URL(window.location.href)
+    url.searchParams.set('tab', next)
+    window.history.replaceState(null, '', url)
+  }
 
   const [saving, setSaving] = useState(false)
   const [flashMessage, setFlashMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -63,11 +88,11 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
     initialSettings?.home_subtitle_groepsleiding || initialSettings?.home_subtitle || ''
   )
   const [homeLeidingFoto, setHomeLeidingFoto] = useState<string>(
-    initialSettings?.home_leiding_foto || '/images/leiding_25-26.jpg'
+    initialSettings?.home_leiding_foto || DEFAULT_HOME_FOTO
   )
   const [uploadingHomeFoto, setUploadingHomeFoto] = useState(false)
   const [portalLoginFoto, setPortalLoginFoto] = useState<string>(
-    initialSettings?.portal_login_foto || '/images/hero-nieuw.webp'
+    initialSettings?.portal_login_foto || DEFAULT_LOGIN_FOTO
   )
   const [uploadingLoginFoto, setUploadingLoginFoto] = useState(false)
   const [webshopEmail] = useState<string>(
@@ -85,6 +110,17 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
   })
 
   const [activeTitleRoleTab, setActiveTitleRoleTab] = useState<'leiding' | 'groepsleiding'>('leiding')
+
+  // Wijzigingen bijhouden t.o.v. de laatst bewaarde toestand (voor de opslagbalk).
+  const currentSnapshot = JSON.stringify([homeTitleLeiding, homeSubtitleLeiding, homeTitleGroepsleiding, homeSubtitleGroepsleiding, homeLeidingFoto, portalLoginFoto, siteData])
+  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot)
+  const settingsDirty = currentSnapshot !== savedSnapshot
+
+  function discardSettings() {
+    const [tl, sl, tg, sg, hf, lf, sd] = JSON.parse(savedSnapshot) as [string, string, string, string, string, string, Record<WebsiteGegevenKey, string>]
+    setHomeTitleLeiding(tl); setHomeSubtitleLeiding(sl); setHomeTitleGroepsleiding(tg); setHomeSubtitleGroepsleiding(sg)
+    setHomeLeidingFoto(hf); setPortalLoginFoto(lf); setSiteData(sd)
+  }
 
   // Accountbeheer State
   const [accounts, setAccounts] = useState<AccountInfo[]>([])
@@ -162,7 +198,7 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
       const data = await res.json()
       if (data.url) {
         setHomeLeidingFoto(data.url)
-        showNotification('success', 'Nieuwe leidingsfoto geüpload! Vergeet niet hieronder op "Wijzigingen Opslaan" te klikken.')
+        showNotification('success', 'Nieuwe foto klaargezet. Klik op Opslaan om ze te bewaren.')
       }
     } catch (err: unknown) {
       const errorText = err instanceof Error ? err.message : 'Fout bij uploaden foto'
@@ -191,7 +227,7 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
       const data = await res.json()
       if (data.url) {
         setPortalLoginFoto(data.url)
-        showNotification('success', 'Nieuwe login-achtergrondfoto geüpload! Vergeet niet hieronder op "Wijzigingen Opslaan" te klikken.')
+        showNotification('success', 'Nieuwe foto klaargezet. Klik op Opslaan om ze te bewaren.')
       }
     } catch (err: unknown) {
       const errorText = err instanceof Error ? err.message : 'Fout bij uploaden foto'
@@ -320,16 +356,8 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
         throw new Error(err.error || 'Opslaan mislukt')
       }
 
-      // Enkel als er aan het account iets gewijzigd werd, ook dat opslaan.
-      // Mislukt dat, dan geen "succesvol" tonen.
-      const accountResult: AccountSaveResult = accountDirty ? await saveAccount() : { ok: true }
-      if (!accountResult.ok) {
-        showNotification('error', `Instellingen opgeslagen, maar het account niet: ${accountResult.error}`)
-      } else if (accountResult.warning) {
-        showNotification('error', `Instellingen opgeslagen. ${accountResult.warning}`)
-      } else {
-        showNotification('success', 'Instellingen succesvol opgeslagen!')
-      }
+      setSavedSnapshot(currentSnapshot)
+      showNotification('success', 'Instellingen opgeslagen.')
       router.refresh()
     } catch (err: unknown) {
       const errorText = err instanceof Error ? err.message : 'Fout bij opslaan'
@@ -339,580 +367,210 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
     }
   }
 
-  return (
-    <div style={{
-      maxWidth: 960,
-      margin: '0 auto',
-      width: '100%',
-      padding: '32px 20px 60px',
-      boxSizing: 'border-box',
-    }}>
-      <div style={{
-        backgroundColor: '#ffffff',
-        borderRadius: 24,
-        border: '1px solid #CBD5E1',
-        padding: '32px 36px',
-        color: '#162544',
-        boxShadow: '0 12px 32px rgba(0, 0, 0, 0.05)',
-        width: '100%',
-        boxSizing: 'border-box',
-      }}>
-        {/* Header Title */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #E2E8F0', paddingBottom: 20, marginBottom: 28 }}>
-          <div>
-            <h2 style={{ margin: '0 0 4px', fontSize: '1.45rem', fontWeight: 900, color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <i className="fa-solid fa-sliders" style={{ color: '#243B6B' }}></i>
-              <span>Instellingen Leidingsportaal</span>
-            </h2>
-            <p style={{ margin: 0, fontSize: '0.88rem', color: '#64748B' }}>
-              Pas de welkomsttitels, achtergrondfoto&apos;s en account-wachtwoorden (Leiding, Groepsleiding, Webshop) van het portaal aan.
-            </p>
-          </div>
-        </div>
+  const roleLabel = ROLE_LABEL[editingAccountRole]
 
-        {/* Toast Notificatie (Portaalblauw) */}
-        <PortaalToast toast={flashMessage} onClose={() => setFlashMessage(null)} />
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
-
-          {/* SECTIE 0: WEBSITE-GEGEVENS (publieke site) */}
-          <div style={{ backgroundColor: '#F8FAFC', padding: 20, borderRadius: 16, border: '1.5px solid #E2E8F0' }}>
-            <h4 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: 900, color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>
-              Website-gegevens
-            </h4>
-            <p style={{ margin: '0 0 14px', fontSize: '0.84rem', color: '#64748B' }}>
-              Deze gegevens staan op de publieke website (contact, footer, inschrijven, verhuur). Pas ze hier aan, niet in de teksten.
-              IBAN en begunstigde stel je in bij Webshop &rarr; Instellingen.
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
-              {WEBSITE_GEGEVENS.map(f => (
-                <div key={f.key}>
-                  <label htmlFor={`site-${f.key}`} style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#162544', textTransform: 'uppercase', marginBottom: 4 }}>
-                    {f.label}
-                  </label>
-                  <input
-                    id={`site-${f.key}`}
-                    type={f.type === 'number' ? 'number' : f.type ?? 'text'}
-                    min={f.type === 'number' ? 0 : undefined}
-                    step={f.type === 'number' ? '0.01' : undefined}
-                    value={siteData[f.key]}
-                    placeholder={f.placeholder}
-                    onChange={e => setSiteData(prev => ({ ...prev, [f.key]: e.target.value }))}
-                    style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #CBD5E1', borderRadius: 8, fontSize: '0.9rem', background: '#fff', color: '#162544', boxSizing: 'border-box' }}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* SECTIE 1: STARTPAGINA TITELS PER ROL */}
-          <div style={{ backgroundColor: '#F8FAFC', padding: 20, borderRadius: 16, border: '1.5px solid #E2E8F0' }}>
-            <h4 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: 900, color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>
-              Welkomsttitel Op Startpagina
-            </h4>
-            <p style={{ margin: '0 0 14px', fontSize: '0.84rem', color: '#64748B' }}>
-              Stel een unieke hoofdtitel en subtitel in voor gewone Leiding vs. Groepsleiding.
-            </p>
-
-            {/* Role Tabs */}
-            <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-              <button
-                type="button"
-                onClick={() => setActiveTitleRoleTab('leiding')}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: 10,
-                  border: activeTitleRoleTab === 'leiding' ? '2px solid #243B6B' : '1.5px solid #CBD5E1',
-                  backgroundColor: activeTitleRoleTab === 'leiding' ? '#243B6B' : '#fff',
-                  color: activeTitleRoleTab === 'leiding' ? '#fff' : '#162544',
-                  fontWeight: 800,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                Voor Leiding
+  function photoBlock(opts: {
+    title: string
+    hint: string
+    url: string
+    fallback: string
+    uploading: boolean
+    onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void
+    onReset: () => void
+  }) {
+    return (
+      <div className="p-card p-set-photo">
+        <div className="p-set-photo-preview" style={{ backgroundImage: `url(${opts.url || opts.fallback})` }} />
+        <div className="p-set-photo-body">
+          <h3 className="p-section-title">{opts.title}</h3>
+          <p className="p-section-sub">{opts.hint}</p>
+          <div className="p-row" style={{ flexWrap: 'wrap' }}>
+            <label className={`p-btn p-btn--secondary p-btn--sm${opts.uploading ? ' is-disabled' : ''}`}>
+              <i className={opts.uploading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-upload'} />
+              {opts.uploading ? 'Bezig…' : 'Andere foto'}
+              <input type="file" accept="image/*" hidden disabled={opts.uploading} onChange={opts.onUpload} />
+            </label>
+            {opts.url && opts.url !== opts.fallback && (
+              <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={opts.onReset}>
+                <i className="fa-solid fa-rotate-left" /> Standaardfoto
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTitleRoleTab('groepsleiding')}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: 10,
-                  border: activeTitleRoleTab === 'groepsleiding' ? '2px solid #243B6B' : '1.5px solid #CBD5E1',
-                  backgroundColor: activeTitleRoleTab === 'groepsleiding' ? '#243B6B' : '#fff',
-                  color: activeTitleRoleTab === 'groepsleiding' ? '#fff' : '#162544',
-                  fontWeight: 800,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                Voor Groepsleiding
-              </button>
-            </div>
-
-            {activeTitleRoleTab === 'leiding' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#162544', textTransform: 'uppercase', marginBottom: 4 }}>
-                    Hoofdtitel voor Leiding
-                  </label>
-                  <input
-                    type="text"
-                    value={homeTitleLeiding}
-                    onChange={e => setHomeTitleLeiding(e.target.value)}
-                    style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #CBD5E1', borderRadius: 8, fontSize: '0.9rem', background: '#fff', fontWeight: 700, color: '#162544', boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#162544', textTransform: 'uppercase', marginBottom: 4 }}>
-                    Subtitel voor Leiding (Optioneel)
-                  </label>
-                  <textarea
-                    value={homeSubtitleLeiding}
-                    onChange={e => setHomeSubtitleLeiding(e.target.value)}
-                    rows={2}
-                    style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #CBD5E1', borderRadius: 8, fontSize: '0.9rem', fontFamily: 'inherit', resize: 'vertical', background: '#fff', color: '#162544', boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#162544', textTransform: 'uppercase', marginBottom: 4 }}>
-                    Hoofdtitel voor Groepsleiding
-                  </label>
-                  <input
-                    type="text"
-                    value={homeTitleGroepsleiding}
-                    onChange={e => setHomeTitleGroepsleiding(e.target.value)}
-                    style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #CBD5E1', borderRadius: 8, fontSize: '0.9rem', background: '#fff', fontWeight: 700, color: '#162544', boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#162544', textTransform: 'uppercase', marginBottom: 4 }}>
-                    Subtitel voor Groepsleiding (Optioneel)
-                  </label>
-                  <textarea
-                    value={homeSubtitleGroepsleiding}
-                    onChange={e => setHomeSubtitleGroepsleiding(e.target.value)}
-                    rows={2}
-                    style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #CBD5E1', borderRadius: 8, fontSize: '0.9rem', fontFamily: 'inherit', resize: 'vertical', background: '#fff', color: '#162544', boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
             )}
           </div>
-
-          {/* SECTIE 2: ACHTERGRONDFOTO'S PORTAAL */}
-          <div style={{ backgroundColor: '#F8FAFC', padding: 20, borderRadius: 16, border: '1.5px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <div>
-              <h4 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: 900, color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>
-                📸 Achtergrondfoto&apos;s Portaal
-              </h4>
-              <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748B' }}>
-                Beheer de achtergrondfoto&apos;s voor de loginpagina en de startpagina van het leidingportaal.
-              </p>
-            </div>
-
-            {/* FOTO 1: STARTPAGINA LEIDINGSFOTO */}
-            <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: 16 }}>
-              <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#162544', marginBottom: 10 }}>
-                1. Startpagina Achtergrondfoto (Leidingsfoto)
-              </div>
-              <div style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap' }}>
-                <div style={{
-                  width: 220,
-                  height: 120,
-                  borderRadius: 14,
-                  overflow: 'hidden',
-                  position: 'relative',
-                  border: '2px solid #CBD5E1',
-                  backgroundImage: `url(${homeLeidingFoto || '/images/leiding_25-26.jpg'})`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                }}>
-                  <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: 'linear-gradient(135deg, rgba(22, 37, 68, 0.45) 0%, rgba(36, 59, 107, 0.55) 100%)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}>
-                    <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#FFFFFF', padding: '4px 10px', background: 'rgba(0,0,0,0.4)', borderRadius: 8, backdropFilter: 'blur(2px)' }}>
-                      Preview filter
-                    </span>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <label style={{
-                    padding: '10px 16px',
-                    borderRadius: 10,
-                    backgroundColor: '#243B6B',
-                    color: '#fff',
-                    fontWeight: 800,
-                    fontSize: '0.86rem',
-                    cursor: uploadingHomeFoto ? 'wait' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    transition: 'all 0.15s ease',
-                  }}>
-                    <i className="fa-solid fa-upload"></i>
-                    <span>{uploadingHomeFoto ? 'Foto verwerken…' : 'Nieuwe Leidingsfoto Uploaden'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingHomeFoto}
-                      onChange={handleHomeFotoUpload}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-
-                  {homeLeidingFoto && homeLeidingFoto !== '/images/leiding_25-26.jpg' && (
-                    <button
-                      type="button"
-                      onClick={() => setHomeLeidingFoto('/images/leiding_25-26.jpg')}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: 8,
-                        backgroundColor: '#FDF0F2',
-                        color: '#B23A4D',
-                        border: '1.5px solid #E0C0C4',
-                        fontWeight: 700,
-                        fontSize: '0.82rem',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        width: 'fit-content',
-                      }}
-                    >
-                      Herstel naar standaardfoto (/images/leiding_25-26.jpg)
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* FOTO 2: LOGINPAGINA ACHTERGRONDFOTO */}
-            <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: 16 }}>
-              <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#162544', marginBottom: 10 }}>
-                2. Loginpagina Achtergrondfoto (/portaal)
-              </div>
-              <div style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap' }}>
-                <div style={{
-                  width: 220,
-                  height: 120,
-                  borderRadius: 14,
-                  overflow: 'hidden',
-                  position: 'relative',
-                  border: '2px solid #CBD5E1',
-                  backgroundImage: `url(${portalLoginFoto || '/images/hero-nieuw.webp'})`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                }}>
-                  <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: 'linear-gradient(135deg, rgba(22, 37, 68, 0.45) 0%, rgba(36, 59, 107, 0.55) 100%)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}>
-                    <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#FFFFFF', padding: '4px 10px', background: 'rgba(0,0,0,0.4)', borderRadius: 8, backdropFilter: 'blur(2px)' }}>
-                      Login preview
-                    </span>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <label style={{
-                    padding: '10px 16px',
-                    borderRadius: 10,
-                    backgroundColor: '#243B6B',
-                    color: '#fff',
-                    fontWeight: 800,
-                    fontSize: '0.86rem',
-                    cursor: uploadingLoginFoto ? 'wait' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    transition: 'all 0.15s ease',
-                  }}>
-                    <i className="fa-solid fa-upload"></i>
-                    <span>{uploadingLoginFoto ? 'Foto verwerken…' : 'Nieuwe Login-foto Uploaden'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingLoginFoto}
-                      onChange={handleLoginFotoUpload}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-
-                  {portalLoginFoto && portalLoginFoto !== '/images/hero-nieuw.webp' && (
-                    <button
-                      type="button"
-                      onClick={() => setPortalLoginFoto('/images/hero-nieuw.webp')}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: 8,
-                        backgroundColor: '#FDF0F2',
-                        color: '#B23A4D',
-                        border: '1.5px solid #E0C0C4',
-                        fontWeight: 700,
-                        fontSize: '0.82rem',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        width: 'fit-content',
-                      }}
-                    >
-                      Herstel naar standaardfoto (/images/hero-nieuw.webp)
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* SECTIE 3: ACCOUNTBEHEER & WACHTWOORDEN */}
-          <div id="accountbeheer" style={{ backgroundColor: '#F8FAFC', padding: 20, borderRadius: 16, border: '1.5px solid #E2E8F0' }}>
-            <h4 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: 900, color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>
-              👥 Accountbeheer — Rollen &amp; Wachtwoorden
-            </h4>
-            <p style={{ margin: '0 0 14px', fontSize: '0.84rem', color: '#64748B' }}>
-              Pas de weergavenaam of het wachtwoord aan voor de 3 hoofdaccounts van het portaal (Leiding, Groepsleiding, Webshop).
-            </p>
-
-            {loadingAccounts ? (
-              <div style={{ padding: 20, textAlign: 'center', color: '#64748B', fontWeight: 600 }}>Accounts laden…</div>
-            ) : (
-              <form onSubmit={handleSaveAccount} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {accountError && (
-                  <div style={{ padding: '10px 14px', borderRadius: 10, background: '#FDF0F2', color: '#B23A4D', border: '1px solid #E0C0C4', fontSize: '0.86rem', fontWeight: 700 }}>
-                    {accountError}
-                  </div>
-                )}
-                {passwordStoreMessage && (
-                  <div style={{ padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', color: '#7A5200', border: '1px solid #F0D9A0', fontSize: '0.84rem', fontWeight: 700 }}>
-                    {passwordStoreMessage}
-                  </div>
-                )}
-                {accountSuccess && (
-                  <div style={{ padding: '10px 14px', borderRadius: 10, background: '#EBF0F9', color: '#162544', border: '1px solid #CBD5E1', fontSize: '0.86rem', fontWeight: 700 }}>
-                    {accountSuccess}
-                  </div>
-                )}
-
-                {/* Role Selector */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAccountRole('leiding')}
-                    style={{
-                      padding: '10px 6px',
-                      borderRadius: 12,
-                      border: editingAccountRole === 'leiding' ? '2px solid #243B6B' : '1.5px solid #E2E8F0',
-                      background: editingAccountRole === 'leiding' ? '#EBF0F9' : '#FFFFFF',
-                      color: editingAccountRole === 'leiding' ? '#243B6B' : '#555555',
-                      fontWeight: editingAccountRole === 'leiding' ? 800 : 600,
-                      cursor: 'pointer',
-                      textAlign: 'center',
-                      fontSize: '0.85rem',
-                    }}
-                  >
-                    Leiding
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAccountRole('groepsleiding')}
-                    style={{
-                      padding: '10px 6px',
-                      borderRadius: 12,
-                      border: editingAccountRole === 'groepsleiding' ? '2px solid #243B6B' : '1.5px solid #E2E8F0',
-                      background: editingAccountRole === 'groepsleiding' ? '#EBF0F9' : '#FFFFFF',
-                      color: editingAccountRole === 'groepsleiding' ? '#243B6B' : '#555555',
-                      fontWeight: editingAccountRole === 'groepsleiding' ? 800 : 600,
-                      cursor: 'pointer',
-                      textAlign: 'center',
-                      fontSize: '0.85rem',
-                    }}
-                  >
-                    Groepsleiding
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAccountRole('webshop')}
-                    style={{
-                      padding: '10px 6px',
-                      borderRadius: 12,
-                      border: editingAccountRole === 'webshop' ? '2px solid #243B6B' : '1.5px solid #E2E8F0',
-                      background: editingAccountRole === 'webshop' ? '#EBF0F9' : '#FFFFFF',
-                      color: editingAccountRole === 'webshop' ? '#243B6B' : '#555555',
-                      fontWeight: editingAccountRole === 'webshop' ? 800 : 600,
-                      cursor: 'pointer',
-                      textAlign: 'center',
-                      fontSize: '0.85rem',
-                    }}
-                  >
-                    Webshop
-                  </button>
-                </div>
-
-                <div className="portaal-account-form-grid">
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#162544', textTransform: 'uppercase', marginBottom: 4 }}>
-                      Weergavenaam {editingAccountRole === 'leiding' ? 'Leiding' : editingAccountRole === 'groepsleiding' ? 'Groepsleiding' : 'Webshop'}
-                    </label>
-                    <input
-                      type="text"
-                      value={editAccountName}
-                      onChange={(e) => setEditAccountName(e.target.value)}
-                      required
-                      maxLength={60}
-                      placeholder="Bijv. Leiding Kriko-M"
-                      disabled={savingAccount}
-                      style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #CBD5E1', borderRadius: 8, fontSize: '0.9rem', background: '#fff', fontWeight: 700, color: '#162544', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#162544', textTransform: 'uppercase', marginBottom: 4 }}>
-                      Wachtwoord {editingAccountRole === 'leiding' ? 'Leiding' : editingAccountRole === 'groepsleiding' ? 'Groepsleiding' : 'Webshop'}
-                    </label>
-                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                      <input
-                        ref={passwordInputRef}
-                        type={showAccountPassword ? 'text' : 'password'}
-                        value={editAccountPassword}
-                        onChange={(e) => setEditAccountPassword(e.target.value)}
-                        placeholder={currentAccount?.hasPassword ? '•••••••• (ongewijzigd)' : 'Nieuw wachtwoord (min. 8 tekens)'}
-                        autoComplete="new-password"
-                        maxLength={72}
-                        disabled={savingAccount}
-                        style={{
-                          width: '100%',
-                          padding: '10px 76px 10px 12px',
-                          border: '1.5px solid #CBD5E1',
-                          borderRadius: 8,
-                          fontSize: '0.9rem',
-                          background: '#fff',
-                          fontWeight: 700,
-                          color: '#162544',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                      <div style={{ position: 'absolute', right: 6, display: 'flex', alignItems: 'center', gap: 2 }}>
-                        {/* Eye toggle button */}
-                        <button
-                          type="button"
-                          onClick={handleTogglePasswordVisibility}
-                          disabled={revealingPassword}
-                          title={showAccountPassword ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'}
-                          aria-label={showAccountPassword ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'}
-                          style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 6,
-                            border: 'none',
-                            background: showAccountPassword ? '#E2E8F0' : 'transparent',
-                            color: '#475569',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '0.92rem',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          <i className={revealingPassword ? 'fa-solid fa-spinner fa-spin' : `fa-regular ${showAccountPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
-                        </button>
-
-                        {/* Pencil focus button */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (passwordInputRef.current) {
-                              passwordInputRef.current.focus()
-                              passwordInputRef.current.select()
-                            }
-                          }}
-                          title="Wachtwoord aanpassen"
-                          aria-label="Wachtwoord aanpassen"
-                          style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 6,
-                            border: 'none',
-                            background: 'transparent',
-                            color: '#243B6B',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '0.92rem',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          <i className="fa-solid fa-pencil" />
-                        </button>
-                      </div>
-                    </div>
-                    <span style={{ display: 'block', fontSize: '0.75rem', color: '#64748B', marginTop: 4 }}>
-                      Klik op het oogje om het huidige wachtwoord te bekijken. Typ een nieuw wachtwoord (min. 8 tekens) om het te wijzigen; laat het veld leeg om het te behouden.
-                    </span>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
-                  <button
-                    type="submit"
-                    disabled={savingAccount || !editAccountName.trim() || !accountDirty}
-                    style={{
-                      padding: '9px 18px',
-                      borderRadius: 8,
-                      backgroundColor: '#243B6B',
-                      color: '#fff',
-                      fontWeight: 800,
-                      fontSize: '0.86rem',
-                      border: 'none',
-                      cursor: savingAccount ? 'wait' : 'pointer',
-                    }}
-                  >
-                    {savingAccount ? 'Opslaan…' : `Account ${editingAccountRole === 'leiding' ? 'Leiding' : editingAccountRole === 'groepsleiding' ? 'Groepsleiding' : 'Webshop'} Opslaan`}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-
-        {/* Bottom Action Footer */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 32, borderTop: '2px solid #E2E8F0', paddingTop: 20 }}>
-          <button
-            type="button"
-            onClick={handleSavePortalSettings}
-            disabled={saving}
-            style={{
-              padding: '12px 32px',
-              backgroundColor: '#162544',
-              color: '#fff',
-              border: 'none',
-              borderRadius: 12,
-              fontWeight: 900,
-              cursor: saving ? 'wait' : 'pointer',
-              fontSize: '0.95rem',
-              boxShadow: '0 4px 14px rgba(22, 37, 68, 0.25)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            {saving ? 'Opslaan…' : '💾 Wijzigingen Opslaan'}
-          </button>
         </div>
       </div>
+    )
+  }
+
+  return (
+    <div className="p-page p-page--narrow">
+      <div className="p-toolbar" style={{ justifyContent: 'space-between' }}>
+        <Tabs label="Instellingen" value={tab} onChange={changeTab} tabs={SETTINGS_TABS} />
+        <Link href="/portaal/webshop/instellingen" className="p-btn p-btn--ghost p-btn--sm">
+          <i className="fa-solid fa-store" /> Webshop-instellingen <i className="fa-solid fa-arrow-right" />
+        </Link>
+      </div>
+
+      {tab === 'startpagina' && (
+        <section className="p-card p-section">
+          <div className="p-section-head">
+            <div>
+              <h2 className="p-section-title">Welkomsttekst op het overzicht</h2>
+              <p className="p-section-sub">Leiding en groepsleiding zien elk hun eigen titel.</p>
+            </div>
+            <Tabs
+              label="Voor wie"
+              value={activeTitleRoleTab}
+              onChange={setActiveTitleRoleTab}
+              tabs={[{ id: 'leiding', label: 'Leiding' }, { id: 'groepsleiding', label: 'Groepsleiding' }]}
+            />
+          </div>
+          {activeTitleRoleTab === 'leiding' ? (
+            <div className="p-form">
+              <label className="p-field">
+                <span className="p-field-label">Titel</span>
+                <input className="p-input" value={homeTitleLeiding} onChange={e => setHomeTitleLeiding(e.target.value)} />
+              </label>
+              <label className="p-field">
+                <span className="p-field-label">Ondertitel</span>
+                <textarea className="p-input" rows={2} value={homeSubtitleLeiding} onChange={e => setHomeSubtitleLeiding(e.target.value)} />
+              </label>
+            </div>
+          ) : (
+            <div className="p-form">
+              <label className="p-field">
+                <span className="p-field-label">Titel</span>
+                <input className="p-input" value={homeTitleGroepsleiding} onChange={e => setHomeTitleGroepsleiding(e.target.value)} />
+              </label>
+              <label className="p-field">
+                <span className="p-field-label">Ondertitel</span>
+                <textarea className="p-input" rows={2} value={homeSubtitleGroepsleiding} onChange={e => setHomeSubtitleGroepsleiding(e.target.value)} />
+              </label>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'fotos' && (
+        <div className="p-section">
+          {photoBlock({
+            title: 'Foto op het overzicht',
+            hint: 'Bovenaan de startpagina van het portaal.',
+            url: homeLeidingFoto,
+            fallback: DEFAULT_HOME_FOTO,
+            uploading: uploadingHomeFoto,
+            onUpload: handleHomeFotoUpload,
+            onReset: () => setHomeLeidingFoto(DEFAULT_HOME_FOTO),
+          })}
+          {photoBlock({
+            title: 'Foto op de loginpagina',
+            hint: 'Achtergrond van het aanmeldscherm.',
+            url: portalLoginFoto,
+            fallback: DEFAULT_LOGIN_FOTO,
+            uploading: uploadingLoginFoto,
+            onUpload: handleLoginFotoUpload,
+            onReset: () => setPortalLoginFoto(DEFAULT_LOGIN_FOTO),
+          })}
+        </div>
+      )}
+
+      {tab === 'website' && (
+        <section className="p-card p-section">
+          <div>
+            <h2 className="p-section-title">Gegevens op de publieke website</h2>
+            <p className="p-section-sub">
+              Contact, footer, inschrijven en verhuur halen deze gegevens hier op. IBAN en begunstigde staan bij de{' '}
+              <Link href="/portaal/webshop/instellingen">webshop-instellingen</Link>.
+            </p>
+          </div>
+          <div className="p-form p-form--2">
+            {WEBSITE_GEGEVENS.map(f => (
+              <label key={f.key} className="p-field">
+                <span className="p-field-label">{f.label}</span>
+                <input
+                  className="p-input"
+                  type={f.type === 'number' ? 'number' : f.type ?? 'text'}
+                  inputMode={f.type === 'number' ? 'decimal' : undefined}
+                  min={f.type === 'number' ? 0 : undefined}
+                  step={f.type === 'number' ? '0.01' : undefined}
+                  value={siteData[f.key]}
+                  placeholder={f.placeholder}
+                  onChange={e => setSiteData(prev => ({ ...prev, [f.key]: e.target.value }))}
+                />
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'accounts' && (
+        <section className="p-card p-section" id="accountbeheer">
+          <div>
+            <h2 className="p-section-title">Accounts en wachtwoorden</h2>
+            <p className="p-section-sub">Het portaal heeft drie gedeelde accounts. Wijzig hier de naam of het wachtwoord.</p>
+          </div>
+          {loadingAccounts ? (
+            <p className="p-section-sub"><i className="fa-solid fa-spinner fa-spin" /> Accounts laden…</p>
+          ) : (
+            <form onSubmit={handleSaveAccount} className="p-form">
+              {accountError && <div role="alert" className="p-alert p-alert--danger"><i className="fa-solid fa-circle-exclamation" /><span>{accountError}</span></div>}
+              {passwordStoreMessage && <div className="p-alert p-alert--warning"><i className="fa-solid fa-triangle-exclamation" /><span>{passwordStoreMessage}</span></div>}
+              {accountSuccess && <div className="p-alert p-alert--success"><i className="fa-solid fa-circle-check" /><span>{accountSuccess}</span></div>}
+
+              <Tabs
+                block
+                label="Account"
+                value={editingAccountRole}
+                onChange={handleSelectAccountRole}
+                tabs={(Object.keys(ROLE_LABEL) as AccountRole[]).map(r => ({ id: r, label: ROLE_LABEL[r] }))}
+              />
+
+              <div className="p-form p-form--2">
+                <label className="p-field">
+                  <span className="p-field-label">Weergavenaam</span>
+                  <input className="p-input" value={editAccountName} onChange={e => setEditAccountName(e.target.value)} required maxLength={60} disabled={savingAccount} />
+                </label>
+                <div className="p-field">
+                  <label className="p-field-label" htmlFor="account-password">Wachtwoord</label>
+                  <div className="p-input-group">
+                    <input
+                      id="account-password"
+                      ref={passwordInputRef}
+                      className="p-input"
+                      type={showAccountPassword ? 'text' : 'password'}
+                      value={editAccountPassword}
+                      onChange={e => setEditAccountPassword(e.target.value)}
+                      placeholder={currentAccount?.hasPassword ? 'Ongewijzigd' : 'Nieuw wachtwoord (min. 8 tekens)'}
+                      autoComplete="new-password"
+                      maxLength={72}
+                      disabled={savingAccount}
+                    />
+                    <button
+                      type="button"
+                      className="p-btn p-btn--ghost p-btn--icon p-btn--sm"
+                      onClick={handleTogglePasswordVisibility}
+                      disabled={revealingPassword}
+                      title={showAccountPassword ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'}
+                      aria-label={showAccountPassword ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'}
+                    >
+                      <i className={revealingPassword ? 'fa-solid fa-spinner fa-spin' : `fa-regular ${showAccountPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
+                    </button>
+                  </div>
+                  <span className="p-field-hint">Laat leeg om het wachtwoord te behouden. Nieuw wachtwoord: minstens 8 tekens.</span>
+                </div>
+              </div>
+
+              <div className="p-row" style={{ justifyContent: 'flex-end' }}>
+                <button type="submit" className="p-btn p-btn--primary" disabled={savingAccount || !editAccountName.trim() || !accountDirty}>
+                  {savingAccount ? 'Bezig…' : `Account ${roleLabel} opslaan`}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+
+      <SaveBar visible={settingsDirty} saving={saving} onSave={handleSavePortalSettings} onCancel={discardSettings} />
+      <PortaalToast toast={flashMessage} onClose={() => setFlashMessage(null)} />
     </div>
   )
 }

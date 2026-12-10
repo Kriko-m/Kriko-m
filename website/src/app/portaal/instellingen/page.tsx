@@ -5,7 +5,8 @@ import type { Settings } from '@/lib/types'
 
 export const metadata = { title: 'Portaalinstellingen' }
 
-export default async function PortaalInstellingenPage() {
+export default async function PortaalInstellingenPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const { tab } = await searchParams
   const { role } = await requirePortalPage('groepsleiding')
 
   // Enkel de velden die op deze pagina bewerkt worden.
@@ -32,5 +33,5 @@ export default async function PortaalInstellingenPage() {
     'kbo_number',
   ])
 
-  return <PortaalInstellingenClient initialSettings={(settings ?? {}) as Settings} role={role} />
+  return <PortaalInstellingenClient initialSettings={(settings ?? {}) as Settings} role={role} initialTab={tab} />
 }
