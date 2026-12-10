@@ -1,14 +1,17 @@
-﻿import { createBrowserClient } from '@supabase/ssr'
+import { createBrowserClient } from '@supabase/ssr'
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dcvrjpbbybkasppgjiyh.supabase.co'
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder'
-
+// Browserclient: enkel voor Supabase Auth (inloggen/uitloggen). Alle data loopt
+// server-side via de service role, de anon-sleutel heeft geen tabeltoegang nodig.
 export function createClient() {
-  return createBrowserClient(supabaseUrl, supabaseAnonKey, {
-    cookieOptions: {
-      maxAge: 60 * 60 * 24 * 365,
-      sameSite: 'lax',
-      path: '/',
-    },
-  })
+  return createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
+    {
+      cookieOptions: {
+        maxAge: 60 * 60 * 24 * 365,
+        sameSite: 'lax',
+        path: '/',
+      },
+    }
+  )
 }

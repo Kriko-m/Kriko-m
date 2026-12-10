@@ -420,9 +420,7 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
       const formData = new FormData()
       formData.append('file', file)
       formData.append('type', `tak-foto-${activePhotoCol}`)
-      if (photos[activePhotoCol]) {
-        formData.append('oldUrl', photos[activePhotoCol])
-      }
+      // Geen oldUrl: de vorige foto wordt pas na "Opslaan" server-side opgeruimd.
 
       const res = await fetch('/api/admin/upload', {
         method: 'POST',

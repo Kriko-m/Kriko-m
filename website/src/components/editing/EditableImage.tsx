@@ -86,9 +86,8 @@ export default function EditableImage({
       const formData = new FormData()
       formData.append('file', file)
       formData.append('type', uploadType)
-      if (currentSrc && currentSrc.startsWith('http')) {
-        formData.append('oldUrl', currentSrc)
-      }
+      // Geen oldUrl: de vorige foto wordt pas server-side opgeruimd nadat de
+      // wijziging opgeslagen is (Annuleren laat dus geen kapotte foto achter).
 
       const res = await fetch('/api/admin/upload', {
         method: 'POST',

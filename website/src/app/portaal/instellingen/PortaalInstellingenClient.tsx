@@ -5,12 +5,21 @@ import { useRouter } from 'next/navigation'
 import { Settings } from '@/lib/types'
 import PortaalToast from '../_components/PortaalToast'
 
+type AccountRole = 'leiding' | 'groepsleiding' | 'webshop'
+
 interface AccountInfo {
   id: string | null
-  role: string
+  role: AccountRole
   email: string
   naam: string
-  password?: string
+  // Wachtwoorden komen nooit mee bij het laden; enkel of er één bewaard is.
+  hasPassword: boolean
+}
+
+interface AccountSaveResult {
+  ok: boolean
+  error?: string
+  warning?: string
 }
 
 interface Props {
@@ -54,44 +63,58 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
   // Accountbeheer State
   const [accounts, setAccounts] = useState<AccountInfo[]>([])
   const [loadingAccounts, setLoadingAccounts] = useState(false)
-  const [editingAccountRole, setEditingAccountRole] = useState<'leiding' | 'groepsleiding' | 'webshop'>('leiding')
+  const [editingAccountRole, setEditingAccountRole] = useState<AccountRole>('leiding')
+  const editingRoleRef = useRef<AccountRole>('leiding')
   const [editAccountName, setEditAccountName] = useState('')
+  // Leeg = wachtwoord ongewijzigd laten.
   const [editAccountPassword, setEditAccountPassword] = useState('')
+  // Het ontsleutelde wachtwoord zoals opgehaald via het oogje (om "ongewijzigd" te herkennen).
+  const [revealedPassword, setRevealedPassword] = useState<string | null>(null)
+  const [revealingPassword, setRevealingPassword] = useState(false)
   const [showAccountPassword, setShowAccountPassword] = useState(false)
   const passwordInputRef = useRef<HTMLInputElement>(null)
   const [savingAccount, setSavingAccount] = useState(false)
   const [accountSuccess, setAccountSuccess] = useState('')
   const [accountError, setAccountError] = useState('')
+  const [passwordStoreMessage, setPasswordStoreMessage] = useState<string | null>(null)
+
+  const currentAccount = accounts.find(a => a.role === editingAccountRole)
+  const accountNameChanged = Boolean(currentAccount) && editAccountName.trim() !== '' && editAccountName.trim() !== currentAccount?.naam
+  const accountPasswordChanged = editAccountPassword !== '' && editAccountPassword !== revealedPassword
+  const accountDirty = accountNameChanged || accountPasswordChanged
+
+  function resetPasswordField() {
+    setEditAccountPassword('')
+    setRevealedPassword(null)
+    setShowAccountPassword(false)
+  }
 
   const fetchAccounts = useCallback(async () => {
     setLoadingAccounts(true)
     setAccountError('')
-    setAccountSuccess('')
     try {
-      const res = await fetch('/api/admin/accounts')
+      const res = await fetch('/api/admin/accounts', { cache: 'no-store' })
       const data = await res.json()
-      if (data.accounts) {
-        setAccounts(data.accounts)
-        const target = data.accounts.find((a: AccountInfo) => a.role === editingAccountRole)
-        if (target) {
-          setEditAccountName(target.naam)
-          setEditAccountPassword(target.password || '')
-        }
-      }
-    } catch {
-      setAccountError('Kon accountgegevens niet laden.')
+      if (!res.ok || !data.accounts) throw new Error(data.error || 'Kon accountgegevens niet laden.')
+      setAccounts(data.accounts)
+      setPasswordStoreMessage(data.passwordStore?.message ?? null)
+      const target = (data.accounts as AccountInfo[]).find(a => a.role === editingRoleRef.current)
+      setEditAccountName(target?.naam ?? '')
+      resetPasswordField()
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Kon accountgegevens niet laden.')
     } finally {
       setLoadingAccounts(false)
     }
-  }, [editingAccountRole])
+  }, [])
 
   useEffect(() => {
     fetchAccounts()
   }, [fetchAccounts])
 
   function showNotification(type: 'success' | 'error', text: string) {
+    // PortaalToast beheert zelf de timer.
     setFlashMessage({ type, text })
-    setTimeout(() => setFlashMessage(null), 4500)
   }
 
   async function handleHomeFotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -103,9 +126,7 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
       const formData = new FormData()
       formData.append('file', file)
       formData.append('type', 'home-leiding-foto')
-      if (homeLeidingFoto && homeLeidingFoto.startsWith('http')) {
-        formData.append('oldUrl', homeLeidingFoto)
-      }
+      // Geen oldUrl: de vorige foto wordt pas na "Wijzigingen opslaan" server-side opgeruimd.
 
       const res = await fetch('/api/admin/upload', { method: 'POST', body: formData })
       if (!res.ok) {
@@ -135,9 +156,6 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
       const formData = new FormData()
       formData.append('file', file)
       formData.append('type', 'portal-login-foto')
-      if (portalLoginFoto && portalLoginFoto.startsWith('http')) {
-        formData.append('oldUrl', portalLoginFoto)
-      }
 
       const res = await fetch('/api/admin/upload', { method: 'POST', body: formData })
       if (!res.ok) {
@@ -158,56 +176,96 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
     }
   }
 
-  function handleSelectAccountRole(roleType: 'leiding' | 'groepsleiding' | 'webshop') {
+  function handleSelectAccountRole(roleType: AccountRole) {
     setEditingAccountRole(roleType)
-    setShowAccountPassword(false)
+    editingRoleRef.current = roleType
     setAccountError('')
     setAccountSuccess('')
     const target = accounts.find(a => a.role === roleType)
-    if (target) {
-      setEditAccountName(target.naam)
-      setEditAccountPassword(target.password || '')
-    } else {
-      setEditAccountName('')
-      setEditAccountPassword('')
-    }
+    setEditAccountName(target?.naam ?? '')
+    resetPasswordField()
   }
 
-  async function handleSaveAccount(e?: React.FormEvent) {
-    if (e) e.preventDefault()
+  // Oogje: toont/verbergt het wachtwoord. Het bewaarde wachtwoord wordt pas
+  // opgehaald (en ontsleuteld) op het moment dat je erop klikt.
+  async function handleTogglePasswordVisibility() {
+    if (showAccountPassword) {
+      setShowAccountPassword(false)
+      return
+    }
+    if (editAccountPassword === '' && currentAccount?.hasPassword) {
+      setRevealingPassword(true)
+      setAccountError('')
+      try {
+        const res = await fetch('/api/admin/accounts/password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role: editingAccountRole }),
+          cache: 'no-store',
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || typeof data.password !== 'string') {
+          throw new Error(data.error || 'Wachtwoord kon niet opgehaald worden.')
+        }
+        setEditAccountPassword(data.password)
+        setRevealedPassword(data.password)
+      } catch (err) {
+        setAccountError(err instanceof Error ? err.message : 'Wachtwoord kon niet opgehaald worden.')
+        return
+      } finally {
+        setRevealingPassword(false)
+      }
+    }
+    setShowAccountPassword(true)
+  }
+
+  // Slaat naam en/of wachtwoord van het gekozen account op. Het wachtwoord wordt
+  // enkel meegestuurd als het effectief gewijzigd is.
+  async function saveAccount(): Promise<AccountSaveResult> {
+    if (!accountDirty) return { ok: true }
     setSavingAccount(true)
     setAccountError('')
     setAccountSuccess('')
-
     try {
       const res = await fetch('/api/admin/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           role: editingAccountRole,
-          newName: editAccountName,
-          newPassword: editAccountPassword || undefined,
+          newName: accountNameChanged ? editAccountName.trim() : undefined,
+          newPassword: accountPasswordChanged ? editAccountPassword : undefined,
         }),
       })
-
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok || data.error) {
-        setAccountError(data.error || 'Fout bij opslaan van account.')
-        showNotification('error', data.error || 'Fout bij opslaan van account.')
-        return false
-      } else {
-        showNotification('success', 'Opgeslagen')
-        await fetchAccounts()
-        router.refresh()
-        return true
+        const error = data.error || 'Fout bij opslaan van account.'
+        setAccountError(error)
+        return { ok: false, error }
       }
+      await fetchAccounts()
+      router.refresh()
+      if (data.warning) setAccountError(data.warning)
+      else setAccountSuccess('Account opgeslagen.')
+      return { ok: true, warning: data.warning }
     } catch {
-      setAccountError('Netwerkfout bij opslaan.')
-      showNotification('error', 'Netwerkfout bij opslaan.')
-      return false
+      const error = 'Netwerkfout bij opslaan van account.'
+      setAccountError(error)
+      return { ok: false, error }
     } finally {
       setSavingAccount(false)
     }
+  }
+
+  async function handleSaveAccount(e?: React.FormEvent) {
+    if (e) e.preventDefault()
+    if (!accountDirty) {
+      showNotification('success', 'Geen wijzigingen aan het account.')
+      return
+    }
+    const result = await saveAccount()
+    if (!result.ok) showNotification('error', result.error || 'Fout bij opslaan van account.')
+    else if (result.warning) showNotification('error', result.warning)
+    else showNotification('success', 'Account opgeslagen.')
   }
 
   async function handleSavePortalSettings() {
@@ -231,17 +289,20 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
       })
 
       if (!res.ok) {
-        const err = await res.json()
+        const err = await res.json().catch(() => ({}))
         throw new Error(err.error || 'Opslaan mislukt')
       }
 
-      // If account name is filled, also save account
-      if (editAccountName.trim()) {
-        await handleSaveAccount()
+      // Enkel als er aan het account iets gewijzigd werd, ook dat opslaan.
+      // Mislukt dat, dan geen "succesvol" tonen.
+      const accountResult: AccountSaveResult = accountDirty ? await saveAccount() : { ok: true }
+      if (!accountResult.ok) {
+        showNotification('error', `Instellingen opgeslagen, maar het account niet: ${accountResult.error}`)
+      } else if (accountResult.warning) {
+        showNotification('error', `Instellingen opgeslagen. ${accountResult.warning}`)
+      } else {
+        showNotification('success', 'Instellingen succesvol opgeslagen!')
       }
-
-      const successText = 'Instellingen succesvol opgeslagen!'
-      showNotification('success', successText)
       router.refresh()
     } catch (err: unknown) {
       const errorText = err instanceof Error ? err.message : 'Fout bij opslaan'
@@ -579,6 +640,11 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
                     {accountError}
                   </div>
                 )}
+                {passwordStoreMessage && (
+                  <div style={{ padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', color: '#7A5200', border: '1px solid #F0D9A0', fontSize: '0.84rem', fontWeight: 700 }}>
+                    {passwordStoreMessage}
+                  </div>
+                )}
                 {accountSuccess && (
                   <div style={{ padding: '10px 14px', borderRadius: 10, background: '#EBF0F9', color: '#162544', border: '1px solid #CBD5E1', fontSize: '0.86rem', fontWeight: 700 }}>
                     {accountSuccess}
@@ -650,6 +716,7 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
                       value={editAccountName}
                       onChange={(e) => setEditAccountName(e.target.value)}
                       required
+                      maxLength={60}
                       placeholder="Bijv. Leiding Kriko-M"
                       disabled={savingAccount}
                       style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #CBD5E1', borderRadius: 8, fontSize: '0.9rem', background: '#fff', fontWeight: 700, color: '#162544', boxSizing: 'border-box' }}
@@ -665,7 +732,9 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
                         type={showAccountPassword ? 'text' : 'password'}
                         value={editAccountPassword}
                         onChange={(e) => setEditAccountPassword(e.target.value)}
-                        placeholder={editAccountPassword ? '••••••••' : 'Wachtwoord instellen (min. 6 tekens)'}
+                        placeholder={currentAccount?.hasPassword ? '•••••••• (ongewijzigd)' : 'Nieuw wachtwoord (min. 8 tekens)'}
+                        autoComplete="new-password"
+                        maxLength={72}
                         disabled={savingAccount}
                         style={{
                           width: '100%',
@@ -683,7 +752,8 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
                         {/* Eye toggle button */}
                         <button
                           type="button"
-                          onClick={() => setShowAccountPassword(prev => !prev)}
+                          onClick={handleTogglePasswordVisibility}
+                          disabled={revealingPassword}
                           title={showAccountPassword ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'}
                           aria-label={showAccountPassword ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'}
                           style={{
@@ -701,7 +771,7 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
                             transition: 'all 0.15s ease',
                           }}
                         >
-                          <i className={`fa-regular ${showAccountPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
+                          <i className={revealingPassword ? 'fa-solid fa-spinner fa-spin' : `fa-regular ${showAccountPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
                         </button>
 
                         {/* Pencil focus button */}
@@ -735,7 +805,7 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
                       </div>
                     </div>
                     <span style={{ display: 'block', fontSize: '0.75rem', color: '#64748B', marginTop: 4 }}>
-                      Klik op het oogje om het wachtwoord te bekijken of op het potloodje om het aan te passen.
+                      Klik op het oogje om het huidige wachtwoord te bekijken. Typ een nieuw wachtwoord (min. 8 tekens) om het te wijzigen; laat het veld leeg om het te behouden.
                     </span>
                   </div>
                 </div>
@@ -743,7 +813,7 @@ export default function PortaalInstellingenClient({ initialSettings }: Props) {
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
                   <button
                     type="submit"
-                    disabled={savingAccount || !editAccountName.trim()}
+                    disabled={savingAccount || !editAccountName.trim() || !accountDirty}
                     style={{
                       padding: '9px 18px',
                       borderRadius: 8,

@@ -1,29 +1,36 @@
 import type { Metadata } from 'next'
-import { createServerSupabaseClient, createAdminClient } from '@/lib/supabase'
 import PortaalLayoutClient from './PortaalLayoutClient'
-import { Settings } from '@/lib/types'
-import { normalizeSettings } from '@/lib/db'
+import type { Settings } from '@/lib/types'
+import { getVerifiedUser, isPortalRole, roleOf } from '@/lib/auth'
+import { getSettingsFields } from '@/lib/portal-settings'
 
-export const metadata: Metadata = { title: 'Leiding login' }
+export const metadata: Metadata = {
+  title: {
+    default: 'Leidingsportaal | Kriko-M',
+    template: '%s — Leidingsportaal | Kriko-M',
+  },
+  robots: { index: false, follow: false },
+}
 
 export default async function PortaalLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getVerifiedUser()
+  const role = roleOf(user)
+  const isLoggedIn = Boolean(user) && isPortalRole(role)
 
-  const naam = user ? ((user.user_metadata?.naam as string) || user.email?.split('@')[0] || 'gebruiker') : ''
-  const role = user?.app_metadata?.role || ''
+  const naam = isLoggedIn
+    ? ((user?.user_metadata?.naam as string) || user?.email?.split('@')[0] || 'gebruiker')
+    : ''
 
-  let settings: Settings | null = null
-  try {
-    const admin = createAdminClient()
-    const { data } = await admin.from('settings').select('*').single()
-    if (data) settings = normalizeSettings(data) as Settings
-  } catch (err) {
-    console.error('Error fetching settings in PortaalLayout:', err)
-  }
+  // Enkel voor ingelogde leiding, en enkel het veld dat de layout nodig heeft.
+  // Anonieme bezoekers (loginpagina) krijgen niets uit de settings mee.
+  const layoutSettings = isLoggedIn ? await getSettingsFields(['home_leiding_foto']) : null
 
   return (
-    <PortaalLayoutClient naam={naam} role={role} settings={settings}>
+    <PortaalLayoutClient
+      naam={naam}
+      role={isLoggedIn ? role : ''}
+      settings={layoutSettings as Settings | null}
+    >
       {children}
     </PortaalLayoutClient>
   )

@@ -1,29 +1,19 @@
-import { redirect } from 'next/navigation'
-import { createServerSupabaseClient, createAdminClient } from '@/lib/supabase'
+import { requirePortalPage } from '@/lib/auth'
+import { getSettingsFields, WEBSHOP_SETTINGS_FIELDS } from '@/lib/portal-settings'
 import WebshopPageClient from '../WebshopPageClient'
-import { Settings } from '@/lib/types'
-import { normalizeSettings } from '@/lib/db'
+import type { Settings } from '@/lib/types'
 
-export const metadata = { title: 'Webshop Instellingen — Webshop & Uniformen | Kriko-M' }
+export const metadata = { title: 'Webshop-instellingen' }
 
 export default async function WebshopInstellingenPage() {
-  const supabase = await createServerSupabaseClient()
-  const { data: { session } } = await supabase.auth.getSession()
-  if (!session?.user) redirect('/portaal')
+  const { role } = await requirePortalPage('webshop')
 
-  const { data: { user: verified }, error } = await supabase.auth.getUser()
-  if (error || !verified) redirect('/portaal')
-
-  const role = verified.app_metadata?.role || ''
-  const isAuthorized = role === 'admin' || role === 'groepsleiding' || role === 'webshop'
-  if (!isAuthorized) redirect('/portaal/home')
-
-  const admin = createAdminClient()
-  const { data: settingsData } = await admin.from('settings').select('*').single()
+  // Enkel de webshop-velden: geen ICS-tokens of andere instellingen naar de client.
+  const settings = await getSettingsFields(WEBSHOP_SETTINGS_FIELDS)
 
   return (
     <WebshopPageClient
-      initialSettings={normalizeSettings(settingsData) as Settings}
+      initialSettings={(settings ?? {}) as Settings}
       role={role}
       activeTab="instellingen"
     />
