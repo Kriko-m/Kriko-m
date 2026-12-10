@@ -19,6 +19,17 @@ export default async function PortaalInstellingenPage() {
     'home_leiding_foto',
     'portal_login_foto',
     'webshop_email',
+    // Website-gegevens (blok "Website-gegevens" in PortaalInstellingenClient). Die worden
+    // bij elke opslag meegestuurd: ontbreken ze hier, dan zou opslaan ze leegmaken.
+    'contact_email',
+    'contact_address',
+    'verhuur_email',
+    'reg_fee_first',
+    'groepsadmin_inschrijf_url',
+    'kampas_url',
+    'facebook_url',
+    'instagram_url',
+    'kbo_number',
   ])
 
   return <PortaalInstellingenClient initialSettings={(settings ?? {}) as Settings} role={role} />
