@@ -1,10 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { createPortal } from 'react-dom'
+import { useState, useEffect, useMemo } from 'react'
 import { PortalResource } from '@/lib/types'
 import ConfirmDialog from '../_components/ConfirmDialog'
 import PortaalToast, { ToastState } from '../_components/PortaalToast'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal, TopbarActions } from '../_components/ui'
 
 // Categorieën bestaan enkel als waarde van `portal_resources.category`: een categorie
 // is zichtbaar zolang er een item in zit. Uitzonderingen die altijd getoond worden:
@@ -55,133 +55,58 @@ function RenderIcon({ icon }: { icon: string }) {
   return <i className={icon || 'fa-solid fa-file'} />
 }
 
+/** Weergavenaam van een categorie ("Groeps" heet in de interface "Groepsleiding"). */
+function displayCategory(cat: string): string {
+  return cat.toLowerCase() === GROEPS_CATEGORY.toLowerCase() ? 'Groepsleiding' : cat
+}
+
+function slug(cat: string): string {
+  return 'cat-' + cat.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+}
+
 function ResourceCard({
   item,
   showEditControls,
   onEdit,
   onDelete,
-  isDeleting,
 }: {
   item: PortalResource
   showEditControls: boolean
   onEdit: (item: PortalResource) => void
   onDelete: (item: PortalResource) => void
-  isDeleting: boolean
 }) {
-  const handleClick = () => {
-    if (item.url) {
-      window.open(item.url, '_blank', 'noopener,noreferrer')
-    }
-  }
-
+  const body = (
+    <>
+      <span className="p-doc-icon"><RenderIcon icon={item.icon} /></span>
+      <span className="p-doc-text">
+        <strong>{item.label}</strong>
+        {item.description && <span>{item.description}</span>}
+      </span>
+    </>
+  )
   return (
-    <div
-      onClick={handleClick}
-      style={{
-        position: 'relative',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 14,
-        padding: '14px 16px',
-        minHeight: 72,
-        borderRadius: 16, // Matching the old round-corner cards in screenshot!
-        background: '#FFFFFF',
-        border: '1px solid #CCCCCC',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-        cursor: item.url ? 'pointer' : 'default',
-        transition: 'all 0.15s ease-in-out',
-        boxSizing: 'border-box',
-        width: '100%',
-      }}
-      className="action-card-hover"
-    >
-      {/* Icon Badge */}
-      <div
-        style={{
-          width: 42,
-          height: 42,
-          borderRadius: 12,
-          background: '#EBF0F9',
-          color: '#243B6B',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: '1.15rem',
-          flexShrink: 0,
-        }}
-      >
-        <RenderIcon icon={item.icon} />
-      </div>
-
-      {/* Label & Description */}
-      <div style={{ flex: 1, minWidth: 0, paddingRight: showEditControls ? 56 : 24 }}>
-        <strong style={{
-          fontSize: '.94rem',
-          fontWeight: 800,
-          color: '#162544',
-          display: 'block',
-          lineHeight: 1.25,
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-        }}>
-          {item.label}
-        </strong>
-
-        {item.description && (
-          <p style={{
-            margin: '2px 0 0',
-            fontSize: '.78rem',
-            color: '#666666',
-            lineHeight: 1.25,
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}>
-            {item.description}
-          </p>
-        )}
-      </div>
-
-      {/* Edit Controls or Chevron Right Badge */}
-      {showEditControls ? (
-        <div style={{ display: 'flex', gap: 4, position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)' }}>
-          <button
-            onClick={(e) => { e.stopPropagation(); onEdit(item) }}
-            title="Bewerken"
-            style={{ background: '#EBF0F9', border: 'none', borderRadius: '50%', width: 28, height: 28, color: '#243B6B', cursor: 'pointer', fontSize: '.78rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          >
-            <i className="fa-solid fa-pen-to-square"></i>
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onDelete(item) }}
-            disabled={isDeleting}
-            title="Verwijderen"
-            style={{ background: '#FFF0F3', border: 'none', borderRadius: '50%', width: 28, height: 28, color: '#B91C1C', cursor: 'pointer', fontSize: '.78rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          >
-            <i className="fa-solid fa-trash-can"></i>
-          </button>
-        </div>
+    <div className="p-doc">
+      {item.url ? (
+        <a href={item.url} target="_blank" rel="noopener noreferrer" className="p-doc-link">
+          {body}
+          {!showEditControls && <i className="fa-solid fa-arrow-up-right-from-square p-doc-ext" aria-hidden="true" />}
+        </a>
       ) : (
-        <div style={{
-          position: 'absolute',
-          right: 14,
-          top: '50%',
-          transform: 'translateY(-50%)',
-          width: 28,
-          height: 28,
-          borderRadius: '50%',
-          background: '#F0ECE4',
-          color: '#243B6B',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: '0.72rem',
-          fontWeight: 800,
-          flexShrink: 0,
-        }}>
-          <i className="fa-solid fa-chevron-right"></i>
-        </div>
+        <div className="p-doc-link">{body}</div>
+      )}
+      {showEditControls && (
+        <PopoverMenu label={`Acties voor ${item.label}`}>
+          {close => (
+            <>
+              <button type="button" className="p-menu-item" onClick={() => { close(); onEdit(item) }}>
+                <i className="fa-solid fa-pen" /> Bewerken
+              </button>
+              <button type="button" className="p-menu-item p-menu-item--danger" onClick={() => { close(); onDelete(item) }}>
+                <i className="fa-regular fa-trash-can" /> Verwijderen
+              </button>
+            </>
+          )}
+        </PopoverMenu>
       )}
     </div>
   )
@@ -220,56 +145,22 @@ const AVAILABLE_ICONS = [
   { id: 'fa-solid fa-coins', label: 'Lidgeld' },
 ]
 
-function IconPickerGrid({
-  selectedIcon,
-  onSelect,
-}: {
-  selectedIcon: string
-  onSelect: (icon: string) => void
-}) {
+function IconPickerGrid({ selectedIcon, onSelect }: { selectedIcon: string; onSelect: (icon: string) => void }) {
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(44px, 1fr))',
-        gap: 8,
-        maxHeight: 180,
-        overflowY: 'auto',
-        padding: 10,
-        background: '#F8FAFC',
-        borderRadius: 12,
-        border: '1px solid #E2E8F0',
-      }}
-    >
-      {AVAILABLE_ICONS.map((item) => {
-        const isSelected = selectedIcon === item.id
-        return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onSelect(item.id)}
-            title={item.label}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 10,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '1.15rem',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease-in-out',
-              border: isSelected ? '2px solid #162544' : '1px solid #C5D5EA',
-              background: isSelected ? '#243B6B' : '#EBF0F9',
-              color: isSelected ? '#FFFFFF' : '#243B6B',
-              boxShadow: isSelected ? '0 3px 8px rgba(36, 59, 107, 0.35)' : 'none',
-              transform: isSelected ? 'scale(1.05)' : 'scale(1)',
-            }}
-          >
-            <RenderIcon icon={item.id} />
-          </button>
-        )
-      })}
+    <div className="p-icon-picker">
+      {AVAILABLE_ICONS.map(item => (
+        <button
+          key={item.id}
+          type="button"
+          title={item.label}
+          aria-label={item.label}
+          aria-pressed={selectedIcon === item.id}
+          className={selectedIcon === item.id ? 'is-active' : ''}
+          onClick={() => onSelect(item.id)}
+        >
+          <RenderIcon icon={item.id} />
+        </button>
+      ))}
     </div>
   )
 }
@@ -278,12 +169,14 @@ function ResourceModal({
   item,
   categories,
   defaultCategory,
+  saving,
   onSave,
   onClose,
 }: {
   item: PortalResource | null
   categories: string[]
   defaultCategory: string
+  saving: boolean
   onSave: (data: Partial<PortalResource>) => void
   onClose: () => void
 }) {
@@ -299,54 +192,46 @@ function ResourceModal({
     if (formattedUrl && !/^https?:\/\//i.test(formattedUrl) && !/^mailto:/i.test(formattedUrl)) {
       formattedUrl = `https://${formattedUrl}`
     }
-    onSave({ label, url: formattedUrl, description, category, icon, type: item?.type || 'document' })
+    onSave({ label: label.trim(), url: formattedUrl, description: description.trim(), category, icon, type: item?.type || 'document' })
   }
 
   return (
-    <div className="portaal-modal-overlay">
-      <div className="portaal-modal-card" style={{ maxWidth: 520, borderRadius: 20, borderTop: '5px solid #243B6B', boxShadow: '0 20px 50px rgba(0,0,0,0.2)' }}>
-        <div className="portaal-modal-header" style={{ padding: '20px 24px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
-          <h3 className="portaal-modal-title" style={{ color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)', fontSize: '1.2rem', fontWeight: 800, margin: 0 }}>
-            {item ? 'Item Bewerken' : 'Nieuw Item Toevoegen'}
-          </h3>
-          <button className="portaal-modal-close" onClick={onClose} style={{ fontSize: '1.5rem', color: '#64748B', background: 'none', border: 'none', cursor: 'pointer' }}>&times;</button>
+    <PortaalModal
+      title={item ? 'Document of link bewerken' : 'Nieuw document of link'}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="p-modal-foot-spacer" />
+          <button type="button" className="p-btn p-btn--ghost" onClick={onClose}>Annuleren</button>
+          <button type="submit" form="resource-form" className="p-btn p-btn--primary" disabled={saving}>{saving ? 'Bezig…' : 'Opslaan'}</button>
+        </>
+      }
+    >
+      <form id="resource-form" onSubmit={handleSubmit} className="p-form">
+        <label className="p-field">
+          <span className="p-field-label">Titel *</span>
+          <input className="p-input" value={label} onChange={e => setLabel(e.target.value)} required placeholder="bv. Kampgids 2026" />
+        </label>
+        <label className="p-field">
+          <span className="p-field-label">Link</span>
+          <input className="p-input" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://… of www.voorbeeld.be" />
+        </label>
+        <label className="p-field">
+          <span className="p-field-label">Beschrijving</span>
+          <textarea className="p-input" rows={2} value={description} onChange={e => setDescription(e.target.value)} placeholder="Korte toelichting…" />
+        </label>
+        <label className="p-field">
+          <span className="p-field-label">Categorie</span>
+          <select className="p-input" value={category} onChange={e => setCategory(e.target.value)}>
+            {categories.map(cat => <option key={cat} value={cat}>{displayCategory(cat)}</option>)}
+          </select>
+        </label>
+        <div className="p-field">
+          <span className="p-field-label">Icoon</span>
+          <IconPickerGrid selectedIcon={icon} onSelect={setIcon} />
         </div>
-        <form onSubmit={handleSubmit}>
-          <div className="portaal-modal-body" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontWeight: 700, color: '#1E293B', fontSize: '.88rem', marginBottom: 6, display: 'block' }}>Titel / Label *</label>
-              <input type="text" className="form-control" value={label} onChange={e => setLabel(e.target.value)} required style={{ borderRadius: 10, padding: '10px 14px', border: '1px solid #CBD5E1' }} placeholder="Bijv. Kampgids 2026" />
-            </div>
-
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontWeight: 700, color: '#1E293B', fontSize: '.88rem', marginBottom: 6, display: 'block' }}>URL / Link (optioneel)</label>
-              <input type="text" className="form-control" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://... of www.voorbeeld.be" style={{ borderRadius: 10, padding: '10px 14px', border: '1px solid #CBD5E1' }} />
-            </div>
-
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontWeight: 700, color: '#1E293B', fontSize: '.88rem', marginBottom: 6, display: 'block' }}>Beschrijving (optioneel)</label>
-              <textarea className="form-control" rows={2} value={description} onChange={e => setDescription(e.target.value)} style={{ borderRadius: 10, padding: '10px 14px', border: '1px solid #CBD5E1' }} placeholder="Korte toelichting..." />
-            </div>
-
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontWeight: 700, color: '#1E293B', fontSize: '.88rem', marginBottom: 6, display: 'block' }}>Categorie</label>
-              <select className="form-control" value={category} onChange={e => setCategory(e.target.value)} style={{ borderRadius: 10, padding: '10px 14px', border: '1px solid #CBD5E1' }}>
-                {categories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
-              </select>
-            </div>
-
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontWeight: 700, color: '#1E293B', fontSize: '.88rem', marginBottom: 6, display: 'block' }}>Kies Icoon</label>
-              <IconPickerGrid selectedIcon={icon} onSelect={setIcon} />
-            </div>
-          </div>
-          <div className="portaal-modal-footer" style={{ padding: '16px 24px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-            <button type="button" onClick={onClose} style={{ padding: '9px 18px', borderRadius: 10, background: '#FFFFFF', color: '#475569', border: '1px solid #CBD5E1', fontWeight: 700, cursor: 'pointer' }}>Annuleren</button>
-            <button type="submit" style={{ padding: '9px 22px', borderRadius: 10, background: '#243B6B', color: '#fff', border: 'none', fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 6px rgba(36,59,107,0.3)' }}>Opslaan</button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </PortaalModal>
   )
 }
 
@@ -368,62 +253,51 @@ function CategoryModal({
     e.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) return
-    if (trimmed.toLowerCase() === GROEPS_CATEGORY.toLowerCase()) {
-      setError(`"${GROEPS_CATEGORY}" is gereserveerd voor groepsleiding. Kies een andere naam.`)
-      return
+    if (isReservedCategory(trimmed) && trimmed.toLowerCase() !== (oldName ?? '').toLowerCase()) {
+      if (trimmed.toLowerCase() === GROEPS_CATEGORY.toLowerCase()) {
+        setError(`"${GROEPS_CATEGORY}" is gereserveerd voor groepsleiding. Kies een andere naam.`)
+        return
+      }
     }
     onSave(trimmed)
   }
 
   return (
-    <div className="portaal-modal-overlay">
-      <div className="portaal-modal-card" style={{ maxWidth: 460, borderRadius: 20, borderTop: '5px solid #243B6B', boxShadow: '0 20px 50px rgba(0,0,0,0.2)' }}>
-        <div className="portaal-modal-header" style={{ padding: '20px 24px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
-          <h3 className="portaal-modal-title" style={{ color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)', fontSize: '1.2rem', fontWeight: 800, margin: 0 }}>
-            {oldName ? 'Categorie Bewerken' : 'Nieuwe Categorie'}
-          </h3>
-          <button className="portaal-modal-close" onClick={onClose} style={{ fontSize: '1.5rem', color: '#64748B', background: 'none', border: 'none', cursor: 'pointer' }}>&times;</button>
-        </div>
-        <form onSubmit={handleSubmit}>
-          <div className="portaal-modal-body" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontWeight: 700, color: '#1E293B', fontSize: '.88rem', marginBottom: 6, display: 'block' }}>Categorienaam *</label>
-              <input type="text" className="form-control" value={name} onChange={e => { setName(e.target.value); setError('') }} required maxLength={80} placeholder="Bijv. Kampen, Spellen, Financieel..." style={{ borderRadius: 10, padding: '10px 14px', border: '1px solid #CBD5E1' }} />
-            </div>
-            {error && (
-              <div role="alert" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', padding: '8px 12px', borderRadius: 10, fontSize: '.84rem', fontWeight: 700 }}>
-                {error}
-              </div>
-            )}
-            {!oldName && (
-              <p style={{ margin: 0, fontSize: '.8rem', color: '#64748B' }}>
-                Een categorie wordt bewaard zodra er een item in staat.
-              </p>
-            )}
-          </div>
-          <div className="portaal-modal-footer" style={{ padding: '16px 24px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            {oldName ? (
-              <button type="button" onClick={() => onDelete(oldName)} style={{ padding: '9px 16px', borderRadius: 10, background: '#FFF0F3', color: '#B91C1C', border: '1px solid #F8C8D4', fontWeight: 700, fontSize: '.84rem', cursor: 'pointer' }}>Verwijderen</button>
-            ) : <div />}
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button type="button" onClick={onClose} style={{ padding: '9px 18px', borderRadius: 10, background: '#FFFFFF', color: '#475569', border: '1px solid #CBD5E1', fontWeight: 700, cursor: 'pointer' }}>Annuleren</button>
-              <button type="submit" style={{ padding: '9px 22px', borderRadius: 10, background: '#243B6B', color: '#fff', border: 'none', fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 6px rgba(36,59,107,0.3)' }}>Opslaan</button>
-            </div>
-          </div>
-        </form>
-      </div>
-    </div>
+    <PortaalModal
+      title={oldName ? 'Categorie wijzigen' : 'Nieuwe categorie'}
+      size="sm"
+      onClose={onClose}
+      footer={
+        <>
+          {oldName && (
+            <button type="button" className="p-btn p-btn--danger-ghost" onClick={() => onDelete(oldName)}>
+              <i className="fa-regular fa-trash-can" /> Verwijderen
+            </button>
+          )}
+          <span className="p-modal-foot-spacer" />
+          <button type="button" className="p-btn p-btn--ghost" onClick={onClose}>Annuleren</button>
+          <button type="submit" form="category-form" className="p-btn p-btn--primary">Opslaan</button>
+        </>
+      }
+    >
+      <form id="category-form" onSubmit={handleSubmit} className="p-form">
+        <label className="p-field">
+          <span className="p-field-label">Naam *</span>
+          <input className="p-input" value={name} onChange={e => { setName(e.target.value); setError('') }} required maxLength={80} placeholder="bv. Kampen, Spellen, Financieel…" />
+        </label>
+        {error && <div role="alert" className="p-alert p-alert--danger"><i className="fa-solid fa-circle-exclamation" /><span>{error}</span></div>}
+        {!oldName && <p className="p-field-hint">Een categorie wordt bewaard zodra er een item in staat.</p>}
+      </form>
+    </PortaalModal>
   )
 }
 
 export default function DocumentenClient({ initialResources, isGroepsleiding }: Props) {
   const [resources, setResources] = useState<PortalResource[]>(initialResources)
   const [editMode, setEditMode] = useState(false)
-  const [mounted, setMounted] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
 
   useEffect(() => {
-    setMounted(true)
     // Opruimen: vroeger werden verwijderde categorieën per browser hier bewaard.
     try { localStorage.removeItem('kriko_deleted_categories') } catch {}
   }, [])
@@ -436,7 +310,6 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
   const [categoryModalOpen, setCategoryModalOpen] = useState(false)
   const [editingCategoryOldName, setEditingCategoryOldName] = useState<string | null>(null)
 
-  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [savingItem, setSavingItem] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void } | null>(null)
 
@@ -454,10 +327,23 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
 
   // Exact de waarde uit de database (de API's hernoemen/verwijderen met een exacte match).
   const categoryOf = (r: PortalResource) => r.category || GENERAL_CATEGORY
+  // Weergave: categorieën die enkel in hoofdletters verschillen ("Algemeen" en "ALGEMEEN")
+  // vallen samen onder één naam. De eerste naam die we tegenkomen wint; "Algemeen" eerst.
+  const canonical = (cat: string) => {
+    const key = cat.trim().toLowerCase()
+    if (key === GENERAL_CATEGORY.toLowerCase()) return GENERAL_CATEGORY
+    if (key === GROEPS_CATEGORY.toLowerCase()) return GROEPS_CATEGORY
+    return canonicalNames.get(key) ?? cat
+  }
+  const canonicalNames = new Map<string, string>()
+  for (const r of resources) {
+    const c = categoryOf(r)
+    if (!canonicalNames.has(c.trim().toLowerCase())) canonicalNames.set(c.trim().toLowerCase(), c)
+  }
 
   const nonGroepsCategories = Array.from(new Set([
     GENERAL_CATEGORY,
-    ...visibleResources.map(categoryOf),
+    ...visibleResources.map(r => canonical(categoryOf(r))),
     ...newEmptyCategories,
   ])).filter(c => c.toLowerCase() !== GROEPS_CATEGORY.toLowerCase())
 
@@ -466,7 +352,7 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
     : nonGroepsCategories
 
   const categoriesMap = allCategoriesList.reduce((acc, cat) => {
-    acc[cat] = visibleResources.filter(r => categoryOf(r) === cat)
+    acc[cat] = visibleResources.filter(r => canonical(categoryOf(r)) === cat)
     return acc
   }, {} as Record<string, PortalResource[]>)
 
@@ -540,7 +426,6 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
       message: `Weet je zeker dat je "${item.label}" wilt verwijderen?`,
       onConfirm: async () => {
         setConfirmDialog(null)
-        setDeletingId(item.id)
         try {
           const res = await fetch(`/api/admin/portal-resources/${item.id}`, { method: 'DELETE' })
           if (!res.ok) {
@@ -552,8 +437,6 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
         } catch (err) {
           console.error(err)
           notify('error', 'Netwerkfout bij verwijderen.')
-        } finally {
-          setDeletingId(null)
         }
       },
     })
@@ -571,16 +454,20 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
         return
       }
       try {
-        const res = await fetch('/api/admin/portal-resources/rename-category', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ oldCategory: oldName, newCategory: newName }),
-        })
-        if (!res.ok) {
-          notify('error', await readError(res, 'Hernoemen mislukt.'))
-          return
+        // Alle schrijfwijzen van deze categorie meenemen (de API hernoemt op exacte naam).
+        const variants = Array.from(new Set(resources.map(categoryOf).filter(c => canonical(c) === oldName)))
+        for (const variant of variants.length > 0 ? variants : [oldName]) {
+          const res = await fetch('/api/admin/portal-resources/rename-category', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ oldCategory: variant, newCategory: newName }),
+          })
+          if (!res.ok) {
+            notify('error', await readError(res, 'Hernoemen mislukt.'))
+            return
+          }
         }
-        setResources(prev => prev.map(r => (categoryOf(r) === oldName ? { ...r, category: newName } : r)))
+        setResources(prev => prev.map(r => (canonical(categoryOf(r)) === oldName ? { ...r, category: newName } : r)))
         setNewEmptyCategories(prev => prev.map(c => (c === oldName ? newName : c)))
         setCategoryModalOpen(false)
         notify('success', `Categorie "${oldName}" hernoemd naar "${newName}".`)
@@ -605,7 +492,7 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
     setCategoryModalOpen(false)
 
     // Nog lege categorie (enkel lokaal): gewoon weghalen.
-    if (!resources.some(r => categoryOf(r) === name)) {
+    if (!resources.some(r => canonical(categoryOf(r)) === name)) {
       setNewEmptyCategories(prev => prev.filter(c => c !== name))
       notify('success', `Categorie "${name}" verwijderd.`)
       return
@@ -616,16 +503,19 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
       onConfirm: async () => {
         setConfirmDialog(null)
         try {
-          const res = await fetch('/api/admin/portal-resources/delete-category', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ category: name }),
-          })
-          if (!res.ok) {
-            notify('error', await readError(res, 'Categorie verwijderen mislukt.'))
-            return
+          const variants = Array.from(new Set(resources.map(categoryOf).filter(c => canonical(c) === name)))
+          for (const variant of variants.length > 0 ? variants : [name]) {
+            const res = await fetch('/api/admin/portal-resources/delete-category', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ category: variant }),
+            })
+            if (!res.ok) {
+              notify('error', await readError(res, 'Categorie verwijderen mislukt.'))
+              return
+            }
           }
-          setResources(prev => prev.map(r => (categoryOf(r) === name ? { ...r, category: GENERAL_CATEGORY } : r)))
+          setResources(prev => prev.map(r => (canonical(categoryOf(r)) === name ? { ...r, category: GENERAL_CATEGORY } : r)))
           setNewEmptyCategories(prev => prev.filter(c => c !== name))
           notify('success', `Categorie "${name}" verwijderd. De items staan nu onder "${GENERAL_CATEGORY}".`)
         } catch (err) {
@@ -636,239 +526,126 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
     })
   }
 
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const sections = useMemo(() => {
+    return Object.entries(categoriesMap)
+      .map(([cat, items]) => [cat, q ? items.filter(i => `${i.label} ${i.description ?? ''}`.toLowerCase().includes(q)) : items] as const)
+      .filter(([cat, items]) => items.length > 0 || (!q && (showEditControls || cat === GROEPS_CATEGORY)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resources, newEmptyCategories, q, showEditControls, isGroepsleiding])
+
   return (
-    <div style={{ maxWidth: 1240, margin: '0 auto', width: '100%', padding: '32px 24px 60px' }}>
-      
-      <style>{`
-        @media (max-width: 640px) {
-          .documenten-topbar-edit-btn {
-            padding: 0 !important;
-            width: 38px !important;
-            height: 38px !important;
-            min-width: 38px !important;
-            justify-content: center !important;
-            border-radius: 10px !important;
-          }
-          .documenten-topbar-edit-text {
-            display: none !important;
-          }
-          .documenten-topbar-edit-btn i {
-            font-size: 0.95rem !important;
-            margin: 0 !important;
-          }
-        }
-        @media (max-width: 480px) {
-          .documenten-topbar-subbtn-text {
-            display: none !important;
-          }
-          .documenten-topbar-subbtn {
-            padding: 0 !important;
-            width: 38px !important;
-            height: 38px !important;
-            min-width: 38px !important;
-            justify-content: center !important;
-            border-radius: 10px !important;
-          }
-          .documenten-topbar-subbtn i {
-            font-size: 0.95rem !important;
-            margin: 0 !important;
-          }
-        }
-      `}</style>
+    <div className="p-page">
+      {isGroepsleiding && (
+        <TopbarActions>
+          {editMode && (
+            <>
+              <button type="button" className="p-btn p-btn--secondary" onClick={openCategoryModal} title="Nieuwe categorie">
+                <IconLabel icon="fa-solid fa-folder-plus" label="Categorie" />
+              </button>
+              <button type="button" className="p-btn p-btn--secondary" onClick={() => openNewItemModal()} title="Nieuw item">
+                <IconLabel icon="fa-solid fa-plus" label="Item" />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className={`p-btn ${editMode ? 'p-btn--primary' : 'p-btn--secondary'}`}
+            onClick={() => setEditMode(!editMode)}
+            title={editMode ? 'Klaar met bewerken' : 'Documenten bewerken'}
+          >
+            <IconLabel icon={editMode ? 'fa-solid fa-check' : 'fa-solid fa-pen'} label={editMode ? 'Klaar' : 'Bewerken'} />
+          </button>
+        </TopbarActions>
+      )}
 
-      {/* Topbar Controls via React Portal into header right side slot */}
-      {mounted && isGroepsleiding && typeof document !== 'undefined' && document.getElementById('portaal-topbar-actions') &&
-        createPortal(
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button
-              onClick={() => setEditMode(!editMode)}
-              className="documenten-topbar-edit-btn"
-              title={editMode ? 'Bewerken voltooien' : 'Documenten bewerken'}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '7px 14px',
-                borderRadius: 8,
-                background: editMode ? '#243B6B' : '#FFFFFF',
-                color: editMode ? '#FFFFFF' : '#243B6B',
-                border: '1px solid #243B6B',
-                fontWeight: 800,
-                fontSize: '.84rem',
-                cursor: 'pointer',
-              }}
-            >
-              <i className={editMode ? 'fa-solid fa-check' : 'fa-solid fa-pen-to-square'}></i>
-              <span className="documenten-topbar-edit-text">{editMode ? 'Klaar' : 'Bewerken'}</span>
-            </button>
+      <div className="p-toolbar">
+        <div className="p-search">
+          <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
+          <input
+            className="p-input"
+            type="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Zoek een document of link…"
+            aria-label="Zoeken in documenten"
+          />
+        </div>
+        {!q && sections.length > 2 && (
+          <div className="p-chips p-hide-phone" aria-label="Spring naar categorie">
+            {sections.map(([cat]) => (
+              <a key={cat} href={`#${slug(cat)}`} className="p-chip">
+                {cat === GROEPS_CATEGORY && <i className="fa-solid fa-lock" aria-hidden="true" />}
+                {displayCategory(cat)}
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
 
-            {editMode && (
-              <>
-                <button
-                  onClick={openCategoryModal}
-                  className="documenten-topbar-subbtn"
-                  title="Nieuwe categorie toevoegen"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '7px 12px',
-                    borderRadius: 8,
-                    background: '#FFFFFF',
-                    color: '#162544',
-                    border: '1px solid #CCCCCC',
-                    fontWeight: 800,
-                    fontSize: '.84rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <i className="fa-solid fa-folder-plus"></i>
-                  <span className="documenten-topbar-subbtn-text">Categorie</span>
-                </button>
+      {q && sections.length === 0 && (
+        <EmptyState
+          icon="fa-solid fa-magnifying-glass"
+          title={`Niets gevonden voor "${query}"`}
+          action={<button type="button" className="p-btn p-btn--secondary p-btn--sm" onClick={() => setQuery('')}>Zoekterm wissen</button>}
+        />
+      )}
 
-                <button
-                  onClick={() => openNewItemModal()}
-                  className="documenten-topbar-subbtn"
-                  title="Nieuw item toevoegen"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '7px 14px',
-                    borderRadius: 8,
-                    background: '#243B6B',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    fontWeight: 800,
-                    fontSize: '.84rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <i className="fa-solid fa-plus"></i>
-                  <span className="documenten-topbar-subbtn-text">Item</span>
-                </button>
-              </>
-            )}
-          </div>,
-          document.getElementById('portaal-topbar-actions')!
-        )
-      }
-
-      {/* CATEGORY SECTIONS: Matching old design in screenshot media_1787305299614.png */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
-        {Object.entries(categoriesMap).map(([catName, items]) => {
-          const isGroepsSection = catName.toLowerCase() === 'groeps'
-          if (items.length === 0 && !showEditControls && !isGroepsSection) return null
-
-          return (
-            <div
-              key={catName}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 14,
-                ...(isGroepsSection ? {
-                  background: '#CBCBCB',
-                  border: '1px solid #B8B8B8',
-                  borderRadius: 20,
-                  padding: '22px 20px 26px',
-                } : {}),
-              }}
-            >
-              
-              {/* Category Title: Clean, bold text */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <h2 style={{
-                  fontSize: '1.25rem',
-                  fontWeight: 900,
-                  color: '#162544',
-                  margin: 0,
-                  fontFamily: 'var(--font-heading, Nunito, sans-serif)',
-                  letterSpacing: '0.01em',
-                }}>
-                  {catName}
-                </h2>
-
-                {/* 'Algemeen' en 'Groeps' kunnen niet hernoemd of verwijderd worden */}
-                {showEditControls && !isReservedCategory(catName) && (
-                  <button
-                    onClick={() => openEditCategoryModal(catName)}
-                    title="Categorie bewerken"
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      fontSize: '.82rem',
-                      color: '#243B6B',
-                      cursor: 'pointer',
-                      fontWeight: 800,
-                    }}
-                  >
-                    <i className="fa-solid fa-gear"></i>
-                  </button>
-                )}
-              </div>
-
-              {/* Items Grid: 4-Column Responsive Grid matching screenshot */}
-              {items.length === 0 ? (
-                <div style={{ color: '#666666', fontSize: '0.86rem', fontStyle: 'italic' }}>
-                  {isGroepsSection
-                    ? 'Nog geen documenten of links voor groepsleiding.'
-                    : newEmptyCategories.includes(catName)
-                      ? 'Nog geen documenten in deze categorie. Voeg een item toe, anders verdwijnt de categorie als je de pagina herlaadt.'
-                      : 'Nog geen documenten in deze categorie.'}
-                </div>
-              ) : (
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-                  gap: 16,
-                  width: '100%',
-                }}>
-                  {items.map((item) => (
-                    <ResourceCard
-                      key={item.id}
-                      item={item}
-                      showEditControls={showEditControls}
-                      onEdit={openEditItemModal}
-                      onDelete={requestDeleteItem}
-                      isDeleting={deletingId === item.id}
-                    />
-                  ))}
-                </div>
-              )}
-
+      {sections.map(([catName, items]) => {
+        const isGroeps = catName === GROEPS_CATEGORY
+        return (
+          <section key={catName} id={slug(catName)} className="p-section p-doc-section">
+            <div className="p-section-head">
+              <h2 className="p-section-title">
+                {displayCategory(catName)}
+                <span className="p-badge p-badge--neutral">{items.length}</span>
+                {isGroeps && <span className="p-badge"><i className="fa-solid fa-lock" /> Alleen groepsleiding</span>}
+              </h2>
               {showEditControls && (
-                <button
-                  onClick={() => openNewItemModal(catName)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '9px 16px',
-                    borderRadius: 12,
-                    border: '1px dashed #243B6B',
-                    background: '#FFFFFF',
-                    color: '#243B6B',
-                    fontSize: '0.84rem',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                    alignSelf: 'flex-start',
-                  }}
-                >
-                  <i className="fa-solid fa-plus"></i>
-                  <span>Item toevoegen</span>
-                </button>
+                <div className="p-row">
+                  {!isReservedCategory(catName) && (
+                    <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => openEditCategoryModal(catName)}>
+                      <i className="fa-solid fa-pen" /> Wijzigen
+                    </button>
+                  )}
+                  <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => openNewItemModal(catName)}>
+                    <i className="fa-solid fa-plus" /> Item
+                  </button>
+                </div>
               )}
             </div>
-          )
-        })}
-      </div>
+            {items.length === 0 ? (
+              <p className="p-section-sub">
+                {isGroeps
+                  ? 'Nog geen documenten of links voor groepsleiding.'
+                  : newEmptyCategories.includes(catName)
+                    ? 'Nog leeg. Voeg een item toe, anders verdwijnt de categorie als je de pagina herlaadt.'
+                    : 'Nog geen documenten in deze categorie.'}
+              </p>
+            ) : (
+              <div className="p-grid p-grid--3">
+                {items.map(item => (
+                  <ResourceCard
+                    key={item.id}
+                    item={item}
+                    showEditControls={showEditControls}
+                    onEdit={openEditItemModal}
+                    onDelete={requestDeleteItem}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )
+      })}
 
       {itemModalOpen && (
         <ResourceModal
           item={editingItem}
           categories={allCategoriesList}
           defaultCategory={defaultCatForNewItem}
+          saving={savingItem}
           onSave={handleSaveItem}
           onClose={() => setItemModalOpen(false)}
         />
