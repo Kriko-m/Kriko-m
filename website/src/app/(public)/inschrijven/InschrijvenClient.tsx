@@ -15,7 +15,20 @@ interface Props {
 }
 
 function formatEuro(bedrag: number): string {
-  return '€ ' + bedrag.toLocaleString('nl-BE', { minimumFractionDigits: Number.isInteger(bedrag) ? 0 : 2, maximumFractionDigits: 2 })
+  return '€\u00A0' + bedrag.toLocaleString('nl-BE', { minimumFractionDigits: Number.isInteger(bedrag) ? 0 : 2, maximumFractionDigits: 2 })
+}
+
+/** E-mailadres dat op smalle schermen alleen na de @ afbreekt, niet midden in het domein. */
+function EmailText({ email }: { email: string }) {
+  const at = email.indexOf('@')
+  if (at < 0) return <>{email}</>
+  return (
+    <>
+      <span style={{ whiteSpace: 'nowrap' }}>{email.slice(0, at + 1)}</span>
+      <wbr />
+      <span style={{ whiteSpace: 'nowrap' }}>{email.slice(at + 1)}</span>
+    </>
+  )
 }
 
 export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld, inschrijfUrl }: Props) {
@@ -145,7 +158,7 @@ export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld
               >
                 <i className="fa-solid fa-compass"></i>
               </div>
-              <div style={{ flex: 1, minWidth: 260 }}>
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <EditableText
                   blockKey="inschrijven.welkom.title"
                   page="inschrijven"
@@ -179,7 +192,7 @@ export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld
                 borderLeft: '4px solid var(--color-primary)',
               }}
             >
-              <div style={{ flex: 1, minWidth: 260 }}>
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-primary-dark)', display: 'block' }}>
                   <i className="fa-solid fa-list-check" style={{ marginRight: 8, color: 'var(--color-primary)' }}></i>
                   <EditableText
@@ -196,8 +209,8 @@ export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld
                   />
                 </span>
               </div>
-              <CopyButton text={email} className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '0.86rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <span>{email}</span>
+              <CopyButton text={email} className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '0.86rem', maxWidth: '100%', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ minWidth: 0 }}><EmailText email={email} /></span>
                 <i className="fa-regular fa-copy" style={{ fontSize: '0.85em', opacity: 0.7 }}></i>
               </CopyButton>
             </div>
@@ -373,7 +386,7 @@ export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld
                 backgroundColor: 'var(--color-bg-linen)',
                 border: '1px solid var(--color-border)',
                 borderRadius: 'var(--border-radius-md)',
-                padding: '20px 24px',
+                padding: 'clamp(14px, 4vw, 20px) clamp(14px, 5vw, 24px)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -383,7 +396,7 @@ export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld
             >
               <div>
                 <span style={{ fontSize: '1.05rem', display: 'block', marginBottom: 2 }}>
-                  <strong>IBAN:</strong> <code style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-primary-dark)' }}>{bankIban}</code>
+                  <strong>IBAN:</strong> <code style={{ fontSize: 'clamp(0.95rem, 4.4vw, 1.15rem)', fontWeight: 800, color: 'var(--color-primary-dark)', whiteSpace: 'nowrap', display: 'inline-block' }}>{bankIban}</code>
                 </span>
                 <span style={{ fontSize: '0.92rem', color: 'var(--color-text-dark)' }}>
                   {lidgeldTekst && <><strong>Bedrag:</strong> {lidgeldTekst} per kind &nbsp;|&nbsp; </>}
@@ -560,7 +573,7 @@ export default function InschrijvenClient({ email, bankIban, bankHolder, lidgeld
             >
               <div>
                 <span style={{ fontSize: '1.05rem', display: 'block', marginBottom: 2 }}>
-                  <strong>IBAN:</strong> <code style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-primary-dark)' }}>{bankIban}</code>
+                  <strong>IBAN:</strong> <code style={{ fontSize: 'clamp(0.95rem, 4.4vw, 1.15rem)', fontWeight: 800, color: 'var(--color-primary-dark)', whiteSpace: 'nowrap', display: 'inline-block' }}>{bankIban}</code>
                 </span>
                 <span style={{ fontSize: '0.9rem', color: 'var(--color-text-dark)' }}>
                   {lidgeldTekst && <><strong>Bedrag:</strong> {lidgeldTekst} per kind &nbsp;|&nbsp; </>}

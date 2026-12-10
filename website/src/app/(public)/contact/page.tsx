@@ -52,7 +52,7 @@ export default async function ContactPage() {
       <section className="section container section--no-top">
         <div className="contact-page-grid">
 
-          <div style={{ background: 'var(--color-bg-white)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-md)', padding: 40, border: '1px solid var(--color-border)' }}>
+          <div style={{ background: 'var(--color-bg-white)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-md)', padding: 'clamp(20px, 6vw, 40px)', border: '1px solid var(--color-border)' }}>
             <EditableText
               blockKey="contact.form.title"
               page="contact"

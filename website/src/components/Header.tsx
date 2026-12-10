@@ -11,8 +11,17 @@ export default function Header() {
   const pathname = usePathname()
   const [menuOpen, setMenuOpen] = useState(false)
   const [takkenOpen, setTakkenOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
 
   useScrollLock(menuOpen)
+
+  // Na wat scrollen krimpt het logo tot binnen de balk (CSS: .mainnav.is-scrolled)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 40)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
 
   useEffect(() => {
     setMenuOpen(false)
@@ -41,7 +50,7 @@ export default function Header() {
 
       {/* Hoofdnavigatie */}
       <header className="site-header">
-        <nav className={`mainnav${menuOpen ? ' nav-open' : ''}`} id="mainnav">
+        <nav className={`mainnav${menuOpen ? ' nav-open' : ''}${scrolled ? ' is-scrolled' : ''}`} id="mainnav">
           <div className="mainnav-inner">
             <Link href="/" className="nav-logo" onClick={handleLogoClick}>
               <Image src="/images/logo-finaal.png" alt="Kriko-M logo" width={140} height={140} priority unoptimized />

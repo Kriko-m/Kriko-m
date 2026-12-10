@@ -88,7 +88,6 @@ export default function InfoTabbedContent({ email, address: _address }: InfoTabb
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
                 transition: 'all 0.2s ease',
-                outline: 'none',
                 width: '100%',
               }}
             >
