@@ -1,12 +1,11 @@
 'use client'
-import { useState, useEffect } from 'react'
-import { createPortal } from 'react-dom'
+
+import { useState } from 'react'
 import { CalendarEvent, AudienceTag } from '@/lib/types'
 import { AUDIENCE_TAGS, AUDIENCE_NAMEN, PORTAAL_AUDIENCE_KLEUREN } from '@/lib/constants'
 import { PRESET_EVENT_ICONS } from '@/lib/calendar'
-import { useScrollLock } from '@/lib/useScrollLock'
 import ConfirmDialog from './ConfirmDialog'
-import { toLocalDateStr } from './calendarDates'
+import { PortaalModal } from './ui'
 
 type FormState = {
   title: string; date: string; datum_tot: string; timeStart: string; timeEnd: string
@@ -20,19 +19,22 @@ function parseTime(time: string) {
   return { timeStart: parts[0]?.trim() ?? '', timeEnd: parts[1]?.trim() ?? '' }
 }
 
-function emptyForm(preAudience: AudienceTag[]): FormState {
+function emptyForm(preAudience: AudienceTag[], date = ''): FormState {
   return {
-    title: '', date: '', datum_tot: '', timeStart: '', timeEnd: '',
+    title: '', date, datum_tot: '', timeStart: '', timeEnd: '',
     location: '', description: '', audience: preAudience,
     is_evenement: false, banner_image: '', icon: '',
     facebook_event_url: '', facebook_post_url: '', external_link_url: '', document_url: '',
   }
 }
 
+const FORM_ID = 'kalender-activiteit-form'
+
 export default function KalenderActiviteitModal({
   canPublish,
   initialAudience = [],
   editEvent,
+  defaultDate,
   onClose,
   onSaved,
   onDeleted,
@@ -40,12 +42,12 @@ export default function KalenderActiviteitModal({
   canPublish: boolean
   initialAudience?: AudienceTag[]
   editEvent?: CalendarEvent
+  /** Voorgevulde datum voor een nieuwe activiteit (bv. de aangeklikte dag). */
+  defaultDate?: string
   onClose: () => void
   onSaved: (event: CalendarEvent, isNew: boolean) => void
   onDeleted?: (id: string) => void
 }) {
-  const [mounted, setMounted] = useState(false)
-  const [activeTab, setActiveTab] = useState<'basis' | 'opties'>('basis')
   const [form, setForm] = useState<FormState>(() =>
     editEvent
       ? {
@@ -54,39 +56,33 @@ export default function KalenderActiviteitModal({
           is_evenement: editEvent.is_evenement, banner_image: editEvent.banner_image ?? '', icon: editEvent.icon ?? '',
           facebook_event_url: editEvent.facebook_event_url ?? '', facebook_post_url: editEvent.facebook_post_url ?? '',
           external_link_url: editEvent.external_link_url ?? '', document_url: editEvent.document_url ?? '',
-          ...parseTime(editEvent.time)
+          ...parseTime(editEvent.time),
         }
-      : emptyForm(initialAudience)
+      : emptyForm(initialAudience, defaultDate ?? '')
   )
   const [loading, setLoading] = useState(false)
   const [flash, setFlash] = useState('')
-  const [validationErrors, setValidationErrors] = useState<Set<string>>(new Set())
+  const [errors, setErrors] = useState<Set<string>>(new Set())
   const [facebookLinkOpen, setFacebookLinkOpen] = useState(!!(editEvent?.facebook_event_url || editEvent?.facebook_post_url))
-  const [externalLinkOpen, setExternalLinkOpen] = useState(!!(editEvent?.external_link_url))
-  const [documentOpen, setDocumentOpen] = useState(!!(editEvent?.document_url))
-  const [isMeerdaags, setIsMeerdaags] = useState(!!(editEvent?.datum_tot))
+  const [externalLinkOpen, setExternalLinkOpen] = useState(!!editEvent?.external_link_url)
+  const [documentOpen, setDocumentOpen] = useState(!!editEvent?.document_url)
+  const [isMeerdaags, setIsMeerdaags] = useState(!!editEvent?.datum_tot)
   const [confirmAction, setConfirmAction] = useState<'delete' | 'discard' | null>(null)
+  const hasOptions = !!(editEvent && (editEvent.icon || editEvent.is_evenement || editEvent.external_link_url || editEvent.document_url || editEvent.facebook_event_url || editEvent.facebook_post_url || editEvent.banner_image))
 
-  // Momentopname van het formulier bij openen: zo weten we of er onopgeslagen wijzigingen zijn.
+  // Momentopname bij openen: zo weten we of er niet-opgeslagen wijzigingen zijn.
   const snapshot = JSON.stringify({ form, isMeerdaags, facebookLinkOpen, externalLinkOpen, documentOpen })
   const [initialSnapshot] = useState(snapshot)
   const isDirty = snapshot !== initialSnapshot
 
-  useScrollLock(true)
+  const selectableTags: AudienceTag[] = canPublish ? [...AUDIENCE_TAGS] : AUDIENCE_TAGS.filter(t => t !== 'groep' && t !== 'grl')
 
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-
-  const selectableTags: AudienceTag[] = canPublish
-    ? [...AUDIENCE_TAGS]
-    : AUDIENCE_TAGS.filter(t => t !== 'groep' && t !== 'grl')
+  function set<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm(p => ({ ...p, [key]: value }))
+  }
 
   function toggleAudience(tag: AudienceTag) {
-    setForm(p => {
-      const has = p.audience.includes(tag)
-      return { ...p, audience: has ? p.audience.filter(a => a !== tag) : [...p.audience, tag] }
-    })
+    setForm(p => ({ ...p, audience: p.audience.includes(tag) ? p.audience.filter(a => a !== tag) : [...p.audience, tag] }))
   }
 
   async function uploadMedia(file: File, type: 'evenement-banner' | 'evenement-document'): Promise<string | null> {
@@ -94,68 +90,54 @@ export default function KalenderActiviteitModal({
     fd.append('file', file)
     fd.append('type', type)
     const res = await fetch('/api/admin/upload', { method: 'POST', body: fd })
-    if (!res.ok) { setFlash('Fout bij uploaden van bestand.'); return null }
+    if (!res.ok) { setFlash('Fout bij het uploaden van het bestand.'); return null }
     return ((await res.json()).url) as string
   }
 
-  async function handleBannerChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>, type: 'evenement-banner' | 'evenement-document') {
     const file = e.target.files?.[0]
     if (!file) return
     setLoading(true)
-    const url = await uploadMedia(file, 'evenement-banner')
-    if (url) setForm(p => ({ ...p, banner_image: url }))
-    setLoading(false)
-  }
-
-  async function handleDocumentChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setLoading(true)
-    const url = await uploadMedia(file, 'evenement-document')
-    if (url) setForm(p => ({ ...p, document_url: url }))
+    const url = await uploadMedia(file, type)
+    if (url) set(type === 'evenement-banner' ? 'banner_image' : 'document_url', url)
     setLoading(false)
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const errors = new Set<string>()
-    if (!form.title.trim()) errors.add('title')
-    if (!form.date) errors.add('date')
-    if (!form.timeStart && !form.timeEnd) errors.add('time')
-    if (form.audience.length === 0) errors.add('audience')
-    if (isMeerdaags && form.date && form.datum_tot && form.datum_tot < form.date) errors.add('datum_tot')
-    if (errors.size > 0) {
-      setValidationErrors(errors)
-      setActiveTab('basis') // Switch to basis tab to show validation error
-      setTimeout(() => setValidationErrors(new Set()), 3500)
-      return
-    }
-    setValidationErrors(new Set())
+    const next = new Set<string>()
+    if (!form.title.trim()) next.add('title')
+    if (!form.date) next.add('date')
+    if (!form.timeStart && !form.timeEnd) next.add('time')
+    if (form.audience.length === 0) next.add('audience')
+    if (isMeerdaags && form.date && form.datum_tot && form.datum_tot < form.date) next.add('datum_tot')
+    setErrors(next)
+    if (next.size > 0) return
+
     setLoading(true)
+    setFlash('')
     const payload = {
-      title: form.title, date: form.date, datum_tot: (isMeerdaags && form.datum_tot) ? form.datum_tot : null,
+      title: form.title.trim(), date: form.date, datum_tot: isMeerdaags && form.datum_tot ? form.datum_tot : null,
       time: [form.timeStart, form.timeEnd].filter(Boolean).join(' - '),
-      location: form.location, description: form.description,
+      location: form.location.trim(), description: form.description.trim(),
       audience: form.audience, is_evenement: form.is_evenement,
       banner_image: form.banner_image || '',
       icon: form.icon || null,
-      // Een uitgevinkte optie wist de link (anders bleef de oude waarde gewoon bewaard).
+      // Een uitgevinkte optie wist de link (anders bleef de oude waarde bewaard).
       facebook_event_url: facebookLinkOpen ? form.facebook_event_url.trim() : '',
       facebook_post_url: facebookLinkOpen ? form.facebook_post_url.trim() : '',
       external_link_url: externalLinkOpen ? form.external_link_url.trim() : '',
       document_url: documentOpen ? form.document_url : '',
     }
     const isNew = !editEvent
-    const url = editEvent ? `/api/admin/calendar/${editEvent.id}` : '/api/admin/calendar'
-    const method = editEvent ? 'PATCH' : 'POST'
     try {
-      const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-      if (res.ok) {
-        onSaved(await res.json(), isNew)
-      } else {
-        const err = await res.json().catch(() => ({}))
-        setFlash(err.error || 'Fout bij het opslaan.')
-      }
+      const res = await fetch(editEvent ? `/api/admin/calendar/${editEvent.id}` : '/api/admin/calendar', {
+        method: editEvent ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (res.ok) onSaved(await res.json(), isNew)
+      else setFlash((await res.json().catch(() => ({}))).error || 'Fout bij het opslaan.')
     } catch {
       setFlash('Netwerkfout bij het opslaan.')
     } finally {
@@ -169,477 +151,210 @@ export default function KalenderActiviteitModal({
     setLoading(true)
     try {
       const res = await fetch(`/api/admin/calendar/${editEvent.id}`, { method: 'DELETE' })
-      if (res.ok) { onDeleted?.(editEvent.id) }
-      else {
-        const err = await res.json().catch(() => ({}))
-        setFlash(err.error || 'Fout bij verwijderen.')
-      }
+      if (res.ok) onDeleted?.(editEvent.id)
+      else setFlash((await res.json().catch(() => ({}))).error || 'Fout bij het verwijderen.')
     } catch {
-      setFlash('Netwerkfout bij verwijderen.')
+      setFlash('Netwerkfout bij het verwijderen.')
     } finally {
       setLoading(false)
     }
   }
 
-  // Klik naast het venster: zonder wijzigingen gewoon sluiten, anders eerst vragen.
-  function handleBackdropClick() {
+  // Sluiten (×, Escape, klik ernaast): met wijzigingen eerst vragen.
+  function requestClose() {
+    if (confirmAction) return
     if (isDirty) setConfirmAction('discard')
     else onClose()
   }
 
-  const validationMessage = (() => {
-    const missing = [...validationErrors].filter(f => f !== 'datum_tot')
-    const parts: string[] = []
-    if (missing.length > 0) parts.push('Vul a.u.b. alle verplichte velden met een * in (titel, datum, tijd en doelgroep).')
-    if (validationErrors.has('datum_tot')) parts.push('De einddatum mag niet vóór de startdatum liggen.')
-    return parts.join(' ')
-  })()
+  const errStyle = (f: string): React.CSSProperties | undefined =>
+    errors.has(f) ? { borderColor: 'var(--p-danger)', background: 'var(--p-danger-bg)' } : undefined
 
-  const inputStyle = {
-    width: '100%', padding: '10px 14px', border: '1.5px solid #D0DCEE', borderRadius: 10,
-    fontFamily: 'inherit', fontSize: '.9rem', boxSizing: 'border-box' as const, background: '#FFF'
-  }
-  const labelStyle = { display: 'block', fontSize: '.82rem', fontWeight: 800, color: '#162544', marginBottom: 6 }
-  const errorOutline = (f: string): React.CSSProperties => validationErrors.has(f)
-    ? { border: '1.5px solid #FCA5A5', backgroundColor: '#FEF2F2', borderRadius: 10, padding: '4px 8px', transition: 'all 0.2s ease' }
-    : {}
+  const errorText = [
+    [...errors].some(f => f !== 'datum_tot') && 'Vul de verplichte velden in (titel, datum, tijdstip en voor wie).',
+    errors.has('datum_tot') && 'De einddatum mag niet vóór de startdatum liggen.',
+  ].filter(Boolean).join(' ')
 
-  if (!mounted || typeof document === 'undefined') return null
-
-  return createPortal(
+  return (
     <>
-      <div className="portaal-modal-overlay kalender-modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(22,37,68,0.55)', backdropFilter: 'blur(5px)', WebkitBackdropFilter: 'blur(5px)', zIndex: 3500 }} onClick={handleBackdropClick} />
-      <div className="portaal-modal-overlay kalender-modal-overlay" style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 3700, padding: '36px 16px', pointerEvents: 'none' }}>
-        <div style={{ pointerEvents: 'auto', width: '95%', maxWidth: 720, maxHeight: 'calc(100vh - 90px)', overflowY: 'auto', overflowX: 'hidden', background: '#fff', borderRadius: 20, padding: 32, boxShadow: '0 24px 60px rgba(0,0,0,0.22)', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <PortaalModal
+        title={editEvent ? 'Activiteit bewerken' : 'Nieuwe activiteit'}
+        onClose={requestClose}
+        size="lg"
+        footer={
+          <>
+            {editEvent && (
+              <button type="button" className="p-btn p-btn--danger-ghost" onClick={() => setConfirmAction('delete')} disabled={loading}>
+                <i className="fa-solid fa-trash-can" /> Verwijderen
+              </button>
+            )}
+            <span className="p-modal-foot-spacer" />
+            <button type="button" className="p-btn p-btn--ghost" onClick={requestClose}>Annuleren</button>
+            <button type="submit" form={FORM_ID} className="p-btn p-btn--primary" disabled={loading}>
+              {loading ? 'Bezig…' : 'Opslaan'}
+            </button>
+          </>
+        }
+      >
+        {(flash || errorText) && (
+          <div role="alert" className="p-alert p-alert--danger">
+            <i className="fa-solid fa-circle-exclamation" />
+            <span>{flash || errorText}</span>
+          </div>
+        )}
 
-          {/* Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 12, borderBottom: '1px solid #FCF4D7' }}>
-            <div>
-              <h3 style={{ margin: 0, color: '#162544', fontWeight: 900, fontSize: '1.3rem', fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>
-                {editEvent ? 'Activiteit bewerken' : 'Nieuwe activiteit'}
-              </h3>
+        <form id={FORM_ID} onSubmit={handleSubmit} className="p-form">
+          <div className="p-field">
+            <span className="p-field-label">Voor wie? *</span>
+            <div className="p-chips" style={errors.has('audience') ? { outline: '2px solid var(--p-danger)', outlineOffset: 4, borderRadius: 8 } : undefined}>
+              {selectableTags.map(tag => {
+                const on = form.audience.includes(tag)
+                return (
+                  <button key={tag} type="button" className={`p-chip${on ? ' is-active' : ''}`} aria-pressed={on} onClick={() => toggleAudience(tag)}>
+                    <span className="p-chip-dot" style={{ ['--chip-color' as string]: PORTAAL_AUDIENCE_KLEUREN[tag] }} />
+                    {AUDIENCE_NAMEN[tag]}
+                  </button>
+                )
+              })}
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              {editEvent && (
-                <button type="button" onClick={() => setConfirmAction('delete')} disabled={loading}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: '#FFF5F5', border: '1.5px solid #E0C0C4', borderRadius: 10, color: '#B23A4D', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-                  <i className="fas fa-trash" style={{ fontSize: '.75rem' }}></i> Verwijderen
-                </button>
+          </div>
+
+          <label className="p-field">
+            <span className="p-field-label">Titel *</span>
+            <input className="p-input" style={errStyle('title')} value={form.title} onChange={e => set('title', e.target.value)} placeholder="bv. Vergadering of Groeps-BBQ" />
+          </label>
+
+          <div className="p-form-row">
+            <label className="p-field">
+              <span className="p-field-label">{isMeerdaags ? 'Van *' : 'Datum *'}</span>
+              <input type="date" className="p-input" style={errStyle('date')} value={form.date} onChange={e => set('date', e.target.value)} />
+            </label>
+            {isMeerdaags && (
+              <label className="p-field">
+                <span className="p-field-label">Tot en met</span>
+                <input type="date" className="p-input" style={errStyle('datum_tot')} min={form.date || undefined} value={form.datum_tot} onChange={e => set('datum_tot', e.target.value)} />
+              </label>
+            )}
+          </div>
+          <label className="p-check">
+            <input
+              type="checkbox"
+              checked={isMeerdaags}
+              onChange={e => {
+                setIsMeerdaags(e.target.checked)
+                setForm(p => ({ ...p, datum_tot: e.target.checked ? (p.datum_tot || p.date) : '' }))
+              }}
+            />
+            Meerdaags (weekend, kamp…)
+          </label>
+
+          <div className="p-form-row">
+            <label className="p-field">
+              <span className="p-field-label">Van (uur) *</span>
+              <input type="time" className="p-input" style={errStyle('time')} value={form.timeStart} onChange={e => set('timeStart', e.target.value)} />
+            </label>
+            <label className="p-field">
+              <span className="p-field-label">Tot (uur)</span>
+              <input type="time" className="p-input" style={errStyle('time')} value={form.timeEnd} onChange={e => set('timeEnd', e.target.value)} />
+            </label>
+          </div>
+
+          <label className="p-field">
+            <span className="p-field-label">Locatie</span>
+            <input className="p-input" value={form.location} onChange={e => set('location', e.target.value)} placeholder="bv. Scoutslokalen Kriko-M" />
+          </label>
+
+          <label className="p-field">
+            <span className="p-field-label">Omschrijving en praktische info</span>
+            <textarea className="p-input" rows={3} value={form.description} onChange={e => set('description', e.target.value)} placeholder="Korte tekst met praktische informatie…" />
+          </label>
+
+          <details className="p-details" open={hasOptions}>
+            <summary>Opties en links</summary>
+            <div className="p-form">
+              <div className="p-field">
+                <span className="p-field-label">Icoon (optioneel)</span>
+                <div className="p-icon-picker">
+                  {PRESET_EVENT_ICONS.map(ic => {
+                    const on = form.icon === ic.id
+                    return (
+                      <button key={ic.id} type="button" title={ic.label} aria-label={ic.label} aria-pressed={on}
+                        className={on ? 'is-active' : ''} onClick={() => set('icon', on ? '' : ic.id)}>
+                        <i className={`fa-solid ${ic.id}`} />
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <label className="p-check">
+                <input type="checkbox" checked={form.is_evenement} onChange={e => set('is_evenement', e.target.checked)} />
+                Belangrijk evenement
+              </label>
+
+              <label className="p-check">
+                <input type="checkbox" checked={externalLinkOpen} onChange={e => setExternalLinkOpen(e.target.checked)} />
+                Inschrijflink
+              </label>
+              {externalLinkOpen && (
+                <input className="p-input" value={form.external_link_url} onChange={e => set('external_link_url', e.target.value)} placeholder="https://…" aria-label="Inschrijflink" />
               )}
-              <button type="button" onClick={onClose}
-                style={{ width: 34, height: 34, border: '1px solid #D0DCEE', borderRadius: '50%', background: '#F0ECE4', color: '#1A1A1A', fontSize: '1.1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                ✕
-              </button>
-            </div>
-          </div>
 
-          {/* Navigation Tabs */}
-          <div style={{ display: 'flex', gap: 8, borderBottom: '2px solid #FCF4D7', paddingBottom: 8 }}>
-            <button
-              type="button"
-              onClick={() => setActiveTab('basis')}
-              style={{
-                padding: '8px 18px',
-                borderRadius: 10,
-                border: 'none',
-                background: activeTab === 'basis' ? '#243B6B' : '#EBF0F9',
-                color: activeTab === 'basis' ? '#fff' : '#243B6B',
-                fontWeight: 800,
-                fontSize: '.88rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              Basisgegevens
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('opties')}
-              style={{
-                padding: '8px 18px',
-                borderRadius: 10,
-                border: 'none',
-                background: activeTab === 'opties' ? '#243B6B' : '#EBF0F9',
-                color: activeTab === 'opties' ? '#fff' : '#243B6B',
-                fontWeight: 800,
-                fontSize: '.88rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              Opties & Links
-            </button>
-          </div>
-
-          {/* flash wordt enkel voor fouten gebruikt → rode stijl */}
-          {flash && (
-            <div role="alert" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', padding: '10px 16px', borderRadius: 10, fontWeight: 700, fontSize: '.86rem', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <i className="fa-solid fa-circle-exclamation" style={{ color: '#EF4444', fontSize: '1rem' }} />
-              <span>{flash}</span>
-            </div>
-          )}
-
-          {validationErrors.size > 0 && (
-            <div style={{
-              backgroundColor: '#FEF2F2',
-              border: '1px solid #FECACA',
-              color: '#991B1B',
-              padding: '10px 16px',
-              borderRadius: 10,
-              fontSize: '0.86rem',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-            }}>
-              <i className="fa-solid fa-circle-exclamation" style={{ color: '#EF4444', fontSize: '1rem' }} />
-              <span>{validationMessage}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-            {/* TAB 1: BASISGEGEVENS */}
-            {activeTab === 'basis' && (
-              <>
-                {/* Audience tags */}
-                <div style={{ ...errorOutline('audience'), borderRadius: 10 }}>
-                  <label style={labelStyle}>Voor wie is dit bedoeld? (tags) *</label>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {selectableTags.map(tag => {
-                      const on = form.audience.includes(tag)
-                      const tagColor = PORTAAL_AUDIENCE_KLEUREN[tag]
-                      return (
-                        <button key={tag} type="button" onClick={() => toggleAudience(tag)}
-                          style={{ padding: '6px 14px', borderRadius: 20, border: `1.5px solid ${tagColor}`, cursor: 'pointer', fontSize: '.8rem', fontWeight: 700,
-                            background: on ? tagColor : 'transparent', color: on ? (tag === 'kapoenen' ? '#3a2a00' : '#fff') : tagColor, transition: 'all 0.15s ease' }}>
-                          {on ? '✓ ' : ''}{AUDIENCE_NAMEN[tag]}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                {/* Title */}
-                <div>
-                  <label style={labelStyle}>Titel van activiteit *</label>
-                  <input style={{ ...inputStyle, ...errorOutline('title') }} value={form.title}
-                    onChange={e => setForm(p => ({ ...p, title: e.target.value }))}
-                    onBlur={() => setForm(p => ({ ...p, title: p.title.trim() }))}
-                    placeholder="bijv. Vergadering of Groeps-BBQ" />
-                </div>
-
-                {/* Date & Time */}
-                <div className="cal-modal-datetime-grid" style={{ display: 'grid', gap: 16 }}>
-                  <div>
-                    <label style={labelStyle}>Tijdstip (van – tot) *</label>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', ...errorOutline('time') }}>
-                      <input type="time" style={{ ...inputStyle, flex: 1 }} value={form.timeStart} onChange={e => setForm(p => ({ ...p, timeStart: e.target.value }))} />
-                      <span style={{ color: '#666666', fontWeight: 600, fontSize: '.85rem', flexShrink: 0 }}>–</span>
-                      <input type="time" style={{ ...inputStyle, flex: 1 }} value={form.timeEnd} onChange={e => setForm(p => ({ ...p, timeEnd: e.target.value }))} />
+              <label className="p-check">
+                <input type="checkbox" checked={documentOpen} onChange={e => setDocumentOpen(e.target.checked)} />
+                Uitnodiging (PDF of foto)
+              </label>
+              {documentOpen && (
+                <div className="p-field">
+                  <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={e => handleFile(e, 'evenement-document')} />
+                  {form.document_url && (
+                    <div className="p-row">
+                      <a href={form.document_url} target="_blank" rel="noopener noreferrer" className="p-btn p-btn--ghost p-btn--sm"><i className="fa-solid fa-file-lines" /> Huidige uitnodiging</a>
+                      <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" onClick={() => set('document_url', '')}>Weghalen</button>
                     </div>
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Datum *</label>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <div style={{ flex: 1 }}>
-                        <input type="date" style={{ ...inputStyle, width: '100%', ...errorOutline('date') }} value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))} />
-                      </div>
-                      {isMeerdaags ? (
-                        <>
-                          <span style={{ color: '#666666', fontWeight: 600, fontSize: '.85rem', flexShrink: 0 }}>–</span>
-                          <div style={{ flex: 1 }}>
-                            <input type="date" min={form.date || undefined} style={{ ...inputStyle, width: '100%', background: '#fafaf8', fontSize: '.85rem', ...errorOutline('datum_tot') }} value={form.datum_tot} onChange={e => setForm(p => ({ ...p, datum_tot: e.target.value }))} />
-                          </div>
-                          <button type="button" onClick={() => { setIsMeerdaags(false); setForm(p => ({ ...p, datum_tot: '' })) }} title="Einddatum verwijderen"
-                            style={{ flexShrink: 0, background: 'none', border: 'none', color: '#999', cursor: 'pointer', fontSize: '1rem', padding: '0 4px' }}>×</button>
-                        </>
-                      ) : (
-                        <button type="button" onClick={() => { setIsMeerdaags(true); setForm(p => ({ ...p, datum_tot: p.date || toLocalDateStr(new Date()) })) }}
-                          style={{ flexShrink: 0, background: 'none', border: 'none', color: '#243B6B', cursor: 'pointer', fontSize: '.75rem', fontWeight: 700, padding: '5px 8px', whiteSpace: 'nowrap', textDecoration: 'underline' }}>
-                          + meerdaags
-                        </button>
-                      )}
+                  )}
+                </div>
+              )}
+
+              <label className="p-check">
+                <input type="checkbox" checked={facebookLinkOpen} onChange={e => setFacebookLinkOpen(e.target.checked)} />
+                Facebook
+              </label>
+              {facebookLinkOpen && (
+                <div className="p-form-row">
+                  <label className="p-field">
+                    <span className="p-field-label">Facebook-evenement</span>
+                    <input className="p-input" value={form.facebook_event_url} onChange={e => set('facebook_event_url', e.target.value)} placeholder="https://facebook.com/events/…" />
+                  </label>
+                  <label className="p-field">
+                    <span className="p-field-label">Facebook-bericht (embed)</span>
+                    <input className="p-input" value={form.facebook_post_url} onChange={e => set('facebook_post_url', e.target.value)} placeholder="https://www.facebook.com/…/posts/…" />
+                  </label>
+                </div>
+              )}
+
+              {canPublish && form.audience.includes('groep') && (
+                <div className="p-field">
+                  <span className="p-field-label">Coverfoto voor de publieke kalender (optioneel)</span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => handleFile(e, 'evenement-banner')} />
+                  {form.banner_image && (
+                    <div className="p-row">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={form.banner_image} alt="" style={{ width: 120, height: 50, objectFit: 'cover', borderRadius: 8 }} />
+                      <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" onClick={() => set('banner_image', '')}>Weghalen</button>
                     </div>
-                  </div>
+                  )}
                 </div>
-
-                {/* Location & Description */}
-                <div>
-                  <label style={labelStyle}>Locatie</label>
-                  <input style={inputStyle} value={form.location} onChange={e => setForm(p => ({ ...p, location: e.target.value }))}
-                    onBlur={() => setForm(p => ({ ...p, location: p.location.trim() }))} placeholder="bijv. Scoutslokalen Kriko-M" />
-                </div>
-                <div>
-                  <label style={labelStyle}>Omschrijving & Praktische info</label>
-                  <textarea style={inputStyle} rows={3} value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))}
-                    onBlur={() => setForm(p => ({ ...p, description: p.description.trim() }))} placeholder="Korte tekst met praktische informatie..." />
-                </div>
-              </>
-            )}
-
-            {/* TAB 2: OPTIES & LINKS */}
-            {activeTab === 'opties' && (
-              <>
-                {/* Optional Icon Selector */}
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <label style={{ ...labelStyle, marginBottom: 0 }}>Icoontje kiezen (optioneel)</label>
-                    {form.icon ? (
-                      <span style={{ fontSize: '.78rem', color: '#243B6B', fontWeight: 700 }}>
-                        Geselecteerd: {PRESET_EVENT_ICONS.find(i => i.id === form.icon)?.label || form.icon}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fill, minmax(44px, 1fr))',
-                      gap: 8,
-                      maxHeight: 180,
-                      overflowY: 'auto',
-                      padding: 10,
-                      background: '#F8FAFC',
-                      borderRadius: 12,
-                      border: '1px solid #E2E8F0',
-                    }}
-                  >
-                    {PRESET_EVENT_ICONS.filter(ic => ic.id).map((ic) => {
-                      const isSelected = form.icon === ic.id
-                      return (
-                        <button
-                          key={ic.id}
-                          type="button"
-                          onClick={() => setForm((p) => ({ ...p, icon: p.icon === ic.id ? '' : ic.id }))}
-                          title={ic.label}
-                          style={{
-                            width: 44,
-                            height: 44,
-                            borderRadius: 10,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '1.15rem',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease-in-out',
-                            border: isSelected ? '2px solid #162544' : '1px solid #C5D5EA',
-                            background: isSelected ? '#243B6B' : '#EBF0F9',
-                            color: isSelected ? '#FFFFFF' : '#243B6B',
-                            boxShadow: isSelected ? '0 3px 8px rgba(36, 59, 107, 0.35)' : 'none',
-                            transform: isSelected ? 'scale(1.05)' : 'scale(1)',
-                          }}
-                        >
-                          <i className={`fa-solid ${ic.id}`} />
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                {/* 4 Selectors onder elkaar in dezelfde stijl (als één geheel met topbalk & dropdown) */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  
-                  {/* 1. Belangrijk evenement */}
-                  <div style={{
-                    background: '#EBF0F9',
-                    border: '1.5px solid #D0DCEE',
-                    borderRadius: 12,
-                    overflow: 'hidden',
-                  }}>
-                    <label style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      cursor: 'pointer',
-                      fontWeight: 700,
-                      color: '#162544',
-                      fontSize: '.88rem',
-                      padding: '12px 16px',
-                      userSelect: 'none',
-                      background: form.is_evenement ? '#E2EAF6' : '#EBF0F9',
-                    }}>
-                      <input
-                        type="checkbox"
-                        checked={form.is_evenement}
-                        onChange={e => setForm(p => ({ ...p, is_evenement: e.target.checked }))}
-                        style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#243B6B' }}
-                      />
-                      Belangrijk evenement
-                    </label>
-                  </div>
-
-                  {/* 2. Inschrijflink */}
-                  <div style={{
-                    background: '#EBF0F9',
-                    border: '1.5px solid #D0DCEE',
-                    borderRadius: 12,
-                    overflow: 'hidden',
-                  }}>
-                    <label style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      cursor: 'pointer',
-                      fontWeight: 700,
-                      color: '#162544',
-                      fontSize: '.88rem',
-                      padding: '12px 16px',
-                      userSelect: 'none',
-                      background: externalLinkOpen ? '#E2EAF6' : '#EBF0F9',
-                    }}>
-                      <input
-                        type="checkbox"
-                        checked={externalLinkOpen}
-                        onChange={e => setExternalLinkOpen(e.target.checked)}
-                        style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#243B6B' }}
-                      />
-                      Inschrijflink
-                    </label>
-                    {externalLinkOpen && (
-                      <div style={{ padding: '14px 16px', background: '#FFFFFF', borderTop: '1.5px solid #D0DCEE', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <label style={labelStyle}>Invulformulier / Inschrijflink (URL)</label>
-                        <input
-                          style={inputStyle}
-                          value={form.external_link_url}
-                          onChange={e => setForm(p => ({ ...p, external_link_url: e.target.value }))}
-                          placeholder="https://forms.google.com/... of inschrijf-URL"
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 3. Uitnodiging */}
-                  <div style={{
-                    background: '#EBF0F9',
-                    border: '1.5px solid #D0DCEE',
-                    borderRadius: 12,
-                    overflow: 'hidden',
-                  }}>
-                    <label style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      cursor: 'pointer',
-                      fontWeight: 700,
-                      color: '#162544',
-                      fontSize: '.88rem',
-                      padding: '12px 16px',
-                      userSelect: 'none',
-                      background: documentOpen ? '#E2EAF6' : '#EBF0F9',
-                    }}>
-                      <input
-                        type="checkbox"
-                        checked={documentOpen}
-                        onChange={e => setDocumentOpen(e.target.checked)}
-                        style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#243B6B' }}
-                      />
-                      Uitnodiging
-                    </label>
-                    {documentOpen && (
-                      <div style={{ padding: '14px 16px', background: '#FFFFFF', borderTop: '1.5px solid #D0DCEE', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <label style={labelStyle}>Uitnodiging uploaden (PDF, JPG, PNG)</label>
-                        <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={handleDocumentChange} style={{ fontSize: '.8rem' }} />
-                        {form.document_url && (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
-                            <a href={form.document_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '.82rem', color: '#243B6B', fontWeight: 700, textDecoration: 'underline' }}>
-                              📄 Huidige uitnodiging bekijken
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => setForm(p => ({ ...p, document_url: '' }))}
-                              style={{ fontSize: '.78rem', color: '#B23A4D', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700 }}
-                            >
-                              ✕ Verwijderen
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 4. Facebook link */}
-                  <div style={{
-                    background: '#EBF0F9',
-                    border: '1.5px solid #D0DCEE',
-                    borderRadius: 12,
-                    overflow: 'hidden',
-                  }}>
-                    <label style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      cursor: 'pointer',
-                      fontWeight: 700,
-                      color: '#162544',
-                      fontSize: '.88rem',
-                      padding: '12px 16px',
-                      userSelect: 'none',
-                      background: facebookLinkOpen ? '#E2EAF6' : '#EBF0F9',
-                    }}>
-                      <input
-                        type="checkbox"
-                        checked={facebookLinkOpen}
-                        onChange={e => setFacebookLinkOpen(e.target.checked)}
-                        style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#243B6B' }}
-                      />
-                      Facebook link
-                    </label>
-                    {facebookLinkOpen && (
-                      <div style={{ padding: '14px 16px', background: '#FFFFFF', borderTop: '1.5px solid #D0DCEE', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        <div>
-                          <label style={labelStyle}>Facebook evenement link</label>
-                          <input style={inputStyle} value={form.facebook_event_url} onChange={e => setForm(p => ({ ...p, facebook_event_url: e.target.value }))} placeholder="https://facebook.com/events/..." />
-                        </div>
-                        <div>
-                          <label style={labelStyle}>Facebook post URL (voor embed)</label>
-                          <input style={inputStyle} value={form.facebook_post_url} onChange={e => setForm(p => ({ ...p, facebook_post_url: e.target.value }))} placeholder="https://www.facebook.com/ScoutsKrikoM/posts/..." />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                </div>
-
-                {/* Cover foto voor publieke kalender */}
-                {canPublish && form.audience.includes('groep') && (
-                  <div style={{ padding: '12px 16px', background: '#EBF0F9', border: '1.5px solid #D0DCEE', borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <span style={{ fontSize: '.8rem', fontWeight: 800, color: '#162544' }}>📸 Coverfoto voor publieke kalender (optioneel)</span>
-                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleBannerChange} style={{ fontSize: '.8rem' }} />
-                    {form.banner_image && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={form.banner_image} alt="cover" style={{ width: 120, height: 50, objectFit: 'cover', borderRadius: 8 }} />
-                        <button type="button" onClick={() => setForm(p => ({ ...p, banner_image: '' }))}
-                          style={{ fontSize: '.78rem', color: '#B23A4D', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700 }}>
-                          ✕ Verwijderen
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Modal Actions */}
-            <div style={{ display: 'flex', gap: 12, paddingTop: 10, borderTop: '1px solid #FCF4D7' }}>
-              <button type="submit" disabled={loading}
-                style={{ padding: '12px 24px', background: '#243B6B', color: '#fff', border: 'none', borderRadius: 10, fontFamily: 'inherit', fontWeight: 800, cursor: 'pointer', fontSize: '.95rem', flex: 1, boxShadow: '0 4px 12px rgba(36,59,107,0.25)' }}>
-                {loading ? 'Bezig…' : editEvent ? 'Wijzigingen opslaan' : 'Activiteit opslaan'}
-              </button>
-              <button type="button" onClick={onClose}
-                style={{ padding: '12px 24px', background: '#F0ECE4', border: 'none', borderRadius: 10, fontFamily: 'inherit', fontWeight: 700, color: '#1A1A1A', cursor: 'pointer', fontSize: '.95rem' }}>
-                Annuleren
-              </button>
+              )}
             </div>
-
-          </form>
-        </div>
-      </div>
+          </details>
+        </form>
+      </PortaalModal>
 
       {confirmAction === 'delete' && editEvent && (
         <ConfirmDialog
           title="Activiteit verwijderen"
-          message={`Wil je "${editEvent.title}" definitief verwijderen? Dit kan niet ongedaan worden gemaakt.`}
+          message={`Wil je "${editEvent.title}" definitief verwijderen? Dit kan niet ongedaan gemaakt worden.`}
           confirmLabel="Verwijderen"
           onConfirm={handleDelete}
           onCancel={() => setConfirmAction(null)}
@@ -655,7 +370,6 @@ export default function KalenderActiviteitModal({
           onCancel={() => setConfirmAction(null)}
         />
       )}
-    </>,
-    document.body
+    </>
   )
 }

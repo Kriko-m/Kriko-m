@@ -1,18 +1,22 @@
 'use client'
-import { useMemo, useState, useRef, useEffect } from 'react'
-import { useSearchParams } from 'next/navigation'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { CalendarEvent, AudienceTag } from '@/lib/types'
 import { AUDIENCE_TAGS, AUDIENCE_NAMEN, PORTAAL_AUDIENCE_KLEUREN } from '@/lib/constants'
 import { getEventIcon, getPrimaryAudienceTag } from '@/lib/calendar'
+import { getEventDateDetails } from '@/components/EventDetailModal'
 import SubscribeCalendarButton from '@/components/SubscribeCalendarButton'
 import KalenderActiviteitModal from './KalenderActiviteitModal'
-import { EventDetailDialog } from '@/components/EventDetailModal'
 import PortaalToast, { ToastState } from './PortaalToast'
 import { parseLocalDate, toLocalDateStr, eachDayBetween } from './calendarDates'
+import { EmptyState, IconLabel, PortaalModal, Tabs, TopbarActions } from './ui'
 
-const MAANDEN = ['', 'Januari', 'Februari', 'Maart', 'April', 'Mei', 'Juni', 'Juli', 'Augustus', 'September', 'Oktober', 'November', 'December']
-const MAANDEN_KORT = ['Jan', 'Feb', 'Mrt', 'Apr', 'Mei', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dec']
+const MAANDEN = ['Januari', 'Februari', 'Maart', 'April', 'Mei', 'Juni', 'Juli', 'Augustus', 'September', 'Oktober', 'November', 'December']
+const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec']
+const WEEKDAGEN_KORT = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za']
 const DAG_LETTERS = ['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo']
+const TAK_TAGS = ['kapoenen', 'welpen', 'jonggivers', 'givers'] as const
 
 interface Props {
   initialCalendar: CalendarEvent[]
@@ -21,778 +25,454 @@ interface Props {
   icsToken: string
 }
 
-// Monday-first: returns 0=Mon … 6=Sun
+type View = 'maand' | 'lijst'
+
 function dayOfWeekMon(d: Date): number {
   return (d.getDay() + 6) % 7
 }
 
-// ─── Tag chips (rechterkant van elke activiteitkaart) ───────────────────────
-function TagChips({ tags, compact = false }: { tags: AudienceTag[]; compact?: boolean }) {
+function tagColor(tag: string): string {
+  return PORTAAL_AUDIENCE_KLEUREN[tag] || '#243B6B'
+}
+
+/** Takkleuren als bolletjes met naam: leesbaar op wit, ook voor geel. */
+function AudienceDots({ tags }: { tags: AudienceTag[] }) {
   return (
-    <span className="cal-tag-chips-wrap">
-      {tags.map(t => {
-        const isYellow = t === 'kapoenen'
-        const tagBg = PORTAAL_AUDIENCE_KLEUREN[t] || '#243B6B'
-        const tagColor = isYellow ? '#3A2A00' : '#FFFFFF'
-        return (
-          <span key={t} style={{
-            padding: compact ? '2px 8px' : '3px 10px',
-            borderRadius: 20,
-            fontSize: compact ? '9.5px' : '11px',
-            fontWeight: 800,
-            textTransform: 'uppercase',
-            letterSpacing: '0.4px',
-            background: tagBg,
-            color: tagColor,
-            border: 'none',
-            lineHeight: 1.3,
-            whiteSpace: 'nowrap',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
-          }}>
-            {AUDIENCE_NAMEN[t]}
-          </span>
-        )
-      })}
+    <span className="p-cal-tags">
+      {tags.map(t => (
+        <span key={t} className="p-row" style={{ gap: 4 }}>
+          <span className="p-chip-dot" style={{ ['--chip-color' as string]: tagColor(t) }} />
+          {AUDIENCE_NAMEN[t] ?? t}
+        </span>
+      ))}
     </span>
   )
 }
 
-// ─── Date box widget (linkerkolom van elke activiteitkaart) ─────────────────
-interface DateBoxStyle {
-  bg: string
-  dayColor: string
-  monthColor: string
-}
-
-function getDateBoxStyles(tag: AudienceTag): DateBoxStyle {
-  switch (tag) {
-    case 'kapoenen':
-      return { bg: '#F4C842', dayColor: '#3A2A00', monthColor: '#473400' }
-    case 'welpen':
-      return { bg: '#2E8B3A', dayColor: '#FFFFFF', monthColor: '#EBF5EE' }
-    case 'jonggivers':
-      return { bg: '#D96800', dayColor: '#FFFFFF', monthColor: '#FDF0E4' }
-    case 'givers':
-      return { bg: '#1A3FB5', dayColor: '#FFFFFF', monthColor: '#EEF2FC' }
-    case 'groep':
-      return { bg: '#85172A', dayColor: '#FFFFFF', monthColor: '#F9EBEF' }
-    case 'grl':
-      return { bg: '#1E7E52', dayColor: '#FFFFFF', monthColor: '#E6F4ED' }
-    case 'leiding':
-    default:
-      return { bg: '#2B4C8C', dayColor: '#FFFFFF', monthColor: '#EBF0F9' }
-  }
-}
-
-function DateBox({
-  date,
-  datumTot,
-  tag = 'leiding',
-}: {
-  date: string
-  datumTot?: string
-  tag?: AudienceTag
-}) {
-  const start = parseLocalDate(date)
-  const startDay = start.getDate()
-  const startMaand = (MAANDEN_KORT[start.getMonth()] ?? '').toLowerCase()
-  const isMultiDay = !!datumTot && datumTot !== date
-
-  const end = isMultiDay ? parseLocalDate(datumTot!) : null
-  const sameMonth = end ? (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()) : true
-
-  const { bg, dayColor, monthColor } = getDateBoxStyles(tag)
-
-  const boxStyle: React.CSSProperties = {
-    flexShrink: 0,
-    width: isMultiDay && !sameMonth ? 62 : 54,
-    minHeight: 52,
-    background: bg,
-    borderRadius: 12,
-    border: 'none',
-    padding: '6px 4px',
-    textAlign: 'center',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    boxSizing: 'border-box',
-  }
-
-  if (!end) {
-    return (
-      <div style={boxStyle}>
-        <span style={{ fontSize: 20, fontWeight: 900, color: dayColor, lineHeight: 1 }}>
-          {String(startDay).padStart(2, '0')}
-        </span>
-        <span style={{ fontSize: 11, fontWeight: 700, color: monthColor, lineHeight: 1, textTransform: 'lowercase' }}>{startMaand}</span>
-      </div>
-    )
-  }
-
-  const endDay = end.getDate()
-  const endMaand = (MAANDEN_KORT[end.getMonth()] ?? '').toLowerCase()
-
+function DateBlock({ ev }: { ev: CalendarEvent }) {
+  const start = parseLocalDate(ev.date)
+  const multi = !!ev.datum_tot && ev.datum_tot !== ev.date
+  const end = multi ? parseLocalDate(ev.datum_tot!) : null
   return (
-    <div style={boxStyle}>
-      {sameMonth ? (
-        <>
-          <span style={{ fontSize: 15, fontWeight: 900, color: dayColor, lineHeight: 1.1, letterSpacing: '-0.3px' }}>
-            {startDay}–{endDay}
-          </span>
-          <span style={{ fontSize: 11, fontWeight: 700, color: monthColor, lineHeight: 1, textTransform: 'lowercase' }}>{startMaand}</span>
-        </>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-          <span style={{ fontSize: 11, fontWeight: 800, color: dayColor, lineHeight: 1.15, whiteSpace: 'nowrap' }}>
-            {startDay} {startMaand}
-          </span>
-          <span style={{ fontSize: 11, fontWeight: 800, color: dayColor, lineHeight: 1.15, whiteSpace: 'nowrap' }}>
-            – {endDay} {endMaand}
-          </span>
-        </div>
-      )}
-    </div>
+    <span className="p-cal-date" style={{ ['--tak' as string]: tagColor(getPrimaryAudienceTag(ev.audience)) }}>
+      <small>{WEEKDAGEN_KORT[start.getDay()]}</small>
+      <strong>{start.getDate()}{end && end.getMonth() === start.getMonth() ? `–${end.getDate()}` : ''}</strong>
+      <small>{MAANDEN_KORT[start.getMonth()]}{end && end.getMonth() !== start.getMonth() ? `–${end.getDate()} ${MAANDEN_KORT[end.getMonth()]}` : ''}</small>
+    </span>
   )
 }
 
 export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsleiding = false, icsToken }: Props) {
   const today = new Date()
+  const todayStr = toLocalDateStr(today)
+  const router = useRouter()
   const searchParams = useSearchParams()
   const [events, setEvents] = useState<CalendarEvent[]>(initialCalendar)
   const [filter, setFilter] = useState<Set<string>>(() => {
     const tag = searchParams.get('filter')
     return tag && AUDIENCE_TAGS.includes(tag as AudienceTag) ? new Set([tag]) : new Set()
   })
-  const [showForm, setShowForm] = useState(false)
+  const [showForm, setShowForm] = useState(() => searchParams.get('nieuw') === '1')
   const [editId, setEditId] = useState<string | null>(null)
-  const [activeViewEvent, setActiveViewEvent] = useState<CalendarEvent | null>(null)
+  const [viewEvent, setViewEvent] = useState<CalendarEvent | null>(null)
   const [toast, setToast] = useState<ToastState | null>(null)
-
-  // Calendar grid state
   const [calYear, setCalYear] = useState(today.getFullYear())
-  const [calMonth, setCalMonth] = useState(today.getMonth()) // 0-indexed
+  const [calMonth, setCalMonth] = useState(today.getMonth())
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [view, setView] = useState<View>('maand')
+  const dayListRef = useRef<HTMLDivElement>(null)
 
-  const layoutRef = useRef<HTMLDivElement | null>(null)
-  const rightColumnRef = useRef<HTMLDivElement | null>(null)
-  const targetScrollRef = useRef<number>(0)
-  const animFrameRef = useRef<number | null>(null)
-
+  // Op telefoon start de agenda als lijst; de maand is de tweede weergave.
   useEffect(() => {
-    const layout = layoutRef.current
-    if (!layout) return
+    if (window.matchMedia('(max-width: 767px)').matches) setView('lijst')
+  }, [])
 
-    const handleWheel = (e: WheelEvent) => {
-      if (window.innerWidth <= 1024) return
-      const target = rightColumnRef.current
-      if (!target) return
+  // ?nieuw=1 (snelkoppeling vanuit het overzicht) maar één keer laten werken.
+  useEffect(() => {
+    if (searchParams.get('nieuw') === '1') router.replace('/portaal/leiding/agenda', { scroll: false })
+  }, [searchParams, router])
 
-      // Don't scroll background if a modal is open
-      if (showForm || activeViewEvent) return
-
-      let delta = e.deltaY
-      if (e.deltaMode === 1) {
-        delta *= 33
-      } else if (e.deltaMode === 2) {
-        delta *= window.innerHeight
-      }
-
-      const maxScroll = Math.max(0, target.scrollHeight - target.clientHeight)
-      if (maxScroll <= 0) return
-
-      // Prevent native discontinuous scroll so the entire page shares the identical smooth momentum scroll
-      e.preventDefault()
-
-      const currentScroll = target.scrollTop
-
-      if (animFrameRef.current === null) {
-        targetScrollRef.current = currentScroll
-      } else {
-        const currentDiff = targetScrollRef.current - currentScroll
-        if ((delta > 0 && currentDiff < -10) || (delta < 0 && currentDiff > 10)) {
-          targetScrollRef.current = currentScroll
-        }
-      }
-
-      targetScrollRef.current = Math.max(0, Math.min(maxScroll, targetScrollRef.current + delta))
-
-      if (animFrameRef.current === null) {
-        const animate = () => {
-          const col = rightColumnRef.current
-          if (!col) {
-            animFrameRef.current = null
-            return
-          }
-          const current = col.scrollTop
-          const dest = targetScrollRef.current
-          const diff = dest - current
-
-          if (Math.abs(diff) < 0.5) {
-            col.scrollTop = dest
-            animFrameRef.current = null
-            return
-          }
-
-          col.scrollTop = current + diff * 0.16
-          animFrameRef.current = requestAnimationFrame(animate)
-        }
-        animFrameRef.current = requestAnimationFrame(animate)
-      }
-    }
-
-    const handlePointerDown = () => {
-      if (animFrameRef.current !== null) {
-        cancelAnimationFrame(animFrameRef.current)
-        animFrameRef.current = null
-      }
-      if (rightColumnRef.current) {
-        targetScrollRef.current = rightColumnRef.current.scrollTop
-      }
-    }
-
-    layout.addEventListener('wheel', handleWheel, { passive: false })
-    layout.addEventListener('pointerdown', handlePointerDown)
-
-    return () => {
-      layout.removeEventListener('wheel', handleWheel)
-      layout.removeEventListener('pointerdown', handlePointerDown)
-      if (animFrameRef.current !== null) {
-        cancelAnimationFrame(animFrameRef.current)
-      }
-    }
-  }, [showForm, activeViewEvent])
-
-  function showFlash(msg: string, type: 'success' | 'error' = 'success') {
-    setToast({ text: msg, type })
-  }
-
-  const entries: CalendarEvent[] = useMemo(() => {
+  const entries = useMemo(() => {
     if (filter.size === 0) return events
     return events.filter(e => e.audience.some(a => filter.has(a)))
   }, [events, filter])
 
-  // Map date string → entries for that day (for calendar dots).
-  // Meerdaagse activiteiten staan op elke dag van date t/m datum_tot. We rekenen
-  // volledig in lokale kalenderdagen: zo geeft de klokwissel (zomer-/winteruur)
-  // geen dubbele dag en valt de laatste dag niet weg.
+  // Datum → activiteiten. Meerdaagse activiteiten staan op elke dag (lokale kalenderdagen).
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>()
     for (const e of entries) {
       const span = e.datum_tot && e.datum_tot !== e.date ? eachDayBetween(e.date, e.datum_tot) : []
-      // Zonder (geldige) einddatum: enkel de startdag.
       const days = span.length > 0 ? span : [e.date]
       for (const key of days) {
         if (!map.has(key)) map.set(key, [])
         map.get(key)!.push(e)
       }
     }
+    for (const list of map.values()) list.sort((a, b) => (a.time || '').localeCompare(b.time || ''))
     return map
   }, [entries])
 
-  const todayDate = toLocalDateStr(new Date())
+  const upcoming = useMemo(() => entries.filter(e => (e.datum_tot ?? e.date) >= todayStr), [entries, todayStr])
+  const dayEntries = useMemo(
+    () => (selectedDate ? entries.filter(e => e.date === selectedDate || (!!e.datum_tot && e.date <= selectedDate && e.datum_tot >= selectedDate)) : []),
+    [entries, selectedDate],
+  )
 
-  // Right column: only upcoming when no day selected; all entries for a selected day
-  const rightEntries = useMemo(() => {
-    if (selectedDate) {
-      return entries.filter(e => {
-        if (e.date === selectedDate) return true
-        if (e.datum_tot && e.datum_tot >= selectedDate && e.date <= selectedDate) return true
-        return false
-      })
-    }
-    return entries.filter(e => (e.datum_tot ?? e.date) >= todayDate)
-  }, [entries, selectedDate, todayDate])
-
-  // Calendar grid computation
+  // Altijd zes weken: de kalender heeft elke maand dezelfde hoogte.
   const calGrid = useMemo(() => {
-    const firstDay = new Date(calYear, calMonth, 1)
-    const lastDay = new Date(calYear, calMonth + 1, 0)
-    const startOffset = dayOfWeekMon(firstDay)
-    const cells: Array<{ date: Date; key: string }> = []
-    // leading cells (previous month)
-    for (let i = 0; i < startOffset; i++) {
-      const d = new Date(calYear, calMonth, 1 - (startOffset - i))
-      cells.push({ date: d, key: `prev-${i}` })
-    }
-    // days of month
-    for (let d = 1; d <= lastDay.getDate(); d++) {
-      cells.push({ date: new Date(calYear, calMonth, d), key: `${calYear}-${calMonth}-${d}` })
-    }
-    // trailing cells to complete the grid (dynamically 4, 5, or 6 weeks depending on month)
-    const targetLength = Math.ceil(cells.length / 7) * 7
-    const remaining = targetLength - cells.length
-    for (let i = 1; i <= remaining; i++) {
-      cells.push({ date: new Date(calYear, calMonth + 1, i), key: `next-${i}` })
-    }
-    return cells
+    const first = new Date(calYear, calMonth, 1)
+    const start = new Date(calYear, calMonth, 1 - dayOfWeekMon(first))
+    return Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
   }, [calYear, calMonth])
 
-  function prevMonth() {
-    if (calMonth === 0) { setCalMonth(11); setCalYear(y => y - 1) }
-    else setCalMonth(m => m - 1)
+  const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`
+  const monthHasEvents = useMemo(
+    () => entries.some(e => e.date.startsWith(monthPrefix) || (!!e.datum_tot && e.date <= `${monthPrefix}-31` && e.datum_tot >= `${monthPrefix}-01`)),
+    [entries, monthPrefix],
+  )
+  const nextAfterMonth = useMemo(
+    () => entries.filter(e => e.date > `${monthPrefix}-31`).sort((a, b) => a.date.localeCompare(b.date))[0],
+    [entries, monthPrefix],
+  )
+
+  function goMonth(delta: number) {
+    const d = new Date(calYear, calMonth + delta, 1)
+    setCalYear(d.getFullYear())
+    setCalMonth(d.getMonth())
     setSelectedDate(null)
   }
-  function nextMonth() {
-    if (calMonth === 11) { setCalMonth(0); setCalYear(y => y + 1) }
-    else setCalMonth(m => m + 1)
-    setSelectedDate(null)
+  function goToDate(dateStr: string) {
+    const d = parseLocalDate(dateStr)
+    setCalYear(d.getFullYear())
+    setCalMonth(d.getMonth())
+    setSelectedDate(dateStr)
   }
-  function goToToday() {
+  function goToday() {
     setCalYear(today.getFullYear())
     setCalMonth(today.getMonth())
     setSelectedDate(null)
   }
-
   function toggleFilter(tag: string) {
     setFilter(prev => {
       const next = new Set(prev)
-      if (next.has(tag)) next.delete(tag); else next.add(tag)
+      if (next.has(tag)) next.delete(tag)
+      else next.add(tag)
       return next
     })
   }
+  function selectDay(dateStr: string) {
+    setSelectedDate(prev => (prev === dateStr ? null : dateStr))
+  }
 
-  function closeModal() { setEditId(null); setShowForm(false) }
+  // Op telefoon en compact staat de daglijst onder de kalender: na een tik ernaartoe scrollen.
+  useEffect(() => {
+    if (!selectedDate || !dayListRef.current) return
+    if (window.matchMedia('(max-width: 1279px)').matches) {
+      dayListRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [selectedDate])
 
-  // ─── Calendar Grid ─────────────────────────────────────────────────────────
-  function CalendarGrid() {
-    const todayStr = toLocalDateStr(today)
-    const numWeeks = Math.ceil(calGrid.length / 7)
-    const cardHeightStyle = numWeeks < 6
-      ? `calc((100% - 70px) * ${numWeeks} / 6 + 70px)`
-      : '100%'
+  function closeForm() {
+    setEditId(null)
+    setShowForm(false)
+  }
 
+  const mainTags = isGroepsleiding || canPublish ? (['groep', 'leiding', 'grl'] as const) : (['groep', 'leiding'] as const)
+  const filterNames = [...filter].map(t => AUDIENCE_NAMEN[t] ?? t).join(', ')
+  const canEdit = (ev: CalendarEvent) => canPublish || !(ev.audience.includes('groep') || ev.audience.includes('grl'))
+
+  /* ─── Lijst met maandkoppen ─────────────────────────────────────────── */
+  function renderEventList(list: CalendarEvent[], emptyText: string) {
+    if (list.length === 0) return <EmptyState icon="fa-regular fa-calendar" title={emptyText} />
+    let lastMonth = ''
     return (
-      <div
-        className="portal-cal-grid-card"
-        style={{ '--cal-card-height': cardHeightStyle } as React.CSSProperties}
-      >
-        {/* Bordeaux header bar */}
-        <div className="portal-cal-header-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 14px', background: '#243B6B', color: '#fff', flexWrap: 'wrap', gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            <h2 className="cal-grid-month-title" style={{ color: '#fff', fontSize: 'clamp(1.05rem, 2.5vw, 1.3rem)', margin: 0, fontWeight: 800, fontFamily: 'var(--font-heading, Nunito, sans-serif)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <i className="fa-regular fa-calendar-days" style={{ fontSize: '1.05rem' }}></i> {MAANDEN[calMonth + 1]} {calYear}
-            </h2>
-          </div>
+      <ul className="p-cal-list">
+        {list.map(ev => {
+          const d = parseLocalDate(ev.date)
+          const monthKey = `${MAANDEN[d.getMonth()]} ${d.getFullYear()}`
+          const showHead = monthKey !== lastMonth
+          lastMonth = monthKey
+          const multi = !!ev.datum_tot && ev.datum_tot !== ev.date
+          const icon = getEventIcon(ev)
+          return (
+            <li key={ev.id}>
+              {showHead && <div className="p-cal-list-month">{monthKey}</div>}
+              <button type="button" className="p-cal-row" onClick={() => setViewEvent(ev)}>
+                <DateBlock ev={ev} />
+                <span className="p-cal-row-body">
+                  <strong className="p-cal-row-title">
+                    {icon && <i className={`fa-solid ${icon}`} aria-hidden="true" />}
+                    {ev.title}
+                  </strong>
+                  <span className="p-cal-row-meta">
+                    {!multi && ev.time && <span><i className="fa-regular fa-clock" /> {ev.time}</span>}
+                    {ev.location && <span className="p-truncate"><i className="fa-solid fa-location-dot" /> {ev.location}</span>}
+                  </span>
+                  <AudienceDots tags={ev.audience} />
+                </span>
+                <i className="fa-solid fa-chevron-right p-cal-row-chev" aria-hidden="true" />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
 
-          <div className="cal-grid-nav" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <button
-              type="button"
-              className="cal-grid-nav-btn"
-              onClick={prevMonth}
-              aria-label="Vorige maand"
-              title="Vorige maand"
-              style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', borderColor: 'rgba(255,255,255,0.25)' }}
-            >
-              <i className="fa-solid fa-chevron-left"></i>
+  /* ─── Maandkalender ─────────────────────────────────────────────────── */
+  function renderMonthGrid() {
+    return (
+      <section className="p-card p-card--flush p-cal-month">
+        <div className="p-cal-head">
+          <h2 className="p-cal-head-title">{MAANDEN[calMonth]} {calYear}</h2>
+          <div className="p-row">
+            <button type="button" className="p-btn p-btn--secondary p-btn--sm p-btn--icon" onClick={() => goMonth(-1)} aria-label="Vorige maand">
+              <i className="fa-solid fa-chevron-left" />
             </button>
-            <button
-              type="button"
-              className="cal-grid-today-btn"
-              onClick={goToToday}
-              style={{ background: 'rgba(255,255,255,0.18)', color: '#fff', borderColor: 'rgba(255,255,255,0.3)' }}
-            >
-              Vandaag
-            </button>
-            <button
-              type="button"
-              className="cal-grid-nav-btn"
-              onClick={nextMonth}
-              aria-label="Volgende maand"
-              title="Volgende maand"
-              style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', borderColor: 'rgba(255,255,255,0.25)' }}
-            >
-              <i className="fa-solid fa-chevron-right"></i>
+            <button type="button" className="p-btn p-btn--secondary p-btn--sm" onClick={goToday}>Vandaag</button>
+            <button type="button" className="p-btn p-btn--secondary p-btn--sm p-btn--icon" onClick={() => goMonth(1)} aria-label="Volgende maand">
+              <i className="fa-solid fa-chevron-right" />
             </button>
           </div>
         </div>
 
-        {/* Days of week header */}
-        <div className="portal-cal-grid-weekdays">
-          {DAG_LETTERS.map(d => (
-            <div key={d} className="portal-cal-grid-weekday">
-              {d}
-            </div>
-          ))}
+        <div className="p-cal-weekdays">
+          {DAG_LETTERS.map(d => <div key={d}>{d}</div>)}
         </div>
 
-        {/* Month Days Grid */}
-        <div className="portal-cal-grid-days">
-          {calGrid.map((cell) => {
-            const isCurrentMonth = cell.date.getMonth() === calMonth
-            const dateStr = toLocalDateStr(cell.date)
-            const isToday = dateStr === todayStr
-            const isSelected = dateStr === selectedDate
-            const dayEvents = eventsByDate.get(dateStr) || []
-            const hasEvents = dayEvents.length > 0
-
+        <div className="p-cal-grid">
+          {calGrid.map(date => {
+            const dateStr = toLocalDateStr(date)
+            const dayEvents = eventsByDate.get(dateStr) ?? []
+            const out = date.getMonth() !== calMonth
+            const cls = [
+              'p-cal-cell',
+              out && 'is-out',
+              dateStr === todayStr && 'is-today',
+              dateStr === selectedDate && 'is-selected',
+            ].filter(Boolean).join(' ')
             return (
               <div
-                key={cell.key}
-                className={`portal-cal-grid-cell ${
-                  !isCurrentMonth ? 'portal-cal-grid-cell--out' : ''
-                } ${isToday ? 'portal-cal-grid-cell--today' : ''} ${
-                  isSelected ? 'portal-cal-grid-cell--selected' : ''
-                } ${hasEvents ? 'portal-cal-grid-cell--has-events' : ''}`}
-                style={{ cursor: 'pointer' }}
-                onClick={() => {
-                  setSelectedDate(prev => prev === dateStr ? null : dateStr)
-                }}
+                key={dateStr}
+                className={cls}
+                role="button"
+                tabIndex={0}
+                aria-label={`${date.getDate()} ${MAANDEN[date.getMonth()]}: ${dayEvents.length} activiteiten`}
+                onClick={() => selectDay(dateStr)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectDay(dateStr) } }}
               >
-                <div className="portal-cal-grid-cell-top">
-                  <span className="portal-cal-grid-day-number">{cell.date.getDate()}</span>
-                  {isToday && <span className="portal-cal-grid-today-tag">Vandaag</span>}
-                </div>
-
-                {/* Render event pills & micro-dots inside cell */}
-                {hasEvents && (
-                  <div className="portal-cal-grid-cell-events">
-                    {/* Compact dots visible on narrow mobile screens (<= 480px) */}
-                    <div className="portal-cal-mobile-dots">
-                      {dayEvents.slice(0, 3).map(ev => {
-                        const primaryTag = getPrimaryAudienceTag(ev.audience)
-                        const tagColor = PORTAAL_AUDIENCE_KLEUREN[primaryTag] || '#243B6B'
-                        return (
-                          <span
-                            key={ev.id}
-                            className="portal-cal-dot"
-                            style={{ backgroundColor: tagColor }}
-                            title={ev.title}
-                          />
-                        )
-                      })}
-                      {dayEvents.length > 3 && (
-                        <span className="portal-cal-more-dots">+{dayEvents.length - 3}</span>
-                      )}
-                    </div>
-
-                    {/* Standard pills (desktop and medium mobile) */}
-                    <div className="portal-cal-pills-list">
-                      {dayEvents.map(ev => {
-                        const primaryTag = getPrimaryAudienceTag(ev.audience)
-                        const isNoMeeting = ev.title.toLowerCase().includes('geen vergadering')
-                        const iconClass = getEventIcon(ev)
-                        const tagColor = PORTAAL_AUDIENCE_KLEUREN[primaryTag] || '#243B6B'
-                        const isYellow = primaryTag === 'kapoenen'
-
-                        let pillStyle: React.CSSProperties = {}
-
-                        if (isNoMeeting) {
-                          pillStyle = {
-                            background: '#64748B',
-                            color: '#FFFFFF',
-                            border: '1px solid #64748B',
-                            boxShadow: '0 2px 6px rgba(0,0,0,0.14)',
-                          }
-                        } else {
-                          pillStyle = {
-                            background: tagColor,
-                            color: isYellow ? '#3A2A00' : '#FFFFFF',
-                            border: `1px solid ${tagColor}`,
-                            boxShadow: '0 2px 6px rgba(0,0,0,0.18)',
-                          }
-                        }
-
-                        if (!isCurrentMonth) {
-                          pillStyle = {
-                            ...pillStyle,
-                            opacity: 0.75,
-                            filter: 'grayscale(0.35)'
-                          }
-                        }
-
-                        return (
-                          <button
-                            key={ev.id}
-                            type="button"
-                            className="portal-cal-event-pill"
-                            style={pillStyle}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setActiveViewEvent(ev)
-                            }}
-                            title={`${ev.title} (${ev.time || 'Hele dag'})`}
-                          >
-                            {iconClass ? <i className={`fa-solid ${iconClass} portal-pill-icon`} /> : null}
-                            <span className="portal-cal-event-pill-title">{ev.title}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
+                <span className="p-cal-daynum">{date.getDate()}</span>
+                {dayEvents.length > 0 && (
+                  <>
+                    <span className="p-cal-pills">
+                      {dayEvents.slice(0, 3).map(ev => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          className="p-cal-pill"
+                          style={{ ['--tak' as string]: tagColor(getPrimaryAudienceTag(ev.audience)) }}
+                          title={`${ev.title}${ev.time ? ` (${ev.time})` : ''}`}
+                          onClick={e => { e.stopPropagation(); setViewEvent(ev) }}
+                        >
+                          {ev.title}
+                        </button>
+                      ))}
+                      {dayEvents.length > 2 && <span className="p-cal-more p-cal-more--2">+{dayEvents.length - 2}</span>}
+                      {dayEvents.length > 3 && <span className="p-cal-more p-cal-more--3">+{dayEvents.length - 3}</span>}
+                    </span>
+                    <span className="p-cal-dots" aria-hidden="true">
+                      {dayEvents.slice(0, 3).map(ev => (
+                        <span key={ev.id} style={{ background: tagColor(getPrimaryAudienceTag(ev.audience)) }} />
+                      ))}
+                    </span>
+                  </>
                 )}
               </div>
             )
           })}
         </div>
-      </div>
-    )
-  }
 
-  // ─── Activity list (right column) ──────────────────────────────────────────
-  function ActivityList({ listEntries }: { listEntries: CalendarEvent[] }) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {listEntries.length === 0 && (
-          <p style={{ color: '#666666', fontSize: '.9rem', textAlign: 'center', padding: '32px 0', background: '#fff', borderRadius: 14, border: '1px solid #D9D9D9' }}>
-            {selectedDate ? 'Geen activiteiten op deze dag.' : 'Geen activiteiten gevonden.'}
-          </p>
-        )}
-        {listEntries.map(ev => {
-          const primaryTag = getPrimaryAudienceTag(ev.audience) as AudienceTag
-          const isMultiDay = !!ev.datum_tot && ev.datum_tot !== ev.date
-          const iconClass = getEventIcon(ev)
-
-          return (
-            <div
-              key={ev.id}
-              className="portal-activity-card"
-              style={{
-                background: '#fff',
-                borderRadius: 14,
-                padding: '14px 16px',
-                border: '1px solid #D9D9D9',
-                boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                width: '100%',
-                maxWidth: '100%',
-                boxSizing: 'border-box',
-                minWidth: 0,
-              }}
-              onClick={() => setActiveViewEvent(ev)}
-            >
-              <div className="portal-activity-card-inner" style={{ minWidth: 0, width: '100%' }}>
-                <DateBox date={ev.date} datumTot={ev.datum_tot || undefined} tag={primaryTag} />
-
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <strong style={{
-                    fontSize: '1.15rem',
-                    fontWeight: 900,
-                    color: '#162544',
-                    fontFamily: 'var(--font-heading, Nunito, sans-serif)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    lineHeight: 1.25,
-                    minWidth: 0,
-                    wordBreak: 'break-word',
-                    overflowWrap: 'anywhere',
-                  }}>
-                    {iconClass ? <i className={`fa-solid ${iconClass}`} style={{ color: '#2B4C8C', fontSize: '1.05rem', flexShrink: 0 }}></i> : null}
-                    <span style={{ wordBreak: 'break-word', overflowWrap: 'anywhere', minWidth: 0 }}>{ev.title}</span>
-                  </strong>
-                  {((!isMultiDay && ev.time) || ev.location) && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 3, fontSize: '.78rem', color: '#666666', fontWeight: 600, flexWrap: 'wrap' }}>
-                      {!isMultiDay && ev.time && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
-                          <i className="fa-regular fa-clock" style={{ fontSize: '.72rem', color: '#2B4C8C' }}></i> {ev.time}
-                        </span>
-                      )}
-                      {ev.location && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, wordBreak: 'break-word' }}>
-                          <i className="fa-solid fa-location-dot" style={{ fontSize: '.72rem', color: '#2B4C8C' }}></i> {ev.location}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="portal-activity-card-actions" style={{ minWidth: 0 }}>
-                  <TagChips tags={ev.audience} compact />
-                  <span style={{ fontSize: '.85rem', color: '#2B4C8C', fontWeight: 800 }}>
-                    <i className="fa-solid fa-chevron-right"></i>
-                  </span>
-                </div>
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    )
-  }
-
-  function FilterBar() {
-    const mainTags = isGroepsleiding || canPublish
-      ? (['groep', 'leiding', 'grl'] as const)
-      : (['groep', 'leiding'] as const)
-
-    return (
-      <div className="cal-filter-bar-wrap" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 16, minHeight: 34, flexWrap: 'wrap' }}>
-        <div className="cal-filter-tags-scroll-row" style={{ display: 'flex', gap: 5, alignItems: 'center', overflowX: 'auto', maxWidth: '100%', WebkitOverflowScrolling: 'touch', paddingBottom: 2 }}>
-          {mainTags.map(tag => {
-            const isActive = filter.has(tag)
-            const tagColor = PORTAAL_AUDIENCE_KLEUREN[tag]
-            return (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => toggleFilter(tag)}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: 20,
-                  border: `1.5px solid ${tagColor}`,
-                  cursor: 'pointer',
-                  fontSize: '.74rem',
-                  fontWeight: 800,
-                  background: isActive ? tagColor : '#FFFFFF',
-                  color: isActive ? '#FFFFFF' : tagColor,
-                  boxShadow: isActive ? '0 3px 8px rgba(0,0,0,0.18)' : '0 1px 4px rgba(0,0,0,0.06)',
-                  transition: 'all 0.15s ease',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                {AUDIENCE_NAMEN[tag]}
-              </button>
-            )
-          })}
-          <span style={{ width: 1, height: 16, background: 'rgba(22,37,68,0.25)', alignSelf: 'center', margin: '0 2px', flexShrink: 0 }} />
-          {(['kapoenen', 'welpen', 'jonggivers', 'givers'] as const).map(tag => {
-            const isActive = filter.has(tag)
-            const tagColor = PORTAAL_AUDIENCE_KLEUREN[tag]
-            return (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => toggleFilter(tag)}
-                style={{
-                  padding: '4px 9px',
-                  borderRadius: 20,
-                  border: `1.5px solid ${tagColor}`,
-                  cursor: 'pointer',
-                  fontSize: '.74rem',
-                  fontWeight: 800,
-                  background: isActive ? tagColor : '#FFFFFF',
-                  color: isActive ? (tag === 'kapoenen' ? '#3a2a00' : '#FFFFFF') : tagColor,
-                  boxShadow: isActive ? '0 3px 8px rgba(0,0,0,0.18)' : '0 1px 4px rgba(0,0,0,0.06)',
-                  transition: 'all 0.15s ease',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                {AUDIENCE_NAMEN[tag]}
-              </button>
-            )
-          })}
-          {filter.size > 0 && (
-            <button
-              onClick={() => setFilter(new Set())}
-              style={{
-                padding: '4px 9px',
-                borderRadius: 20,
-                border: '1.5px solid #CBD5E1',
-                cursor: 'pointer',
-                fontSize: '.72rem',
-                fontWeight: 800,
-                color: '#64748B',
-                background: '#FFFFFF',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-            >
-              ✕ Wis
-            </button>
-          )}
-        </div>
-        <SubscribeCalendarButton
-          feedPath={isGroepsleiding ? `/api/groepsleiding/ics/${icsToken}` : `/api/leiding/ics/${icsToken}`}
-          calendarName={isGroepsleiding ? "Groeps Kriko-m" : "Leiding Kriko-m"}
-          buttonText="Abonneer"
-          buttonClassName=""
-          buttonStyle={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: '#243B6B', border: 'none', borderRadius: 10, color: '#FFFFFF', fontSize: '.78rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 2px 6px rgba(36,59,107,0.2)', flexShrink: 0, whiteSpace: 'nowrap' }}
-        />
-      </div>
-    )
-  }
-
-  // Gewone leiding mag activiteiten met 'groep' of 'grl' niet bewerken (ook afgeschermd in de API).
-  const canEditViewEvent = !!activeViewEvent && (
-    canPublish || !(activeViewEvent.audience.includes('groep') || activeViewEvent.audience.includes('grl'))
-  )
-
-  // ─── Render ───────────────────────────────────────────────────────────────
-  return (
-    <div className="portal-agenda-container-root">
-      {/* Two-column: filter bar + calendar grid left (sticky), activity list right */}
-      <div className="portal-agenda-layout" ref={layoutRef}>
-        {/* Left: filter bar + calendar grid */}
-        <div className="portal-agenda-left-column">
-          {FilterBar()}
-          {selectedDate && (
-            <div style={{ marginBottom: 12, padding: '8px 14px', background: '#EBF0F9', border: '1.5px solid #D0DCEE', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexShrink: 0 }}>
-              <span style={{ fontSize: '.84rem', fontWeight: 800, color: '#162544' }}>
-                Geselecteerde dag: {(() => { const d = parseLocalDate(selectedDate); return `${d.getDate()} ${MAANDEN[d.getMonth() + 1]} ${d.getFullYear()}` })()}
-              </span>
-              <button onClick={() => setSelectedDate(null)} style={{ background: '#243B6B', border: 'none', borderRadius: 6, color: '#FFFFFF', cursor: 'pointer', fontSize: '.76rem', fontWeight: 700, padding: '4px 12px' }}>
-                Alle tonen
-              </button>
-            </div>
-          )}
-          <div className="portal-cal-card-wrapper">
-            {CalendarGrid()}
-          </div>
-        </div>
-
-        {/* Right: activity list */}
-        <div className="portal-agenda-right-column" ref={rightColumnRef}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, minHeight: 34, gap: 8, flexShrink: 0 }}>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 900, color: '#162544', margin: 0, fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>
-              {selectedDate ? 'Activiteiten op deze dag' : 'Activiteiten'}
-            </h3>
-            {!showForm && (
-              <button onClick={() => { setEditId(null); setShowForm(true) }}
-                style={{ padding: '8px 16px', background: '#243B6B', color: '#FFFFFF', border: 'none', borderRadius: 10, fontFamily: 'inherit', fontWeight: 800, fontSize: '.84rem', cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 6px rgba(36,59,107,0.3)' }}>
-                + Activiteit toevoegen
+        {filter.size > 0 && !monthHasEvents && (
+          <div className="p-cal-note">
+            <i className="fa-regular fa-calendar-xmark" aria-hidden="true" />
+            <span>Geen activiteiten voor {filterNames} in {MAANDEN[calMonth].toLowerCase()}.</span>
+            {nextAfterMonth && (
+              <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => goToDate(nextAfterMonth.date)}>
+                Volgende: {parseLocalDate(nextAfterMonth.date).getDate()} {MAANDEN_KORT[parseLocalDate(nextAfterMonth.date).getMonth()]} <i className="fa-solid fa-arrow-right" />
               </button>
             )}
           </div>
-          <div className="portal-agenda-right-list">
-            {ActivityList({ listEntries: rightEntries })}
-          </div>
+        )}
+      </section>
+    )
+  }
+
+  const selectedLabel = selectedDate
+    ? (() => { const d = parseLocalDate(selectedDate); return `${WEEKDAGEN_KORT[d.getDay()]} ${d.getDate()} ${MAANDEN[d.getMonth()].toLowerCase()}` })()
+    : ''
+
+  return (
+    <div className="p-page">
+      <TopbarActions>
+        <SubscribeCalendarButton
+          feedPath={isGroepsleiding ? `/api/groepsleiding/ics/${icsToken}` : `/api/leiding/ics/${icsToken}`}
+          calendarName={isGroepsleiding ? 'Groeps Kriko-m' : 'Leiding Kriko-m'}
+          buttonText="Abonneren"
+          buttonClassName="p-btn p-btn--secondary"
+        />
+        <button type="button" className="p-btn p-btn--primary" onClick={() => { setEditId(null); setShowForm(true) }}>
+          <IconLabel icon="fa-solid fa-plus" label="Activiteit" />
+        </button>
+      </TopbarActions>
+
+      <div className="p-toolbar">
+        <div className="p-chips" role="group" aria-label="Filter op doelgroep">
+          {[...mainTags, ...TAK_TAGS].map(tag => (
+            <button
+              key={tag}
+              type="button"
+              className={`p-chip${filter.has(tag) ? ' is-active' : ''}`}
+              aria-pressed={filter.has(tag)}
+              onClick={() => toggleFilter(tag)}
+            >
+              <span className="p-chip-dot" style={{ ['--chip-color' as string]: tagColor(tag) }} />
+              {AUDIENCE_NAMEN[tag]}
+            </button>
+          ))}
+          {filter.size > 0 && (
+            <button type="button" className="p-chip" onClick={() => setFilter(new Set())}>
+              <i className="fa-solid fa-xmark" /> Wis filter
+            </button>
+          )}
+        </div>
+        <div className="p-toolbar-spacer" />
+        <div className="p-cal-viewswitch">
+          <Tabs<View>
+            label="Weergave"
+            value={view}
+            onChange={v => { setView(v); setSelectedDate(null) }}
+            tabs={[
+              { id: 'maand', label: 'Maand', icon: 'fa-regular fa-calendar' },
+              { id: 'lijst', label: 'Lijst', icon: 'fa-solid fa-list' },
+            ]}
+          />
         </div>
       </div>
+
+      <div className="p-cal-layout" data-view={view}>
+        <div className="p-cal-main">
+          {renderMonthGrid()}
+          {selectedDate && (
+            <section className="p-section p-cal-daylist" ref={dayListRef}>
+              <div className="p-section-head">
+                <h3 className="p-section-title">Activiteiten op {selectedLabel}</h3>
+                <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => setSelectedDate(null)}>
+                  <i className="fa-solid fa-xmark" /> Sluiten
+                </button>
+              </div>
+              {renderEventList(dayEntries, 'Geen activiteiten op deze dag.')}
+            </section>
+          )}
+        </div>
+
+        <aside className="p-cal-side">
+          <div className="p-section-head">
+            <h3 className="p-section-title">{selectedDate ? `Op ${selectedLabel}` : 'Komende activiteiten'}</h3>
+            {selectedDate && (
+              <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => setSelectedDate(null)}>Alles tonen</button>
+            )}
+          </div>
+          {renderEventList(
+            selectedDate ? dayEntries : upcoming,
+            selectedDate ? 'Geen activiteiten op deze dag.' : filter.size > 0 ? `Geen komende activiteiten voor ${filterNames}.` : 'Geen komende activiteiten.',
+          )}
+        </aside>
+      </div>
+
+      {viewEvent && (
+        <ActivityDetail
+          event={viewEvent}
+          onClose={() => setViewEvent(null)}
+          onEdit={canEdit(viewEvent) ? () => { setEditId(viewEvent.id); setViewEvent(null); setShowForm(true) } : undefined}
+        />
+      )}
 
       {showForm && (
         <KalenderActiviteitModal
           canPublish={canPublish}
           editEvent={editId ? events.find(e => e.id === editId) : undefined}
-          onClose={closeModal}
+          defaultDate={selectedDate ?? undefined}
+          onClose={closeForm}
           onSaved={(saved, isNew) => {
             setEvents(prev => {
-              const next = isNew ? [...prev, saved] : prev.map(e => e.id === editId ? saved : e)
+              const next = isNew ? [...prev, saved] : prev.map(e => (e.id === editId ? saved : e))
               return next.sort((a, b) => a.date.localeCompare(b.date))
             })
-            showFlash(isNew ? 'Activiteit toegevoegd!' : 'Activiteit bijgewerkt!')
-            closeModal()
+            setToast({ text: isNew ? 'Activiteit toegevoegd.' : 'Activiteit bijgewerkt.', type: 'success' })
+            closeForm()
           }}
-          onDeleted={(id) => {
+          onDeleted={id => {
             setEvents(prev => prev.filter(e => e.id !== id))
-            showFlash('Activiteit verwijderd.')
-            closeModal()
+            setToast({ text: 'Activiteit verwijderd.', type: 'success' })
+            closeForm()
           }}
-        />
-      )}
-      {activeViewEvent && (
-        <EventDetailDialog
-          event={activeViewEvent}
-          todayMs={today.getTime()}
-          isPortal={true}
-          onClose={() => setActiveViewEvent(null)}
-          onEdit={
-            canEditViewEvent
-              ? () => {
-                  setEditId(activeViewEvent.id)
-                  setShowForm(true)
-                }
-              : undefined
-          }
         />
       )}
 
-      {/* Toast Notificatie (Portaalblauw) */}
       <PortaalToast toast={toast} onClose={() => setToast(null)} />
     </div>
+  )
+}
+
+/* ─── Detail van een activiteit ────────────────────────────────────────── */
+function ActivityDetail({ event, onClose, onEdit }: { event: CalendarEvent; onClose: () => void; onEdit?: () => void }) {
+  const info = getEventDateDetails(event)
+  const icon = getEventIcon(event)
+  const links = [
+    event.external_link_url && { href: event.external_link_url, icon: 'fa-solid fa-link', label: 'Link' },
+    event.document_url && { href: event.document_url, icon: 'fa-solid fa-file-lines', label: 'Document' },
+    event.facebook_event_url && { href: event.facebook_event_url, icon: 'fa-brands fa-facebook', label: 'Facebook-evenement' },
+  ].filter(Boolean) as { href: string; icon: string; label: string }[]
+
+  return (
+    <PortaalModal
+      title={<>{icon && <i className={`fa-solid ${icon}`} style={{ marginRight: 8, color: 'var(--p-navy-2)' }} />}{event.title}</>}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="p-modal-foot-spacer" />
+          <button type="button" className="p-btn p-btn--secondary" onClick={onClose}>Sluiten</button>
+          {onEdit && (
+            <button type="button" className="p-btn p-btn--primary" onClick={onEdit}>
+              <i className="fa-solid fa-pen" /> Bewerken
+            </button>
+          )}
+        </>
+      }
+    >
+      {event.banner_image && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={event.banner_image} alt="" style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 12 }} />
+      )}
+      <dl className="p-cal-detail">
+        <dt><i className="fa-regular fa-calendar" /> Wanneer</dt>
+        <dd>
+          {info.isMultiDay ? <>{info.startLine}<br />tot {info.endLine}</> : <>{info.singleDateStr}{info.timeStr ? `, ${info.timeStr}` : ''}</>}
+        </dd>
+        {event.location && (<><dt><i className="fa-solid fa-location-dot" /> Waar</dt><dd>{event.location}</dd></>)}
+        <dt><i className="fa-solid fa-users" /> Voor</dt>
+        <dd><AudienceDots tags={event.audience} /></dd>
+      </dl>
+      {event.description && <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>{event.description}</p>}
+      {links.length > 0 && (
+        <div className="p-row" style={{ flexWrap: 'wrap' }}>
+          {links.map(l => (
+            <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="p-btn p-btn--secondary p-btn--sm">
+              <i className={l.icon} /> {l.label}
+            </a>
+          ))}
+        </div>
+      )}
+    </PortaalModal>
   )
 }

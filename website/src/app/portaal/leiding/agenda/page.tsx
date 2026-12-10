@@ -3,7 +3,7 @@ import { requirePortalPage } from '@/lib/auth'
 import LeidingCalendar from '../../_components/LeidingCalendar'
 import { CalendarEvent } from '@/lib/types'
 
-export const metadata = { title: 'Kalender & activiteiten' }
+export const metadata = { title: 'Agenda' }
 
 export default async function FullAgendaPage() {
   // Rol komt uit de geverifieerde gebruiker (getUser), niet uit de cookie-sessie.
@@ -32,13 +32,11 @@ export default async function FullAgendaPage() {
     : tokenRow.leiding_ics_token) || ''
 
   return (
-    <div className="portaal-page-container portaal-agenda-page-container">
-      <LeidingCalendar
-        initialCalendar={calendarEvents}
-        canPublish={isGroepsleiding}
-        isGroepsleiding={isGroepsleiding}
-        icsToken={icsToken}
-      />
-    </div>
+    <LeidingCalendar
+      initialCalendar={calendarEvents}
+      canPublish={isGroepsleiding}
+      isGroepsleiding={isGroepsleiding}
+      icsToken={icsToken}
+    />
   )
 }
