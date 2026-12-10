@@ -15,10 +15,18 @@ export async function POST(req: NextRequest) {
     }
 
     const oldName = String(oldCategory).trim()
-    const newName = String(newCategory).trim()
+    const newName = String(newCategory).trim().slice(0, 80)
 
     if (oldName.toLowerCase() === 'groeps') {
       return NextResponse.json({ error: 'De categorie Groeps kan niet worden hernoemd.' }, { status: 400 })
+    }
+    if (oldName.toLowerCase() === 'algemeen') {
+      return NextResponse.json({ error: 'De categorie Algemeen kan niet worden hernoemd.' }, { status: 400 })
+    }
+    // 'Groeps' is enkel zichtbaar voor groepsleiding: een categorie daarnaar hernoemen
+    // zou de items voor gewone leiding verbergen.
+    if (newName.toLowerCase() === 'groeps') {
+      return NextResponse.json({ error: 'De naam Groeps is gereserveerd voor groepsleiding.' }, { status: 400 })
     }
 
     const admin = createAdminClient()

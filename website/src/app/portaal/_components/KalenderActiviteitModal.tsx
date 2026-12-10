@@ -5,6 +5,8 @@ import { CalendarEvent, AudienceTag } from '@/lib/types'
 import { AUDIENCE_TAGS, AUDIENCE_NAMEN, PORTAAL_AUDIENCE_KLEUREN } from '@/lib/constants'
 import { PRESET_EVENT_ICONS } from '@/lib/calendar'
 import { useScrollLock } from '@/lib/useScrollLock'
+import ConfirmDialog from './ConfirmDialog'
+import { toLocalDateStr } from './calendarDates'
 
 type FormState = {
   title: string; date: string; datum_tot: string; timeStart: string; timeEnd: string
@@ -63,6 +65,12 @@ export default function KalenderActiviteitModal({
   const [externalLinkOpen, setExternalLinkOpen] = useState(!!(editEvent?.external_link_url))
   const [documentOpen, setDocumentOpen] = useState(!!(editEvent?.document_url))
   const [isMeerdaags, setIsMeerdaags] = useState(!!(editEvent?.datum_tot))
+  const [confirmAction, setConfirmAction] = useState<'delete' | 'discard' | null>(null)
+
+  // Momentopname van het formulier bij openen: zo weten we of er onopgeslagen wijzigingen zijn.
+  const snapshot = JSON.stringify({ form, isMeerdaags, facebookLinkOpen, externalLinkOpen, documentOpen })
+  const [initialSnapshot] = useState(snapshot)
+  const isDirty = snapshot !== initialSnapshot
 
   useScrollLock(true)
 
@@ -115,6 +123,7 @@ export default function KalenderActiviteitModal({
     if (!form.date) errors.add('date')
     if (!form.timeStart && !form.timeEnd) errors.add('time')
     if (form.audience.length === 0) errors.add('audience')
+    if (isMeerdaags && form.date && form.datum_tot && form.datum_tot < form.date) errors.add('datum_tot')
     if (errors.size > 0) {
       setValidationErrors(errors)
       setActiveTab('basis') // Switch to basis tab to show validation error
@@ -130,32 +139,61 @@ export default function KalenderActiviteitModal({
       audience: form.audience, is_evenement: form.is_evenement,
       banner_image: form.banner_image || '',
       icon: form.icon || null,
-      facebook_event_url: form.facebook_event_url || '',
-      facebook_post_url: form.facebook_post_url || '',
-      external_link_url: form.external_link_url || '',
-      document_url: form.document_url || '',
+      // Een uitgevinkte optie wist de link (anders bleef de oude waarde gewoon bewaard).
+      facebook_event_url: facebookLinkOpen ? form.facebook_event_url.trim() : '',
+      facebook_post_url: facebookLinkOpen ? form.facebook_post_url.trim() : '',
+      external_link_url: externalLinkOpen ? form.external_link_url.trim() : '',
+      document_url: documentOpen ? form.document_url : '',
     }
     const isNew = !editEvent
     const url = editEvent ? `/api/admin/calendar/${editEvent.id}` : '/api/admin/calendar'
     const method = editEvent ? 'PATCH' : 'POST'
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-    if (res.ok) {
-      onSaved(await res.json(), isNew)
-    } else {
-      const err = await res.json().catch(() => ({}))
-      setFlash(err.error || 'Fout bij het opslaan.')
+    try {
+      const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      if (res.ok) {
+        onSaved(await res.json(), isNew)
+      } else {
+        const err = await res.json().catch(() => ({}))
+        setFlash(err.error || 'Fout bij het opslaan.')
+      }
+    } catch {
+      setFlash('Netwerkfout bij het opslaan.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   async function handleDelete() {
     if (!editEvent) return
+    setConfirmAction(null)
     setLoading(true)
-    const res = await fetch(`/api/admin/calendar/${editEvent.id}`, { method: 'DELETE' })
-    if (res.ok) { onDeleted?.(editEvent.id) }
-    else setFlash('Fout bij verwijderen.')
-    setLoading(false)
+    try {
+      const res = await fetch(`/api/admin/calendar/${editEvent.id}`, { method: 'DELETE' })
+      if (res.ok) { onDeleted?.(editEvent.id) }
+      else {
+        const err = await res.json().catch(() => ({}))
+        setFlash(err.error || 'Fout bij verwijderen.')
+      }
+    } catch {
+      setFlash('Netwerkfout bij verwijderen.')
+    } finally {
+      setLoading(false)
+    }
   }
+
+  // Klik naast het venster: zonder wijzigingen gewoon sluiten, anders eerst vragen.
+  function handleBackdropClick() {
+    if (isDirty) setConfirmAction('discard')
+    else onClose()
+  }
+
+  const validationMessage = (() => {
+    const missing = [...validationErrors].filter(f => f !== 'datum_tot')
+    const parts: string[] = []
+    if (missing.length > 0) parts.push('Vul a.u.b. alle verplichte velden met een * in (titel, datum, tijd en doelgroep).')
+    if (validationErrors.has('datum_tot')) parts.push('De einddatum mag niet vóór de startdatum liggen.')
+    return parts.join(' ')
+  })()
 
   const inputStyle = {
     width: '100%', padding: '10px 14px', border: '1.5px solid #D0DCEE', borderRadius: 10,
@@ -170,7 +208,7 @@ export default function KalenderActiviteitModal({
 
   return createPortal(
     <>
-      <div className="portaal-modal-overlay kalender-modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(22,37,68,0.55)', backdropFilter: 'blur(5px)', WebkitBackdropFilter: 'blur(5px)', zIndex: 3500 }} onClick={onClose} />
+      <div className="portaal-modal-overlay kalender-modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(22,37,68,0.55)', backdropFilter: 'blur(5px)', WebkitBackdropFilter: 'blur(5px)', zIndex: 3500 }} onClick={handleBackdropClick} />
       <div className="portaal-modal-overlay kalender-modal-overlay" style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 3700, padding: '36px 16px', pointerEvents: 'none' }}>
         <div style={{ pointerEvents: 'auto', width: '95%', maxWidth: 720, maxHeight: 'calc(100vh - 90px)', overflowY: 'auto', overflowX: 'hidden', background: '#fff', borderRadius: 20, padding: 32, boxShadow: '0 24px 60px rgba(0,0,0,0.22)', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
@@ -183,7 +221,7 @@ export default function KalenderActiviteitModal({
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               {editEvent && (
-                <button type="button" onClick={handleDelete}
+                <button type="button" onClick={() => setConfirmAction('delete')} disabled={loading}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: '#FFF5F5', border: '1.5px solid #E0C0C4', borderRadius: 10, color: '#B23A4D', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
                   <i className="fas fa-trash" style={{ fontSize: '.75rem' }}></i> Verwijderen
                 </button>
@@ -233,9 +271,11 @@ export default function KalenderActiviteitModal({
             </button>
           </div>
 
+          {/* flash wordt enkel voor fouten gebruikt → rode stijl */}
           {flash && (
-            <div style={{ background: '#EBF0F9', border: '1.5px solid #243B6B', color: '#162544', padding: '10px 14px', borderRadius: 10, fontWeight: 600, fontSize: '.9rem' }}>
-              {flash}
+            <div role="alert" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', padding: '10px 16px', borderRadius: 10, fontWeight: 700, fontSize: '.86rem', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <i className="fa-solid fa-circle-exclamation" style={{ color: '#EF4444', fontSize: '1rem' }} />
+              <span>{flash}</span>
             </div>
           )}
 
@@ -253,7 +293,7 @@ export default function KalenderActiviteitModal({
               gap: 10,
             }}>
               <i className="fa-solid fa-circle-exclamation" style={{ color: '#EF4444', fontSize: '1rem' }} />
-              <span>Vul a.u.b. alle verplichte velden met een * in (titel, datum, tijd en doelgroep).</span>
+              <span>{validationMessage}</span>
             </div>
           )}
 
@@ -292,7 +332,7 @@ export default function KalenderActiviteitModal({
                 {/* Date & Time */}
                 <div className="cal-modal-datetime-grid" style={{ display: 'grid', gap: 16 }}>
                   <div>
-                    <label style={labelStyle}>Tijdstip (van – tot)</label>
+                    <label style={labelStyle}>Tijdstip (van – tot) *</label>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', ...errorOutline('time') }}>
                       <input type="time" style={{ ...inputStyle, flex: 1 }} value={form.timeStart} onChange={e => setForm(p => ({ ...p, timeStart: e.target.value }))} />
                       <span style={{ color: '#666666', fontWeight: 600, fontSize: '.85rem', flexShrink: 0 }}>–</span>
@@ -309,13 +349,13 @@ export default function KalenderActiviteitModal({
                         <>
                           <span style={{ color: '#666666', fontWeight: 600, fontSize: '.85rem', flexShrink: 0 }}>–</span>
                           <div style={{ flex: 1 }}>
-                            <input type="date" style={{ ...inputStyle, width: '100%', background: '#fafaf8', fontSize: '.85rem' }} value={form.datum_tot} onChange={e => setForm(p => ({ ...p, datum_tot: e.target.value }))} />
+                            <input type="date" min={form.date || undefined} style={{ ...inputStyle, width: '100%', background: '#fafaf8', fontSize: '.85rem', ...errorOutline('datum_tot') }} value={form.datum_tot} onChange={e => setForm(p => ({ ...p, datum_tot: e.target.value }))} />
                           </div>
                           <button type="button" onClick={() => { setIsMeerdaags(false); setForm(p => ({ ...p, datum_tot: '' })) }} title="Einddatum verwijderen"
                             style={{ flexShrink: 0, background: 'none', border: 'none', color: '#999', cursor: 'pointer', fontSize: '1rem', padding: '0 4px' }}>×</button>
                         </>
                       ) : (
-                        <button type="button" onClick={() => { setIsMeerdaags(true); setForm(p => ({ ...p, datum_tot: p.date || new Date().toISOString().split('T')[0] })) }}
+                        <button type="button" onClick={() => { setIsMeerdaags(true); setForm(p => ({ ...p, datum_tot: p.date || toLocalDateStr(new Date()) })) }}
                           style={{ flexShrink: 0, background: 'none', border: 'none', color: '#243B6B', cursor: 'pointer', fontSize: '.75rem', fontWeight: 700, padding: '5px 8px', whiteSpace: 'nowrap', textDecoration: 'underline' }}>
                           + meerdaags
                         </button>
@@ -595,6 +635,26 @@ export default function KalenderActiviteitModal({
           </form>
         </div>
       </div>
+
+      {confirmAction === 'delete' && editEvent && (
+        <ConfirmDialog
+          title="Activiteit verwijderen"
+          message={`Wil je "${editEvent.title}" definitief verwijderen? Dit kan niet ongedaan worden gemaakt.`}
+          confirmLabel="Verwijderen"
+          onConfirm={handleDelete}
+          onCancel={() => setConfirmAction(null)}
+        />
+      )}
+      {confirmAction === 'discard' && (
+        <ConfirmDialog
+          title="Wijzigingen niet opgeslagen"
+          message="Je hebt wijzigingen die nog niet opgeslagen zijn. Wil je het venster sluiten zonder op te slaan?"
+          confirmLabel="Sluiten zonder opslaan"
+          cancelLabel="Verder bewerken"
+          onConfirm={() => { setConfirmAction(null); onClose() }}
+          onCancel={() => setConfirmAction(null)}
+        />
+      )}
     </>,
     document.body
   )

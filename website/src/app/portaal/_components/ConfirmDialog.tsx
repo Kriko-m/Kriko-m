@@ -1,7 +1,12 @@
 'use client'
 
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useScrollLock } from '@/lib/useScrollLock'
+
+// Boven alle portaalmodals (kalender/evenement: 3500–3700, .portaal-modal-overlay: 2000),
+// onder de toast (99999).
+const CONFIRM_Z_INDEX = 4000
 
 interface Props {
   title?: string
@@ -36,9 +41,13 @@ export default function ConfirmDialog({
     return () => document.removeEventListener('keydown', onKey)
   }, [onConfirm, handleCancel])
 
-  return (
+  if (typeof document === 'undefined') return null
+
+  // Via een portal op <body>: anders zit de dialoog vast in de stacking context van
+  // <main> (z-index 2) en valt hij onder de bovenbalk of onder een ander modaal venster.
+  return createPortal(
     <div
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: CONFIRM_Z_INDEX, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
       onClick={handleCancel}
     >
       <div
@@ -79,6 +88,7 @@ export default function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

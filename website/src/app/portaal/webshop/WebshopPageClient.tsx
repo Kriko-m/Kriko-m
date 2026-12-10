@@ -4,8 +4,17 @@ import { useState, useEffect, useCallback } from 'react'
 import { Settings } from '@/lib/types'
 import CopyButton from '@/components/CopyButton'
 import ConfirmDialog from '../_components/ConfirmDialog'
-import PortaalToast from '../_components/PortaalToast'
+import PortaalToast, { ToastState } from '../_components/PortaalToast'
 import { formatPrice } from '@/lib/utils'
+import {
+  type StockMap,
+  normalizeStock,
+  readStock,
+  changedStockKeys,
+  mergeStockEdits,
+  stockKeysForProduct,
+  DEFAULT_STOCK_KEY,
+} from '@/lib/shop-stock'
 
 interface OrderItem {
   name: string
@@ -39,7 +48,8 @@ interface ShopProduct {
   description?: string
   image?: string
   sort_order?: number
-  stock?: Record<string, number>
+  stock?: StockMap
+  active?: boolean
 }
 
 interface Props {
@@ -62,10 +72,30 @@ function getWhatsAppUrl(phone: string, orderRef?: string): string {
     : `Hallo! Ik contacteer je namens Scouts Kriko-M.`
   const encoded = encodeURIComponent(msg)
 
-  const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
-  return isMobile
-    ? `https://wa.me/${clean}?text=${encoded}`
-    : `https://web.whatsapp.com/send?phone=${clean}&text=${encoded}`
+  // Altijd wa.me: werkt op gsm (opent de app) én op computer (WhatsApp Desktop/Web).
+  // Geen detectie van het toestel tijdens het renderen: dat gaf een hydration mismatch
+  // waardoor gsm's de web.whatsapp.com-link van de server hielden.
+  return `https://wa.me/${clean}?text=${encoded}`
+}
+
+function sortShopProducts(list: ShopProduct[]): ShopProduct[] {
+  return [...list].sort((a, b) => {
+    const aIsBadge = a.category === 'kentekens'
+    const bIsBadge = b.category === 'kentekens'
+    if (aIsBadge !== bIsBadge) return aIsBadge ? 1 : -1
+    const diff = (a.sort_order ?? 0) - (b.sort_order ?? 0)
+    if (diff !== 0) return diff
+    return a.id.localeCompare(b.id)
+  })
+}
+
+/** Voorraad netjes maken (oude sleutels 'Standaard'/'-' → 'default'). */
+function withNormalizedStock(p: ShopProduct): ShopProduct {
+  return { ...p, stock: normalizeStock(p.stock) }
+}
+
+function stockBaselineFrom(list: ShopProduct[]): Record<string, StockMap> {
+  return Object.fromEntries(list.map(p => [p.id, normalizeStock(p.stock)]))
 }
 
 function normalizeStatus(status?: string): 'niet_betaald' | 'betaald' | 'afgehaald' {
@@ -94,18 +124,19 @@ export default function WebshopPageClient({
   const [bankIban, setBankIban] = useState(initialSettings?.bank_iban || 'BE59 7360 6413 2626')
   const [bankHolder, setBankHolder] = useState(initialSettings?.bank_holder || 'Scouts Kriko-M vzw')
   const [savingSettings, setSavingSettings] = useState(false)
-  const [flashMessage, setFlashMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [flashMessage, setFlashMessage] = useState<ToastState | null>(null)
 
   // Orders State (Direct geïnitialiseerd via SSR voor 0ms laadtijd!)
   const [orders, setOrders] = useState<AdminOrder[]>(initialOrders)
-  const [loadingOrders, setLoadingOrders] = useState(false)
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null)
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null)
   const [openStatusMenuId, setOpenStatusMenuId] = useState<string | null>(null)
 
   // Shop Products State (Direct geïnitialiseerd via SSR voor 0ms laadtijd!)
-  const [shopProducts, setShopProducts] = useState<ShopProduct[]>(initialShopProducts)
-  const [loadingShopProducts, setLoadingShopProducts] = useState(false)
+  const [shopProducts, setShopProducts] = useState<ShopProduct[]>(() => initialShopProducts.map(withNormalizedStock))
+  // Voorraad zoals ze in de database stond bij laden / laatste opslag. Het verschil met
+  // shopProducts[].stock = de wijzigingen die de beheerder nog niet opsloeg.
+  const [stockBaseline, setStockBaseline] = useState<Record<string, StockMap>>(() => stockBaselineFrom(initialShopProducts))
   const [selectedProductId, setSelectedProductId] = useState<string | null>(
     initialShopProducts.length > 0 ? initialShopProducts[0].id : null
   )
@@ -113,9 +144,9 @@ export default function WebshopPageClient({
   const [uploadingProductPhoto, setUploadingProductPhoto] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<{ title?: string; message: string; confirmLabel?: string; danger?: boolean; onConfirm: () => void } | null>(null)
 
-  const showNotification = useCallback((type: 'success' | 'error', text: string) => {
+  // PortaalToast laat de melding zelf verdwijnen: hier geen eigen timer (die wiste nieuwere meldingen).
+  const showNotification = useCallback((type: ToastState['type'], text: string) => {
     setFlashMessage({ type, text })
-    setTimeout(() => setFlashMessage(null), 4000)
   }, [])
 
   // Close open action menu or status menu on outside click
@@ -134,66 +165,26 @@ export default function WebshopPageClient({
     return () => window.removeEventListener('click', handleClickOutside)
   }, [openActionMenuId, openStatusMenuId])
 
-  const fetchOrders = useCallback(async () => {
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 8000)
-    try {
-      const res = await fetch('/api/admin/orders', { signal: controller.signal })
-      clearTimeout(timeoutId)
-      if (res.ok) {
-        const data = await res.json()
-        setOrders(data)
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        console.warn('Ophalen bestellingen time-out')
-      } else {
-        console.error('Fout bij ophalen bestellingen:', err)
-      }
-    } finally {
-      clearTimeout(timeoutId)
-      setLoadingOrders(false)
-    }
-  }, [])
+  // De server-componenten geven bestellingen en artikelen altijd mee (initialOrders /
+  // initialShopProducts); hier wordt enkel opnieuw opgehaald na een mislukte wijziging.
+  async function loadShopProductsFromServer(): Promise<ShopProduct[]> {
+    const res = await fetch('/api/admin/shop-products', { cache: 'no-store' })
+    if (!res.ok) throw new Error('Artikelen ophalen mislukt')
+    const data = await res.json()
+    if (!Array.isArray(data)) throw new Error('Artikelen ophalen mislukt')
+    return data as ShopProduct[]
+  }
 
-  const fetchShopProducts = useCallback(async () => {
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 8000)
+  async function reloadShopProducts() {
     try {
-      const res = await fetch('/api/admin/shop-products', { signal: controller.signal })
-      clearTimeout(timeoutId)
-      if (res.ok) {
-        const data = await res.json()
-        const sortedData = [...data].sort((a: ShopProduct, b: ShopProduct) => {
-          const aIsBadge = a.category === 'kentekens'
-          const bIsBadge = b.category === 'kentekens'
-          if (aIsBadge !== bIsBadge) return aIsBadge ? 1 : -1
-          const diff = (a.sort_order ?? 0) - (b.sort_order ?? 0)
-          if (diff !== 0) return diff
-          return a.id.localeCompare(b.id)
-        })
-        setShopProducts(sortedData)
-        if (sortedData.length > 0) {
-          setSelectedProductId(prev => prev ?? sortedData[0].id)
-        }
-      }
+      const fresh = sortShopProducts(await loadShopProductsFromServer())
+      setShopProducts(fresh.map(withNormalizedStock))
+      setStockBaseline(stockBaselineFrom(fresh))
+      if (fresh.length > 0) setSelectedProductId(prev => prev ?? fresh[0].id)
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        console.warn('Ophalen artikelen time-out')
-      } else {
-        console.error(err)
-      }
-    } finally {
-      clearTimeout(timeoutId)
-      setLoadingShopProducts(false)
+      console.error(err)
     }
-  }, [])
-
-  // Sync / refresh bij tabwissel
-  useEffect(() => {
-    if (activeTab === 'bestellingen' && orders.length === 0) fetchOrders()
-    if ((activeTab === 'artikelen' || activeTab === 'stock') && shopProducts.length === 0) fetchShopProducts()
-  }, [activeTab, orders.length, shopProducts.length, fetchOrders, fetchShopProducts])
+  }
 
   // Optimistic status update: UI verandert onmiddellijk (0ms), server update in de achtergrond
   async function handleStatusChange(orderId: string, newStatus: 'niet_betaald' | 'betaald' | 'afgehaald') {
@@ -300,15 +291,17 @@ export default function WebshopPageClient({
           description: productToSave.description,
           image: productToSave.image,
           sort_order: productToSave.sort_order,
-          stock: productToSave.stock,
+          // Geen `stock` meesturen: voorraad wordt enkel in de Voorraad-tab beheerd. Anders
+          // overschreef een artikel opslaan de voorraad die intussen afgetrokken werd.
         }),
       })
       if (!res.ok) {
-        const err = await res.json()
+        const err = await res.json().catch(() => ({}))
         throw new Error(err.error || 'Opslaan mislukt')
       }
-      const updatedProduct = await res.json()
-      setShopProducts(prev => prev.map(p => (p.id === updatedProduct.id ? updatedProduct : p)))
+      const updatedProduct = await res.json() as ShopProduct
+      setShopProducts(prev => prev.map(p => (p.id === updatedProduct.id ? withNormalizedStock(updatedProduct) : p)))
+      setStockBaseline(prev => ({ ...prev, [updatedProduct.id]: normalizeStock(updatedProduct.stock) }))
       showNotification('success', `Artikel "${productToSave.name}" opgeslagen!`)
     } catch (err: unknown) {
       showNotification('error', err instanceof Error ? err.message : 'Fout bij opslaan')
@@ -329,15 +322,57 @@ export default function WebshopPageClient({
           category: 'kledij',
           sizes: ['S', 'M', 'L', 'XL'],
           description: '',
+          // Nieuw artikel start verborgen: het verschijnt pas in de webwinkel als iemand
+          // het bewust zichtbaar zet (na naam, prijs, maten en foto invullen).
+          active: false,
         }),
       })
       if (!res.ok) throw new Error('Artikel aanmaken mislukt')
-      const newProduct = await res.json()
-      setShopProducts(prev => [newProduct, ...prev])
+      let newProduct = await res.json() as ShopProduct
+      if (newProduct.active !== false) {
+        // Vangnet zolang de API `active` bij aanmaken negeert: meteen verbergen.
+        const hideRes = await fetch('/api/admin/shop-products', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: newProduct.id, active: false }),
+        })
+        if (hideRes.ok) newProduct = await hideRes.json() as ShopProduct
+        else showNotification('error', 'Let op: het nieuwe artikel kon niet verborgen worden en staat zichtbaar in de webwinkel.')
+      }
+      setShopProducts(prev => [withNormalizedStock(newProduct), ...prev])
+      setStockBaseline(prev => ({ ...prev, [newProduct.id]: normalizeStock(newProduct.stock) }))
       setSelectedProductId(newProduct.id)
-      showNotification('success', 'Nieuw artikel toegevoegd!')
+      if (newProduct.active === false) {
+        showNotification('success', 'Nieuw artikel toegevoegd. Het is nog verborgen in de webwinkel: zet het zichtbaar zodra het klaar is.')
+      }
     } catch (err: unknown) {
       showNotification('error', err instanceof Error ? err.message : 'Fout bij toevoegen')
+    } finally {
+      setSavingProduct(false)
+    }
+  }
+
+  async function handleToggleActive(product: ShopProduct) {
+    const nextActive = product.active === false
+    setSavingProduct(true)
+    try {
+      const res = await fetch('/api/admin/shop-products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: product.id, active: nextActive }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || 'Wijzigen zichtbaarheid mislukt')
+      }
+      const updated = await res.json() as ShopProduct
+      // Enkel `active` overnemen: niet-opgeslagen tekstwijzigingen in de editor blijven staan.
+      setShopProducts(prev => prev.map(p => (p.id === product.id ? { ...p, active: updated.active } : p)))
+      showNotification('success', updated.active === false
+        ? `"${product.name}" is verborgen in de webwinkel.`
+        : `"${product.name}" staat nu zichtbaar in de webwinkel.`)
+    } catch (err: unknown) {
+      showNotification('error', err instanceof Error ? err.message : 'Fout bij wijzigen zichtbaarheid')
     } finally {
       setSavingProduct(false)
     }
@@ -451,34 +486,26 @@ export default function WebshopPageClient({
     })
 
     // Instant optimistic update in local state
-    setShopProducts(prev => {
-      const updated = prev.map(p => {
-        if (updatedOrderMap.has(p.id)) {
-          return { ...p, sort_order: updatedOrderMap.get(p.id)! }
-        }
-        return p
-      })
-      return updated.sort((a, b) => {
-        const aIsBadge = a.category === 'kentekens'
-        const bIsBadge = b.category === 'kentekens'
-        if (aIsBadge !== bIsBadge) return aIsBadge ? 1 : -1
-        const diff = (a.sort_order ?? 0) - (b.sort_order ?? 0)
-        if (diff !== 0) return diff
-        return a.id.localeCompare(b.id)
-      })
-    })
+    setShopProducts(prev => sortShopProducts(prev.map(p => {
+      if (updatedOrderMap.has(p.id)) {
+        return { ...p, sort_order: updatedOrderMap.get(p.id)! }
+      }
+      return p
+    })))
 
     try {
       if (updates.length > 0) {
-        await fetch('/api/admin/shop-products', {
+        const res = await fetch('/api/admin/shop-products', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(updates),
         })
+        if (!res.ok) throw new Error('Volgorde opslaan mislukt')
       }
     } catch (err) {
       console.error('Fout bij ordenen:', err)
-      fetchShopProducts()
+      showNotification('error', 'De nieuwe volgorde kon niet opgeslagen worden. De volgorde uit de database wordt opnieuw getoond.')
+      await reloadShopProducts()
     } finally {
       setMovingProductId(null)
     }
@@ -499,42 +526,105 @@ export default function WebshopPageClient({
     }))
   }
 
-  async function handleSaveStock(product: ShopProduct) {
-    setSavingStockId(product.id)
+  function isStockDirty(p: ShopProduct): boolean {
+    return changedStockKeys(stockBaseline[p.id] ?? {}, p.stock ?? {}).length > 0
+  }
+  const dirtyStockCount = shopProducts.filter(isStockDirty).length
+
+  /**
+   * Slaat de voorraad op van de gegeven artikels, maar enkel wat de beheerder wijzigde.
+   * Vlak voor het opslaan halen we de actuele voorraad op en tellen we de wijziging
+   * (nieuw − oorspronkelijk) daarbij op. Zo blijft een aftrek door een bestelling die
+   * intussen op "afgehaald" kwam behouden.
+   * Geeft terug hoeveel artikels opgeslagen werden en of er intussen iets veranderd was
+   * in de database (adjusted), of null bij een fout (de foutmelding is dan al getoond).
+   */
+  async function saveStockChanges(productIds: string[]): Promise<{ saved: number; adjusted: boolean } | null> {
+    const dirty = shopProducts.filter(p => productIds.includes(p.id) && isStockDirty(p))
+    if (dirty.length === 0) return { saved: 0, adjusted: false }
+
     try {
+      const fresh = await loadShopProductsFromServer()
+      const freshById = new Map(fresh.map(p => [p.id, p]))
+
+      const payload: { id: string; stock: StockMap }[] = []
+      let adjustedForServerChanges = false
+      for (const p of dirty) {
+        const server = freshById.get(p.id)
+        if (!server) continue // intussen verwijderd
+        const edited = normalizeStock(p.stock)
+        const merged = mergeStockEdits(server.stock, stockBaseline[p.id] ?? {}, edited)
+        if (changedStockKeys(edited, merged).length > 0) adjustedForServerChanges = true
+        payload.push({ id: p.id, stock: merged })
+      }
+      if (payload.length === 0) throw new Error('Deze artikels bestaan niet meer. Herlaad de pagina.')
+
       const res = await fetch('/api/admin/shop-products', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: product.id,
-          stock: product.stock || {},
-        }),
+        body: JSON.stringify(payload),
       })
-      if (!res.ok) throw new Error('Opslaan mislukt')
-      showNotification('success', `Voorraad voor "${product.name}" opgeslagen!`)
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || 'Opslaan voorraad mislukt')
+      }
+
+      // Lokale stand gelijkzetten met wat nu in de database staat. Artikels met wijzigingen
+      // die (nog) niet opgeslagen werden, houden hun wijzigingen.
+      const savedById = new Map(payload.map(u => [u.id, u.stock]))
+      const savedIds = new Set(savedById.keys())
+      const untouched = (p: ShopProduct) => !savedIds.has(p.id) && !isStockDirty(p)
+      setShopProducts(prev => prev.map(p => {
+        if (savedById.has(p.id)) return { ...p, stock: savedById.get(p.id) }
+        const server = freshById.get(p.id)
+        return server && untouched(p) ? { ...p, stock: normalizeStock(server.stock) } : p
+      }))
+      setStockBaseline(prev => {
+        const next = { ...prev }
+        for (const p of shopProducts) {
+          if (savedById.has(p.id)) next[p.id] = savedById.get(p.id)!
+          else if (freshById.has(p.id) && untouched(p)) next[p.id] = normalizeStock(freshById.get(p.id)!.stock)
+        }
+        return next
+      })
+
+      return { saved: payload.length, adjusted: adjustedForServerChanges }
     } catch (err: unknown) {
       showNotification('error', err instanceof Error ? err.message : 'Fout bij opslaan voorraad')
+      return null
+    }
+  }
+
+  const ADJUSTED_NOTE = ' Bestellingen die intussen afgehaald of teruggezet werden, zijn meegerekend.'
+
+  async function handleSaveStock(product: ShopProduct) {
+    if (!isStockDirty(product)) {
+      showNotification('info', `Geen wijzigingen in de voorraad van "${product.name}".`)
+      return
+    }
+    setSavingStockId(product.id)
+    try {
+      const result = await saveStockChanges([product.id])
+      if (result && result.saved > 0) {
+        showNotification('success', `Voorraad voor "${product.name}" opgeslagen!${result.adjusted ? ADJUSTED_NOTE : ''}`)
+      }
     } finally {
       setSavingStockId(null)
     }
   }
 
   async function handleSaveAllStock() {
+    if (dirtyStockCount === 0) {
+      showNotification('info', 'Er zijn geen voorraadwijzigingen om op te slaan.')
+      return
+    }
     setSavingAllStock(true)
     try {
-      const payload = shopProducts.map(p => ({
-        id: p.id,
-        stock: p.stock || {},
-      }))
-      const res = await fetch('/api/admin/shop-products', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (!res.ok) throw new Error('Opslaan mislukt')
-      showNotification('success', 'Alle voorraadwijzigingen zijn opgeslagen!')
-    } catch (err: unknown) {
-      showNotification('error', err instanceof Error ? err.message : 'Fout bij opslaan voorraad')
+      const result = await saveStockChanges(shopProducts.map(p => p.id))
+      if (result && result.saved > 0) {
+        const n = result.saved
+        showNotification('success', `Voorraad van ${n} ${n === 1 ? 'artikel' : 'artikels'} opgeslagen!${result.adjusted ? ADJUSTED_NOTE : ''}`)
+      }
     } finally {
       setSavingAllStock(false)
     }
@@ -1034,11 +1124,7 @@ export default function WebshopPageClient({
       {/* ======================================================== */}
       {activeTab === 'bestellingen' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 28, width: '100%' }}>
-          {loadingOrders ? (
-            <div style={{ backgroundColor: '#ffffff', borderRadius: 24, border: '1px solid #CBD5E1', padding: '40px 32px', textAlign: 'center', color: '#64748B', fontWeight: 600, boxShadow: '0 12px 32px rgba(0, 0, 0, 0.05)' }}>
-              <i className="fa-solid fa-spinner fa-spin" style={{ marginRight: 8 }}></i> Bestellingen laden…
-            </div>
-          ) : orders.length === 0 ? (
+          {orders.length === 0 ? (
             <div style={{ backgroundColor: '#ffffff', borderRadius: 24, border: '1px solid #CBD5E1', padding: '36px 32px', textAlign: 'center', color: '#64748B', boxShadow: '0 12px 32px rgba(0, 0, 0, 0.05)' }}>
               <strong style={{ display: 'block', fontSize: '1.05rem', color: '#162544', marginBottom: 6 }}>Er zijn nog geen bestellingen geplaatst.</strong>
               <span style={{ fontSize: '0.88rem' }}>Wanneer een koper een bestelling plaatst via de webshop, verschijnt deze hier direct in de lijst.</span>
@@ -1118,11 +1204,6 @@ export default function WebshopPageClient({
         {/* ======================================================== */}
         {activeTab === 'artikelen' && (
           <div>
-            {loadingShopProducts ? (
-              <div style={{ padding: 40, textAlign: 'center', color: '#64748B', fontWeight: 600 }}>
-                <i className="fa-solid fa-spinner fa-spin" style={{ marginRight: 8 }}></i> Producten laden…
-              </div>
-            ) : (
               <div className="portaal-shop-beheer-grid">
                 
                 {/* Left sidebar product list */}
@@ -1184,6 +1265,9 @@ export default function WebshopPageClient({
                             whiteSpace: 'nowrap',
                           }}
                         >
+                          {p.active === false && (
+                            <i className="fa-solid fa-eye-slash" title="Verborgen in de webwinkel" aria-label="Verborgen" style={{ marginRight: 6, opacity: 0.75 }} />
+                          )}
                           {p.name}
                         </button>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
@@ -1260,6 +1344,9 @@ export default function WebshopPageClient({
                             whiteSpace: 'nowrap',
                           }}
                         >
+                          {p.active === false && (
+                            <i className="fa-solid fa-eye-slash" title="Verborgen in de webwinkel" aria-label="Verborgen" style={{ marginRight: 6, opacity: 0.75 }} />
+                          )}
                           {p.name}
                         </button>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
@@ -1311,13 +1398,40 @@ export default function WebshopPageClient({
                   if (!product) return <div style={{ color: '#64748B', padding: 20 }}>Selecteer een artikel uit de lijst links.</div>
 
                   const isKenteken = product.category === 'kentekens'
+                  const isHidden = product.active === false
 
                   return (
                     <div style={{ backgroundColor: '#fff', borderRadius: 14, border: '1px solid #CBD5E1', padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E2E8F0', paddingBottom: 12 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', borderBottom: '1px solid #E2E8F0', paddingBottom: 12 }}>
                         <h4 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#162544', fontFamily: 'var(--font-heading, Nunito, sans-serif)' }}>
                           {product.name}
                         </h4>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        {/* Zichtbaarheid in de publieke webwinkel (kolom shop_products.active) */}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={!isHidden}
+                          onClick={() => handleToggleActive(product)}
+                          disabled={savingProduct}
+                          title={isHidden ? 'Klik om dit artikel in de webwinkel te tonen' : 'Klik om dit artikel te verbergen in de webwinkel'}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: 8,
+                            backgroundColor: isHidden ? '#F1F5F9' : '#EEF5F1',
+                            color: isHidden ? '#475569' : '#166534',
+                            border: `1px solid ${isHidden ? '#CBD5E1' : '#A7D3B5'}`,
+                            fontSize: '0.8rem',
+                            fontWeight: 800,
+                            cursor: savingProduct ? 'wait' : 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                        >
+                          <i className={`fa-solid ${isHidden ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                          <span>{isHidden ? 'Verborgen in webwinkel' : 'Zichtbaar in webwinkel'}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleProductDelete(product.id)}
@@ -1326,7 +1440,15 @@ export default function WebshopPageClient({
                           <i className="fa-solid fa-trash"></i>
                           <span>Verwijderen</span>
                         </button>
+                        </div>
                       </div>
+
+                      {isHidden && (
+                        <div style={{ backgroundColor: '#F8FAFC', border: '1px dashed #CBD5E1', borderRadius: 10, padding: '10px 14px', fontSize: '0.84rem', color: '#475569', display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <i className="fa-solid fa-circle-info" style={{ color: '#243B6B' }}></i>
+                          <span>Dit artikel is verborgen: ouders zien het niet in de webwinkel. Vul alles in, sla op en zet het daarna op &quot;Zichtbaar&quot;.</span>
+                        </div>
+                      )}
 
                       {/* Photo Preview & Upload */}
                       <div>
@@ -1495,7 +1617,6 @@ export default function WebshopPageClient({
                   )
                 })()}
               </div>
-            )}
           </div>
         )}
 
@@ -1504,11 +1625,7 @@ export default function WebshopPageClient({
         {/* ======================================================== */}
         {activeTab === 'stock' && (
           <div>
-            {loadingShopProducts ? (
-              <div style={{ padding: 40, textAlign: 'center', color: '#64748B', fontWeight: 600 }}>
-                <i className="fa-solid fa-spinner fa-spin" style={{ marginRight: 8 }}></i> Voorraad laden…
-              </div>
-            ) : (() => {
+            {(() => {
               const filteredStockProducts = shopProducts.filter(p => {
                 if (stockFilter === 'kledij' && p.category === 'kentekens') return false
                 if (stockFilter === 'kentekens' && p.category !== 'kentekens') return false
@@ -1606,7 +1723,7 @@ export default function WebshopPageClient({
                         type="button"
                         onClick={handleSaveAllStock}
                         disabled={savingAllStock}
-                        title="Sla alle voorraden in 1 keer op"
+                        title="Sla alle gewijzigde voorraden in 1 keer op"
                         style={{
                           padding: '7px 14px',
                           borderRadius: 8,
@@ -1623,7 +1740,7 @@ export default function WebshopPageClient({
                         }}
                       >
                         <i className={`fa-solid ${savingAllStock ? 'fa-spinner fa-spin' : 'fa-check-double'}`}></i>
-                        <span>{savingAllStock ? 'Opslaan…' : 'Alles Opslaan'}</span>
+                        <span>{savingAllStock ? 'Opslaan…' : dirtyStockCount > 0 ? `Alles Opslaan (${dirtyStockCount})` : 'Alles Opslaan'}</span>
                       </button>
                     </div>
                   </div>
@@ -1645,13 +1762,9 @@ export default function WebshopPageClient({
                     ) : (
                       filteredStockProducts.map(product => {
                         const isBadge = product.category === 'kentekens'
-                        const sizesList = isBadge
-                          ? ['default']
-                          : (Array.isArray(product.sizes) && product.sizes.length > 0)
-                          ? product.sizes
-                          : (typeof product.sizes === 'string' && product.sizes.trim())
-                          ? product.sizes.split(',').map(s => s.trim()).filter(Boolean)
-                          : ['Standaard']
+                        // Zelfde sleutelregel als de API die voorraad aftrekt (lib/shop-stock.ts)
+                        const sizesList = stockKeysForProduct(product.sizes, isBadge)
+                        const isDirty = isStockDirty(product)
 
                         return (
                           <div
@@ -1659,7 +1772,7 @@ export default function WebshopPageClient({
                             style={{
                               backgroundColor: '#FFFFFF',
                               borderRadius: 16,
-                              border: '1.5px solid #CBD5E1',
+                              border: `1.5px solid ${isDirty ? '#D97706' : '#CBD5E1'}`,
                               overflow: 'hidden',
                               display: 'flex',
                               flexDirection: 'column',
@@ -1727,6 +1840,11 @@ export default function WebshopPageClient({
                                 </h3>
                                 <div style={{ fontSize: '0.82rem', color: '#64748B', fontWeight: 600 }}>
                                   {formatPrice(product.price)}
+                                  {product.active === false && (
+                                    <span title="Verborgen in de webwinkel" style={{ marginLeft: 8, fontSize: '0.74rem', color: '#475569' }}>
+                                      <i className="fa-solid fa-eye-slash" style={{ marginRight: 4 }}></i>Verborgen
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -1734,8 +1852,8 @@ export default function WebshopPageClient({
                             {/* Maten & Aantallen: regeltje per regel */}
                             <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
                               {sizesList.map(sz => {
-                                const qty = typeof product.stock?.[sz] === 'number' ? product.stock[sz] : (Number(product.stock?.[sz]) || 0)
-                                const label = sz === 'default' ? 'Voorraad' : `Maat ${sz}`
+                                const qty = readStock(product.stock, sz)
+                                const label = sz === DEFAULT_STOCK_KEY ? 'Voorraad' : `Maat ${sz}`
                                 const isOutOfStock = qty === 0
                                 const isLowStock = qty > 0 && qty < 6
 
@@ -1855,7 +1973,7 @@ export default function WebshopPageClient({
                                 }}
                               >
                                 <i className={`fa-solid ${savingStockId === product.id ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`}></i>
-                                <span>{savingStockId === product.id ? 'Opslaan…' : 'Voorraad Opslaan'}</span>
+                                <span>{savingStockId === product.id ? 'Opslaan…' : isDirty ? 'Wijziging Opslaan' : 'Voorraad Opslaan'}</span>
                               </button>
                             </div>
                           </div>

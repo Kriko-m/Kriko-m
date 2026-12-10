@@ -24,12 +24,60 @@ const WERKJAAR_MAANDEN = [
 // EXACTLY 4 TAKKEN: Kapoenen, Welpen, Jonggivers, Givers
 const FOUR_TAKKEN = ['kapoenen', 'welpen', 'jonggivers', 'givers']
 
+/**
+ * Standaardjaar voor een gekozen Echo-maand: het jaar waarin die maand het dichtst bij
+ * vandaag ligt (tot 3 maanden terug, tot 8 maanden vooruit). In december 2026 wordt
+ * "Januari" dus 2027, terwijl een late upload van "November" 2026 blijft.
+ */
+function defaultEchoYear(month: number, now: Date = new Date()): number {
+  const year = now.getFullYear()
+  const diff = month - (now.getMonth() + 1)
+  if (diff < -3) return year + 1
+  if (diff > 8) return year - 1
+  return year
+}
+
 function formatFileSize(bytes?: number): string {
   if (!bytes || bytes <= 0) return ''
   if (bytes < 1024 * 1024) {
     return `${Math.round(bytes / 1024)} KB`
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+// Eén Echo-rij: een <div> met links een <a> (PDF) en rechts de knoppen.
+const ECHO_ROW_STYLE: React.CSSProperties = {
+  padding: '14px 16px',
+  borderRadius: 12,
+  background: '#F8FAF8',
+  border: '1px solid #E2E8F0',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 12,
+  transition: 'all 0.15s ease',
+}
+
+const ECHO_LINK_STYLE: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+  flexWrap: 'wrap',
+  flex: 1,
+  minWidth: 0,
+  textDecoration: 'none',
+  color: 'inherit',
+  cursor: 'pointer',
+}
+
+function highlightEchoRow(e: React.MouseEvent<HTMLDivElement>) {
+  e.currentTarget.style.background = '#F0F4FA'
+  e.currentTarget.style.borderColor = '#CBD5E1'
+}
+
+function unhighlightEchoRow(e: React.MouseEvent<HTMLDivElement>) {
+  e.currentTarget.style.background = '#F8FAF8'
+  e.currentTarget.style.borderColor = '#E2E8F0'
 }
 
 interface Props {
@@ -48,7 +96,7 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
   const currentYear = new Date().getFullYear()
   const currentMonth = new Date().getMonth() + 1
   const [uploadMonth, setUploadMonth] = useState<number>(currentMonth)
-  const [uploadYear, setUploadYear] = useState<number>(currentYear)
+  const [uploadYear, setUploadYear] = useState<number>(() => defaultEchoYear(currentMonth))
   const [echoDroppedFile, setEchoDroppedFile] = useState<File | null>(null)
   const [echoDragOver, setEchoDragOver] = useState(false)
   const echoFileInputRef = useRef<HTMLInputElement>(null)
@@ -110,7 +158,9 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
 
     if (alreadyExists) {
       const maandLabel = WERKJAAR_MAANDEN.find(m => m.monthNum === uploadMonth)?.label || uploadMonth
-      showUploadFlash(`Er bestaat al een Kriko Echo voor ${maandLabel} ${uploadYear}. Verwijder eerst de bestaande Echo.`, 'error')
+      showUploadFlash(isGroepsleiding
+        ? `Er bestaat al een Kriko Echo voor ${maandLabel} ${uploadYear}. Verwijder eerst de bestaande Echo.`
+        : `Er bestaat al een Kriko Echo voor ${maandLabel} ${uploadYear}. Vraag groepsleiding om de bestaande Echo te verwijderen.`, 'error')
       setLoading(false)
       return
     }
@@ -217,30 +267,38 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ approved: true }),
       })
-      const updated = await res.json()
+      const updated = await res.json().catch(() => null)
       if (res.ok && updated && !updated.error) {
         setEchos(prev => prev.map(e => e.id === id ? { ...e, approved: true } : e))
         showFlash('Echo goedgekeurd en gepubliceerd!')
       } else {
-        showFlash(updated?.error || 'Fout bij goedkeuren.')
+        showFlash(updated?.error || 'Fout bij goedkeuren.', 'error')
       }
     } catch (err) {
       console.error('Approve Echo error:', err)
-      showFlash('Netwerkfout bij goedkeuren.')
+      showFlash('Netwerkfout bij goedkeuren.', 'error')
     }
   }
 
+  // Verwijderen mag enkel groepsleiding (ook afgedwongen in de API).
   function handleDeleteEcho(id: string) {
+    if (!isGroepsleiding) return
     setConfirmDialog({
       message: 'Wil je deze Echo definitief verwijderen?',
       onConfirm: async () => {
         setConfirmDialog(null)
-        const res = await fetch(`/api/admin/echos/${id}`, { method: 'DELETE' })
-        if (res.ok) {
-          setEchos(prev => prev.filter(e => e.id !== id))
-          showFlash('Echo verwijderd.')
-        } else {
-          showFlash('Fout bij verwijderen.')
+        try {
+          const res = await fetch(`/api/admin/echos/${id}`, { method: 'DELETE' })
+          if (res.ok) {
+            setEchos(prev => prev.filter(e => e.id !== id))
+            showFlash('Echo verwijderd.')
+          } else {
+            const err = await res.json().catch(() => null)
+            showFlash(err?.error || 'Fout bij verwijderen.', 'error')
+          }
+        } catch (err) {
+          console.error('Delete Echo error:', err)
+          showFlash('Netwerkfout bij verwijderen.', 'error')
         }
       },
     })
@@ -404,7 +462,13 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                   </label>
                   <select
                     value={uploadMonth}
-                    onChange={(e) => setUploadMonth(Number(e.target.value))}
+                    onChange={(e) => {
+                      const month = Number(e.target.value)
+                      setUploadMonth(month)
+                      // Jaar volgt de maand (bv. Januari kiezen in december → volgend jaar);
+                      // daarna kan je het jaar nog altijd zelf aanpassen.
+                      setUploadYear(defaultEchoYear(month))
+                    }}
                     style={{
                       width: '100%',
                       padding: '12px 14px',
@@ -579,35 +643,14 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                   {activeTakUnapprovedEchos.map(echo => {
                     const pdfUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/echos/${echo.file_name}`
                     return (
-                      <a
+                      // Rij = <div>; enkel het linkerdeel is een link. Knoppen mogen niet in een <a>.
+                      <div
                         key={echo.id}
-                        href={pdfUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{
-                          padding: '14px 16px',
-                          borderRadius: 12,
-                          background: '#F8FAF8',
-                          border: '1px solid #E2E8F0',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 12,
-                          textDecoration: 'none',
-                          color: 'inherit',
-                          transition: 'all 0.15s ease',
-                          cursor: 'pointer',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.background = '#F0F4FA'
-                          e.currentTarget.style.borderColor = '#CBD5E1'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.background = '#F8FAF8'
-                          e.currentTarget.style.borderColor = '#E2E8F0'
-                        }}
+                        style={ECHO_ROW_STYLE}
+                        onMouseEnter={highlightEchoRow}
+                        onMouseLeave={unhighlightEchoRow}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <a href={pdfUrl} target="_blank" rel="noreferrer" style={ECHO_LINK_STYLE} title="PDF openen">
                           <i className="fa-solid fa-file-pdf" style={{ color: '#243B6B', fontSize: '1.4rem', flexShrink: 0 }}></i>
                           <strong style={{ fontSize: '1.02rem', color: '#162544', fontWeight: 700, textTransform: 'capitalize' }}>
                             {MAANDEN[echo.month]} {echo.year}
@@ -617,7 +660,7 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                               ({formatFileSize(echo.file_size)})
                             </span>
                           ) : null}
-                        </div>
+                        </a>
 
                         {isGroepsleiding ? (
                           /* Ultra-sleek Segmented Action Pill for Groepsleiding */
@@ -634,11 +677,7 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                           }}>
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                handleApproveEcho(echo.id)
-                              }}
+                              onClick={() => handleApproveEcho(echo.id)}
                               title="Goedkeuren"
                               aria-label="Goedkeuren"
                               style={{
@@ -674,11 +713,7 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
 
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                handleDeleteEcho(echo.id)
-                              }}
+                              onClick={() => handleDeleteEcho(echo.id)}
                               title="Wis"
                               aria-label="Wis"
                               style={{
@@ -712,7 +747,7 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                             </button>
                           </div>
                         ) : (
-                          /* Pending badge & Delete button for Regular Leiding */
+                          /* Gewone leiding: enkel het label. Verwijderen kan enkel groepsleiding. */
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span style={{
                               display: 'inline-flex',
@@ -729,48 +764,9 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                               <i className="fa-regular fa-clock" style={{ fontSize: '0.75rem' }}></i>
                               <span>In afwachting</span>
                             </span>
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                handleDeleteEcho(echo.id)
-                              }}
-                              title="Wis"
-                              aria-label="Wis"
-                              style={{
-                                width: 28,
-                                height: 28,
-                                borderRadius: '50%',
-                                background: '#FFFFFF',
-                                color: '#DC2626',
-                                border: '1.5px solid #CBD5E1',
-                                fontSize: '0.78rem',
-                                fontWeight: 800,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                transition: 'all 0.15s ease',
-                                flexShrink: 0,
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.background = '#DC2626'
-                                e.currentTarget.style.color = '#FFFFFF'
-                                e.currentTarget.style.borderColor = '#DC2626'
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.background = '#FFFFFF'
-                                e.currentTarget.style.color = '#DC2626'
-                                e.currentTarget.style.borderColor = '#CBD5E1'
-                              }}
-                            >
-                              <i className="fa-solid fa-xmark"></i>
-                            </button>
                           </div>
                         )}
-                      </a>
+                      </div>
                     )
                   })}
                 </div>
@@ -809,35 +805,13 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                 {takEchos.map(echo => {
                   const pdfUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/echos/${echo.file_name}`
                   return (
-                    <a
+                    <div
                       key={echo.id}
-                      href={pdfUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{
-                        padding: '14px 16px',
-                        borderRadius: 12,
-                        background: '#F8FAF8',
-                        border: '1px solid #E2E8F0',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        textDecoration: 'none',
-                        color: 'inherit',
-                        transition: 'all 0.15s ease',
-                        cursor: 'pointer',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.background = '#F0F4FA'
-                        e.currentTarget.style.borderColor = '#CBD5E1'
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.background = '#F8FAF8'
-                        e.currentTarget.style.borderColor = '#E2E8F0'
-                      }}
+                      style={ECHO_ROW_STYLE}
+                      onMouseEnter={highlightEchoRow}
+                      onMouseLeave={unhighlightEchoRow}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <a href={pdfUrl} target="_blank" rel="noreferrer" style={ECHO_LINK_STYLE} title="PDF openen">
                         <i className="fa-solid fa-file-pdf" style={{ color: '#243B6B', fontSize: '1.4rem', flexShrink: 0 }}></i>
                         <strong style={{ fontSize: '1.02rem', color: '#162544', fontWeight: 700, textTransform: 'capitalize' }}>
                           {MAANDEN[echo.month]} {echo.year}
@@ -847,16 +821,13 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                             ({formatFileSize(echo.file_size)})
                           </span>
                         ) : null}
-                      </div>
+                      </a>
 
-                      {/* Inverted Wis Button with Cross Icon */}
+                      {/* Wisknop: enkel groepsleiding (ook afgedwongen in de API) */}
+                      {isGroepsleiding && (
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          handleDeleteEcho(echo.id)
-                        }}
+                        onClick={() => handleDeleteEcho(echo.id)}
                         title="Wis"
                         aria-label="Wis"
                         style={{
@@ -888,7 +859,8 @@ export default function EchoManager({ initialEchos, isGroepsleiding = false }: P
                       >
                         <i className="fa-solid fa-xmark"></i>
                       </button>
-                    </a>
+                      )}
+                    </div>
                   )
                 })}
               </div>

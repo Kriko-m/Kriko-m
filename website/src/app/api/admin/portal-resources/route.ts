@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase'
 import { requireLeiding, requireGroepsleiding } from '@/lib/auth'
 
-import { PortalResource, DEFAULT_RESOURCES } from '@/lib/portal-resources'
+import type { PortalResource } from '@/lib/portal-resources'
 
+// Geeft de documenten & links terug zoals ze in de database staan. Een lege tabel blijft
+// leeg: vroeger werden de standaarddocumenten dan telkens opnieuw ingevoegd (ook nadat
+// groepsleiding ze bewust verwijderd had). Bij een databasefout: 500, geen nepdata.
 export async function GET() {
   const user = await requireLeiding()
   if (!user) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
@@ -19,37 +22,19 @@ export async function GET() {
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true })
 
-    if (!error && data && data.length > 0) {
-      const filtered = isGroepsleiding
-        ? (data as PortalResource[])
-        : (data as PortalResource[]).filter(r => (r.category || '').toLowerCase() !== 'groeps')
-      return NextResponse.json(filtered)
+    if (error) {
+      console.error('Error fetching portal_resources:', error)
+      return NextResponse.json({ error: 'Documenten ophalen mislukt' }, { status: 500 })
     }
 
-    // Auto-seed default resources into DB if empty
-    const seedItems = DEFAULT_RESOURCES.map(({ id: _id, ...rest }) => rest)
-    const { data: seededData, error: seedError } = await admin
-      .from('portal_resources')
-      .insert(seedItems)
-      .select()
-
-    if (!seedError && seededData && seededData.length > 0) {
-      const filtered = isGroepsleiding
-        ? (seededData as PortalResource[])
-        : (seededData as PortalResource[]).filter(r => (r.category || '').toLowerCase() !== 'groeps')
-      return NextResponse.json(filtered)
-    }
-
-    const defaultFiltered = isGroepsleiding
-      ? DEFAULT_RESOURCES
-      : DEFAULT_RESOURCES.filter(r => (r.category || '').toLowerCase() !== 'groeps')
-    return NextResponse.json(defaultFiltered)
+    const rows = (data ?? []) as PortalResource[]
+    const filtered = isGroepsleiding
+      ? rows
+      : rows.filter(r => (r.category || '').toLowerCase() !== 'groeps')
+    return NextResponse.json(filtered)
   } catch (err) {
     console.error('Error fetching portal_resources:', err)
-    const fallback = isGroepsleiding
-      ? DEFAULT_RESOURCES
-      : DEFAULT_RESOURCES.filter(r => (r.category || '').toLowerCase() !== 'groeps')
-    return NextResponse.json(fallback)
+    return NextResponse.json({ error: 'Documenten ophalen mislukt' }, { status: 500 })
   }
 }
 

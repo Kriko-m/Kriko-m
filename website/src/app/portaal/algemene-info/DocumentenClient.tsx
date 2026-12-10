@@ -2,13 +2,28 @@
 
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { useRouter } from 'next/navigation'
 import { PortalResource } from '@/lib/types'
 import ConfirmDialog from '../_components/ConfirmDialog'
+import PortaalToast, { ToastState } from '../_components/PortaalToast'
 
-const DEFAULT_CATEGORIES = [
-  'Algemeen',
-]
+// Categorieën bestaan enkel als waarde van `portal_resources.category`: een categorie
+// is zichtbaar zolang er een item in zit. Uitzonderingen die altijd getoond worden:
+//   - 'Algemeen': hier komen items van een verwijderde categorie terecht
+//   - 'Groeps'  : enkel voor groepsleiding (afgeschermd in de pagina en de API)
+// Beide kunnen niet hernoemd of verwijderd worden, en geen categorie mag 'Groeps' heten
+// (anders zou gewone leiding die items plots niet meer zien).
+const GENERAL_CATEGORY = 'Algemeen'
+const GROEPS_CATEGORY = 'Groeps'
+
+function isReservedCategory(name: string): boolean {
+  const n = name.trim().toLowerCase()
+  return n === GENERAL_CATEGORY.toLowerCase() || n === GROEPS_CATEGORY.toLowerCase()
+}
+
+async function readError(res: Response, fallback: string): Promise<string> {
+  const data = await res.json().catch(() => null)
+  return (data && typeof data.error === 'string' && data.error) || fallback
+}
 
 interface Props {
   initialResources: PortalResource[]
@@ -347,10 +362,17 @@ function CategoryModal({
   onClose: () => void
 }) {
   const [name, setName] = useState(oldName || '')
+  const [error, setError] = useState('')
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (name.trim()) onSave(name.trim())
+    const trimmed = name.trim()
+    if (!trimmed) return
+    if (trimmed.toLowerCase() === GROEPS_CATEGORY.toLowerCase()) {
+      setError(`"${GROEPS_CATEGORY}" is gereserveerd voor groepsleiding. Kies een andere naam.`)
+      return
+    }
+    onSave(trimmed)
   }
 
   return (
@@ -366,8 +388,18 @@ function CategoryModal({
           <div className="portaal-modal-body" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label" style={{ fontWeight: 700, color: '#1E293B', fontSize: '.88rem', marginBottom: 6, display: 'block' }}>Categorienaam *</label>
-              <input type="text" className="form-control" value={name} onChange={e => setName(e.target.value)} required placeholder="Bijv. Kampen, Spellen, Algemeen..." style={{ borderRadius: 10, padding: '10px 14px', border: '1px solid #CBD5E1' }} />
+              <input type="text" className="form-control" value={name} onChange={e => { setName(e.target.value); setError('') }} required maxLength={80} placeholder="Bijv. Kampen, Spellen, Financieel..." style={{ borderRadius: 10, padding: '10px 14px', border: '1px solid #CBD5E1' }} />
             </div>
+            {error && (
+              <div role="alert" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', padding: '8px 12px', borderRadius: 10, fontSize: '.84rem', fontWeight: 700 }}>
+                {error}
+              </div>
+            )}
+            {!oldName && (
+              <p style={{ margin: 0, fontSize: '.8rem', color: '#64748B' }}>
+                Een categorie wordt bewaard zodra er een item in staat.
+              </p>
+            )}
           </div>
           <div className="portaal-modal-footer" style={{ padding: '16px 24px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             {oldName ? (
@@ -385,61 +417,56 @@ function CategoryModal({
 }
 
 export default function DocumentenClient({ initialResources, isGroepsleiding }: Props) {
-  const router = useRouter()
   const [resources, setResources] = useState<PortalResource[]>(initialResources)
   const [editMode, setEditMode] = useState(false)
   const [mounted, setMounted] = useState(false)
+  const [toast, setToast] = useState<ToastState | null>(null)
 
   useEffect(() => {
     setMounted(true)
+    // Opruimen: vroeger werden verwijderde categorieën per browser hier bewaard.
+    try { localStorage.removeItem('kriko_deleted_categories') } catch {}
   }, [])
 
   // Modal States
   const [itemModalOpen, setItemModalOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<PortalResource | null>(null)
-  const [defaultCatForNewItem, setDefaultCatForNewItem] = useState<string>('Algemeen')
+  const [defaultCatForNewItem, setDefaultCatForNewItem] = useState<string>(GENERAL_CATEGORY)
 
   const [categoryModalOpen, setCategoryModalOpen] = useState(false)
   const [editingCategoryOldName, setEditingCategoryOldName] = useState<string | null>(null)
 
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [savingItem, setSavingItem] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void } | null>(null)
 
-  const [userCreatedCategories, setUserCreatedCategories] = useState<string[]>([])
-  const [removedCategories, setRemovedCategories] = useState<string[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('kriko_deleted_categories')
-        return saved ? JSON.parse(saved) : []
-      } catch {
-        return []
-      }
-    }
-    return []
-  })
+  // Nieuwe, nog lege categorieën: enkel in deze sessie (een categorie wordt pas bewaard
+  // als er een item in staat). Bewust NIET in localStorage: alles komt van de server.
+  const [newEmptyCategories, setNewEmptyCategories] = useState<string[]>([])
+
+  function notify(type: ToastState['type'], text: string) {
+    setToast({ type, text })
+  }
 
   const visibleResources = isGroepsleiding
     ? resources
-    : resources.filter(r => (r.category || '').toLowerCase() !== 'groeps')
+    : resources.filter(r => (r.category || '').toLowerCase() !== GROEPS_CATEGORY.toLowerCase())
 
-  const existingCategories = Array.from(new Set(visibleResources.map(r => r.category || 'Algemeen')))
-    .filter(c => isGroepsleiding || c.toLowerCase() !== 'groeps')
-
-  const filteredUserCategories = userCreatedCategories
-    .filter(c => isGroepsleiding || c.toLowerCase() !== 'groeps')
+  // Exact de waarde uit de database (de API's hernoemen/verwijderen met een exacte match).
+  const categoryOf = (r: PortalResource) => r.category || GENERAL_CATEGORY
 
   const nonGroepsCategories = Array.from(new Set([
-    ...DEFAULT_CATEGORIES.filter(c => c.toLowerCase() !== 'groeps'),
-    ...existingCategories.filter(c => c.toLowerCase() !== 'groeps'),
-    ...filteredUserCategories.filter(c => c.toLowerCase() !== 'groeps'),
-  ])).filter(cat => !removedCategories.includes(cat))
+    GENERAL_CATEGORY,
+    ...visibleResources.map(categoryOf),
+    ...newEmptyCategories,
+  ])).filter(c => c.toLowerCase() !== GROEPS_CATEGORY.toLowerCase())
 
   const allCategoriesList = isGroepsleiding
-    ? ['Groeps', ...nonGroepsCategories]
+    ? [GROEPS_CATEGORY, ...nonGroepsCategories]
     : nonGroepsCategories
 
   const categoriesMap = allCategoriesList.reduce((acc, cat) => {
-    acc[cat] = visibleResources.filter(r => (r.category || 'Algemeen') === cat)
+    acc[cat] = visibleResources.filter(r => categoryOf(r) === cat)
     return acc
   }, {} as Record<string, PortalResource[]>)
 
@@ -447,7 +474,7 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
 
   function openNewItemModal(cat?: string) {
     setEditingItem(null)
-    setDefaultCatForNewItem(cat || 'Algemeen')
+    setDefaultCatForNewItem(cat || GENERAL_CATEGORY)
     setItemModalOpen(true)
   }
 
@@ -462,39 +489,49 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
   }
 
   function openEditCategoryModal(oldName: string) {
+    if (isReservedCategory(oldName)) return
     setEditingCategoryOldName(oldName)
     setCategoryModalOpen(true)
   }
 
   async function handleSaveItem(formData: Partial<PortalResource>) {
+    if (savingItem) return
+    setSavingItem(true)
     try {
       const payload = {
         type: editingItem?.type || 'document',
         ...formData,
       }
-      let res
-      if (editingItem) {
-        res = await fetch(`/api/admin/portal-resources/${editingItem.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-      } else {
-        res = await fetch('/api/admin/portal-resources', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
+      const res = editingItem
+        ? await fetch(`/api/admin/portal-resources/${editingItem.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          })
+        : await fetch('/api/admin/portal-resources', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          })
+
+      if (!res.ok) {
+        notify('error', await readError(res, 'Opslaan mislukt. Probeer het opnieuw.'))
+        return
       }
 
-      if (res.ok) {
-        setItemModalOpen(false)
-        router.refresh()
-        const refreshed = await fetch('/api/admin/portal-resources').then(r => r.json()).catch(() => null)
-        if (refreshed && Array.isArray(refreshed)) setResources(refreshed)
-      }
+      const saved = await res.json() as PortalResource
+      setResources(prev => editingItem
+        ? prev.map(r => (r.id === saved.id ? saved : r))
+        : [...prev, saved])
+      // De categorie heeft nu een item en komt dus van de server.
+      setNewEmptyCategories(prev => prev.filter(c => c !== categoryOf(saved)))
+      setItemModalOpen(false)
+      notify('success', editingItem ? `"${saved.label}" bijgewerkt.` : `"${saved.label}" toegevoegd.`)
     } catch (err) {
       console.error(err)
+      notify('error', 'Netwerkfout bij opslaan. Probeer het opnieuw.')
+    } finally {
+      setSavingItem(false)
     }
   }
 
@@ -506,11 +543,15 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
         setDeletingId(item.id)
         try {
           const res = await fetch(`/api/admin/portal-resources/${item.id}`, { method: 'DELETE' })
-          if (res.ok) {
-            setResources(prev => prev.filter(r => r.id !== item.id))
+          if (!res.ok) {
+            notify('error', await readError(res, 'Verwijderen mislukt.'))
+            return
           }
+          setResources(prev => prev.filter(r => r.id !== item.id))
+          notify('success', `"${item.label}" verwijderd.`)
         } catch (err) {
           console.error(err)
+          notify('error', 'Netwerkfout bij verwijderen.')
         } finally {
           setDeletingId(null)
         }
@@ -519,43 +560,59 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
   }
 
   async function handleSaveCategory(name: string) {
+    // Bestaat de categorie al (hoofdletters negeren)? Dan die naam gebruiken.
+    const existing = allCategoriesList.find(c => c.toLowerCase() === name.toLowerCase())
+
     if (editingCategoryOldName) {
       const oldName = editingCategoryOldName
+      const newName = existing ?? name
+      if (newName === oldName) {
+        setCategoryModalOpen(false)
+        return
+      }
       try {
         const res = await fetch('/api/admin/portal-resources/rename-category', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ oldCategory: oldName, newCategory: name }),
+          body: JSON.stringify({ oldCategory: oldName, newCategory: newName }),
         })
-        if (res.ok) {
-          setResources(prev => prev.map(r => (r.category || 'Algemeen') === oldName ? { ...r, category: name } : r))
-          setUserCreatedCategories(prev => prev.map(c => c === oldName ? name : c))
-          setRemovedCategories(prev => {
-            const next = Array.from(new Set([...prev, oldName])).filter(c => c !== name)
-            try { localStorage.setItem('kriko_deleted_categories', JSON.stringify(next)) } catch {}
-            return next
-          })
+        if (!res.ok) {
+          notify('error', await readError(res, 'Hernoemen mislukt.'))
+          return
         }
+        setResources(prev => prev.map(r => (categoryOf(r) === oldName ? { ...r, category: newName } : r)))
+        setNewEmptyCategories(prev => prev.map(c => (c === oldName ? newName : c)))
+        setCategoryModalOpen(false)
+        notify('success', `Categorie "${oldName}" hernoemd naar "${newName}".`)
       } catch (err) {
         console.error(err)
+        notify('error', 'Netwerkfout bij hernoemen.')
       }
+      return
+    }
+
+    if (existing) {
+      notify('info', `De categorie "${existing}" bestaat al.`)
     } else {
-      if (!allCategoriesList.includes(name)) {
-        setUserCreatedCategories(prev => [...prev, name])
-      }
-      setRemovedCategories(prev => {
-        const next = prev.filter(c => c !== name)
-        try { localStorage.setItem('kriko_deleted_categories', JSON.stringify(next)) } catch {}
-        return next
-      })
+      setNewEmptyCategories(prev => [...prev, name])
+      notify('success', `Categorie "${name}" aangemaakt. Voeg er een item aan toe om ze te bewaren.`)
     }
     setCategoryModalOpen(false)
   }
 
-  async function handleDeleteCategory(name: string) {
+  function handleDeleteCategory(name: string) {
+    if (isReservedCategory(name)) return
     setCategoryModalOpen(false)
+
+    // Nog lege categorie (enkel lokaal): gewoon weghalen.
+    if (!resources.some(r => categoryOf(r) === name)) {
+      setNewEmptyCategories(prev => prev.filter(c => c !== name))
+      notify('success', `Categorie "${name}" verwijderd.`)
+      return
+    }
+
     setConfirmDialog({
-      message: `Weet je zeker dat je de categorie "${name}" wilt verwijderen? Geassocieerde items worden verplaatst naar "Algemeen".`,
+      message: `Weet je zeker dat je de categorie "${name}" wilt verwijderen? De items erin worden verplaatst naar "${GENERAL_CATEGORY}".`,
       onConfirm: async () => {
         setConfirmDialog(null)
         try {
@@ -564,17 +621,16 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ category: name }),
           })
-          if (res.ok) {
-            setResources(prev => prev.map(r => (r.category || 'Algemeen') === name ? { ...r, category: 'Algemeen' } : r))
-            setUserCreatedCategories(prev => prev.filter(c => c !== name))
-            setRemovedCategories(prev => {
-              const next = Array.from(new Set([...prev, name]))
-              try { localStorage.setItem('kriko_deleted_categories', JSON.stringify(next)) } catch {}
-              return next
-            })
+          if (!res.ok) {
+            notify('error', await readError(res, 'Categorie verwijderen mislukt.'))
+            return
           }
+          setResources(prev => prev.map(r => (categoryOf(r) === name ? { ...r, category: GENERAL_CATEGORY } : r)))
+          setNewEmptyCategories(prev => prev.filter(c => c !== name))
+          notify('success', `Categorie "${name}" verwijderd. De items staan nu onder "${GENERAL_CATEGORY}".`)
         } catch (err) {
           console.error(err)
+          notify('error', 'Netwerkfout bij verwijderen van de categorie.')
         }
       },
     })
@@ -733,7 +789,8 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
                   {catName}
                 </h2>
 
-                {showEditControls && !isGroepsSection && (
+                {/* 'Algemeen' en 'Groeps' kunnen niet hernoemd of verwijderd worden */}
+                {showEditControls && !isReservedCategory(catName) && (
                   <button
                     onClick={() => openEditCategoryModal(catName)}
                     title="Categorie bewerken"
@@ -756,7 +813,9 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
                 <div style={{ color: '#666666', fontSize: '0.86rem', fontStyle: 'italic' }}>
                   {isGroepsSection
                     ? 'Nog geen documenten of links voor groepsleiding.'
-                    : 'Nog geen documenten in deze categorie.'}
+                    : newEmptyCategories.includes(catName)
+                      ? 'Nog geen documenten in deze categorie. Voeg een item toe, anders verdwijnt de categorie als je de pagina herlaadt.'
+                      : 'Nog geen documenten in deze categorie.'}
                 </div>
               ) : (
                 <div style={{
@@ -831,6 +890,8 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
           onCancel={() => setConfirmDialog(null)}
         />
       )}
+
+      <PortaalToast toast={toast} onClose={() => setToast(null)} />
     </div>
   )
 }

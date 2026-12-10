@@ -22,7 +22,7 @@ export default function PortaalLayoutClient({ children, naam, role, settings }: 
   }, [])
 
   const showNav = pathname !== '/portaal' && pathname !== '/portaal/'
-  const isHomePage = pathname === '/portaal/home' || pathname === '/portaal/leiding' || pathname === '/portaal/home/' || pathname === '/portaal/leiding/'
+  const isHomePage = pathname === '/portaal/home' || pathname === '/portaal/home/'
 
   const homeBgUrl = settings?.home_leiding_foto || '/images/leiding_25-26.jpg'
 
@@ -50,7 +50,11 @@ export default function PortaalLayoutClient({ children, naam, role, settings }: 
   useEffect(() => {
     if (!showNav) return
 
+    // Vangnet voor gewone <a href="/portaal/..."> zonder <Link>: navigeer client-side met
+    // laadscherm. Een <Link> doet zelf al preventDefault() en navigeert zelf (het laadscherm
+    // komt dan uit portaal/loading.tsx). Die klik hier nog eens pushen gaf 2 navigaties.
     const handleGlobalClick = (e: MouseEvent) => {
+      if (e.defaultPrevented) return
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
 
       const anchor = (e.target as HTMLElement).closest('a')

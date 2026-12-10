@@ -18,6 +18,10 @@ export async function POST(req: NextRequest) {
     if (catName.toLowerCase() === 'groeps') {
       return NextResponse.json({ error: 'De categorie Groeps kan niet worden verwijderd.' }, { status: 400 })
     }
+    // Items van een verwijderde categorie gaan naar 'Algemeen': die zelf kan dus niet weg.
+    if (catName.toLowerCase() === 'algemeen') {
+      return NextResponse.json({ error: 'De categorie Algemeen kan niet worden verwijderd.' }, { status: 400 })
+    }
     const admin = createAdminClient()
 
     // Move resources associated with this category to 'Algemeen'
