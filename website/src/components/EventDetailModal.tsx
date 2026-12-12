@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { createPortal } from 'react-dom'
 import { CalendarEvent } from '@/lib/types'
 import { useScrollLock } from '@/lib/useScrollLock'
@@ -203,9 +204,19 @@ export function EventDetailDialog({ event, todayMs: _todayMs, onClose, onEdit, i
             </div>
 
             {/* Main Action Buttons */}
-            {(event.external_link_url || event.document_url || event.facebook_event_url) && (
+            {(event.registration_links?.length || event.external_link_url || event.document_url || event.facebook_event_url) && (
               <div className="cal-modal-action-row">
-                {event.external_link_url && (
+                {event.registration_links?.map(link => (
+                  <Link
+                    key={link.slug}
+                    href={`/evenementen/${link.slug}`}
+                    className="btn btn-primary cal-modal-action-btn"
+                  >
+                    <i className="fa-solid fa-pen-to-square"></i>{' '}
+                    {(event.registration_links?.length ?? 0) > 1 ? link.title : 'Inschrijven'}
+                  </Link>
+                ))}
+                {!event.registration_links?.length && event.external_link_url && (
                   <a
                     href={event.external_link_url}
                     target="_blank"
@@ -434,7 +445,7 @@ export default function UpcomingEvent({
         {showFooter && (
           <div className="event-card-v2-footer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              {event.external_link_url && (
+              {(event.registration_links?.length || event.external_link_url) && (
                 <span className="event-card-v2-btn-pill">
                   <i className="fa-solid fa-pen-to-square"></i> Inschrijven
                 </span>

@@ -1,5 +1,7 @@
 import { unstable_cache } from 'next/cache'
 import { createAdminClient } from './supabase'
+import { fetchOpenRegistrationLinks } from './evenementen-db'
+import { todayInBrussels } from './evenementen'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function normalizeSettings(data: any): any {
@@ -74,24 +76,36 @@ export const getAllCalendarEvents = unstable_cache(
 )
 
 // Enkel publieke events (audience bevat 'groep') — de oudercalender. Voor de
-// publieke site en de publieke ICS-feed.
+// publieke site en de publieke ICS-feed. Events met een open inschrijfformulier
+// krijgen registration_links (knop "Inschrijven" naar /evenementen/<slug>).
 export const getPublicCalendarEvents = unstable_cache(
   async () => {
     try {
       const supabase = createAdminClient()
-      const { data } = await supabase
-        .from('calendar')
-        .select('*')
-        .contains('audience', ['groep'])
-        .order('date', { ascending: true })
-      return data ?? []
+      const [{ data }, links] = await Promise.all([
+        supabase
+          .from('calendar')
+          .select('*')
+          .contains('audience', ['groep'])
+          .order('date', { ascending: true }),
+        fetchOpenRegistrationLinks(),
+      ])
+      const today = todayInBrussels()
+      const byEvent = new Map<string, { slug: string; title: string }[]>()
+      for (const l of links) {
+        if (l.closes_on && l.closes_on < today) continue
+        const list = byEvent.get(l.calendar_id) ?? []
+        list.push({ slug: l.slug, title: l.title })
+        byEvent.set(l.calendar_id, list)
+      }
+      return (data ?? []).map(ev => (byEvent.has(ev.id) ? { ...ev, registration_links: byEvent.get(ev.id) } : ev))
     } catch (err) {
       console.error('getPublicCalendarEvents exception:', err)
       return []
     }
   },
   ['calendar-public-cache'],
-  { revalidate: 86400, tags: ['calendar'] }
+  { revalidate: 86400, tags: ['calendar', 'event-forms'] }
 )
 
 // Geheim token voor de private leiding-ICS-feed (ongecachet — beveiligingswaarde).

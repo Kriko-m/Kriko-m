@@ -20,15 +20,20 @@ group's communication channels.
    pickup at the uniformverantwoordelijke.
 5. Verhuur: info about renting the lokaal; requests currently go via Kampas.be / verhuur@kriko-m.be.
 6. Portaal: leiding manage kalender, Kriko Echo, documenten, webshop (products, stock, orders) and site content.
+7. Evenementen: in-house inschrijvingen for the group's own events (BBQ, Bidongfeesten, Kubb-toernooi), built per
+   event in the portaal (form builder, list, Excel export, live Google Sheet via `IMPORTDATA`).
 
 **Do NOT (re-)introduce**
-- **No kamp/weekend RSVP or registrations** — handled via S&G Groepsadmin and leiding emails.
+- **No kamp/weekend RSVP or registrations** — handled via S&G Groepsadmin and leiding emails. The only
+  registrations on the site are the evenementen forms (food/drink orders for public group events, §7b).
 - **No parent accounts / parent login** — login is leiding-only; webshop checkout is accountless.
 - **No medical fiches or S&G member data** — that stays in S&G Groepsadmin.
 - **No online payment gateways** (Mollie, Stripe, cards). Allowed payments, webshop and lidgeld:
   - bank transfer to `BE59 7360 6413 2626` with a **free reference** = the order number `KM-0001`
     (not a `+++…+++` structured reference), matched manually in KBC;
   - **cash or Payconiq at pickup** (webshop only, `payment_method = 'cash'`).
+  - Evenementen: transfer to the IBAN set per form (in practice `BE28 7370 2296 7320`) with free reference
+    `PREFIX-001` (e.g. `BBQ27-042`), or cash/Payconiq at the kassa on the day.
 
 **Planned, not built:** in-house verhuur in the portaal (availability + requests), with Kampas.be kept only as a
 listing that points to kriko-m.be. Don't block this work because older docs said "redirect to Kampas".
@@ -52,26 +57,33 @@ listing that points to kriko-m.be. Don't block this work because older docs said
   role with `lib/auth.ts` and then use the service-role client. Never send the service-role key or whole
   `settings` rows to client components.
 - **Tables:** `settings` (one row: site facts, takken/leiding JSONB, ICS tokens, …), `site_content` (live-edited
-  texts/photos), `calendar`, `echos`, `shop_products`, `orders`, `portal_resources`. Exact schema: `supabase/schema.sql`.
+  texts/photos), `calendar`, `echos`, `shop_products`, `orders`, `portal_resources`, `event_forms`,
+  `event_registrations`. Exact schema: `supabase/schema.sql`.
 - **Live bewerken:** groepsleiding edits texts/photos on the public site itself (`?edit=true`,
   `components/editing/*`, stored in `site_content`).
 - **Mail** (`lib/email.ts`): order confirmation to the customer, notifications to webshop/financial, contact form.
 
 ## 4. Accounts & roles
 
-Three **shared** portaal accounts — leiding@, groepsleiding@ and webshop@kriko-m.be — each with one password.
-The role is `app_metadata.role` (`leiding` | `groepsleiding` | `webshop`; `admin` = same rights as groepsleiding).
-Guards in `src/lib/auth.ts`: `requireLeiding()` (all four), `requireWebshop()` (webshop, groepsleiding, admin),
-`requireGroepsleiding()` (groepsleiding, admin). Always derive the role from `getUser()`, never from `getSession()`.
+Four **shared** portaal accounts — leiding@, groepsleiding@, webshop@ and evenementen@kriko-m.be — each with one
+password. The role is `app_metadata.role` (`leiding` | `groepsleiding` | `webshop` | `evenementen`; `admin` = same
+rights as groepsleiding, never assigned). Guards in `src/lib/auth.ts`: `requireLeiding()` (leiding, groepsleiding,
+webshop, admin — **not** evenementen), `requireWebshop()` (webshop, groepsleiding, admin), `requireEvenementen()`
+(evenementen, groepsleiding, admin), `requireGroepsleiding()` (groepsleiding, admin). Always derive the role from
+`getUser()`, never from `getSession()`.
 
-| Feature | leiding | webshop | groepsleiding |
-|---|:-:|:-:|:-:|
-| Portaal home, Agenda (leiding events), Documenten (read) | ✓ | ✓ | ✓ |
-| Kriko Echo upload | ✓ | ✓ | ✓ |
-| Kriko Echo approve / **delete** | | | ✓ |
-| Agenda events tagged `groep` / `grl`, GRL agenda | | | ✓ |
-| Documenten manage, Live bewerken, Leidingbeheer, Portaalinstellingen, accounts | | | ✓ |
-| Webshop: orders, **products & prices**, stock, webshop settings | | ✓ | ✓ |
+| Feature | leiding | webshop | evenementen | groepsleiding |
+|---|:-:|:-:|:-:|:-:|
+| Portaal home, Agenda (leiding events), Documenten (read) | ✓ | ✓ | | ✓ |
+| Kriko Echo upload | ✓ | ✓ | | ✓ |
+| Kriko Echo approve / **delete** | | | | ✓ |
+| Agenda events tagged `groep` / `grl`, GRL agenda | | | | ✓ |
+| Documenten manage, Live bewerken, Leidingbeheer, Portaalinstellingen, accounts | | | | ✓ |
+| Webshop: orders, **products & prices**, stock, webshop settings | | ✓ | | ✓ |
+| Evenementen: public evenementen (calendar rows `is_evenement` + only `groep`), forms, inschrijvingen | | | ✓ | ✓ |
+
+The evenementen account sees only Evenementen; through `api/admin/calendar` it may only create/edit/delete
+public evenementen (the API forces `audience = ['groep']`, `is_evenement = true`).
 
 The API guard must match this table; hiding a button in the UI is not enough.
 
@@ -79,7 +91,7 @@ The API guard must match this table; hiding a button in the UI is not enough.
 
 - Public pages: `export const revalidate = 86400` in `(public)/layout.tsx` (ISR 24 h).
 - Reads in `lib/db.ts` are wrapped in `unstable_cache` with tags `settings`, `calendar`, `echos`,
-  `shop-products`, `site-content`. Every write in `api/admin/*` must call `revalidateTag(<tag>, …)` for what it
+  `shop-products`, `site-content`; evenementen reads (`lib/evenementen-db.ts`) use `event-forms`. Every write in `api/admin/*` must call `revalidateTag(<tag>, …)` for what it
   changed. Note: in Next 16 `revalidateTag(tag, 'max')` is stale-while-revalidate (the next visitor still gets
   the old page once); use `{ expire: 0 }` when the change must show immediately.
 - A new public data source = a new cached getter in `lib/db.ts` with its own tag.
@@ -109,6 +121,22 @@ The API guard must match this table; hiding a button in the UI is not enough.
   Stock is only written from the stock editor on Producten (delta-merged) and by order status changes — never from the
   article editor. New products start `active: false`.
 - Prices and product names always come from the database, never from the client's cart.
+
+## 7b. Evenementen (inschrijvingen)
+
+- An evenement **is** a `calendar` row (`is_evenement`, audience `['groep']`); `event_forms.calendar_id` links a
+  form to it (one event can have several forms, e.g. BBQ + Kubb). Editing the event in Agenda or Evenementen is
+  the same record. The calendar row can't be deleted while a form references it.
+- Form = rubrieken (`aantal`: a quantity per item, `keuze`: pick one, e.g. sponsorpakket) with items
+  (name, price, jetons) + extra vragen. Shared, pure logic in `lib/evenementen.ts` (`buildRegistration` is the
+  single price/validation rule, used by the public API and the portaal). Lines are stored as a snapshot.
+- Status `concept` (portaal only) → `open` (public page `/evenementen/<slug>` + Inschrijven button on the kalender
+  until `closes_on`) → `gesloten`. No live counters or capacity on the public side.
+- Public POST `api/evenementen/inschrijven` (honeypot, timing, rate limit `evenementen`) → numbered atomically
+  (`next_event_registration_number`), confirmation mail via Resend. Late registrations: "Manueel toevoegen".
+- Exports: `.xlsx` from the portaal (`lib/xlsx.ts`, no dependency) and a read-only CSV feed
+  `api/evenementen/sheet/<sheet_token>` for Google Sheets `IMPORTDATA`. The token is a secret per form
+  (regenerable), never in public pages.
 
 ## 8. Design system
 

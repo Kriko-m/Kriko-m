@@ -1,17 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase'
-import { requireLeiding, requireGroepsleiding } from '@/lib/auth'
+import { requireLeiding, requireGroepsleiding, requireEvenementen } from '@/lib/auth'
 import { AUDIENCE_TAGS } from '@/lib/constants'
 import { revalidateTag } from 'next/cache'
 
 const VALID_AUDIENCE = new Set<string>(AUDIENCE_TAGS)
 
+// Het account "evenementen" (geen leiding) mag enkel publieke evenementen bewerken:
+// is_evenement aan en als enige tag 'groep'.
+function isPublicEvenement(row: { audience?: string[] | null; is_evenement?: boolean | null } | null): boolean {
+  const audience = row?.audience ?? []
+  return Boolean(row?.is_evenement) && audience.length === 1 && audience[0] === 'groep'
+}
+
+async function accessFor(): Promise<'leiding' | 'evenementen' | null> {
+  if (await requireLeiding()) return 'leiding'
+  if (await requireEvenementen()) return 'evenementen'
+  return null
+}
+
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await requireLeiding()
-  if (!user) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
+  const access = await accessFor()
+  if (!access) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
 
   const { id } = await params
   const body = await req.json()
@@ -25,6 +38,12 @@ export async function PATCH(
     .single()
   if (fetchErr || !existing) return NextResponse.json({ error: 'Niet gevonden' }, { status: 404 })
 
+  if (access === 'evenementen') {
+    if (!isPublicEvenement(existing)) return NextResponse.json({ error: 'Geen toegang tot deze activiteit.' }, { status: 403 })
+    body.audience = ['groep']
+    body.is_evenement = true
+  }
+
   const resultingAudience: string[] = 'audience' in body
     ? (Array.isArray(body.audience) ? body.audience.filter((a: string) => VALID_AUDIENCE.has(a)) : [])
     : (existing.audience ?? [])
@@ -36,7 +55,7 @@ export async function PATCH(
     resultingAudience.includes('grl') || (existing.audience ?? []).includes('grl')
 
   // Publieke events (groep tag) en groepsleiding-events (grl tag) mogen enkel door groepsleiding bewerkt worden.
-  if (touchesPublic || touchesGrl) {
+  if ((touchesPublic || touchesGrl) && access !== 'evenementen') {
     const gl = await requireGroepsleiding()
     if (!gl) return NextResponse.json({ error: 'Enkel groepsleiding kan publieke of GRL-events bewerken.' }, { status: 403 })
   }
@@ -91,8 +110,8 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await requireLeiding()
-  if (!user) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
+  const access = await accessFor()
+  if (!access) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
 
   const { id } = await params
   const admin = createAdminClient()
@@ -104,9 +123,23 @@ export async function DELETE(
     .eq('id', id)
     .single()
   const existingAudience = existing?.audience ?? []
-  if (existing && (existingAudience.includes('groep') || existingAudience.includes('grl'))) {
+  if (access === 'evenementen') {
+    if (!isPublicEvenement(existing)) return NextResponse.json({ error: 'Geen toegang tot deze activiteit.' }, { status: 403 })
+  } else if (existing && (existingAudience.includes('groep') || existingAudience.includes('grl'))) {
     const gl = await requireGroepsleiding()
     if (!gl) return NextResponse.json({ error: 'Enkel groepsleiding kan publieke of GRL-events verwijderen.' }, { status: 403 })
+  }
+
+  // Een evenement met een inschrijfformulier kan niet weg (de inschrijvingen hangen eraan).
+  const { count: formCount, error: formErr } = await admin
+    .from('event_forms')
+    .select('id', { count: 'exact', head: true })
+    .eq('calendar_id', id)
+  if (!formErr && (formCount ?? 0) > 0) {
+    return NextResponse.json(
+      { error: 'Dit evenement heeft een inschrijfformulier. Verwijder eerst het formulier (Portaal → Evenementen).' },
+      { status: 409 }
+    )
   }
 
   const { error } = await admin.from('calendar').delete().eq('id', id)

@@ -25,6 +25,9 @@ export const RATE_LIMITS = {
   // laat ruimte voor een gedeeld netwerk (school, werk) zonder spam toe te laten.
   orders: { perIp: { limit: 5, windowSeconds: 15 * 60 }, global: { limit: 60, windowSeconds: 60 * 60 } },
   contact: { perIp: { limit: 3, windowSeconds: 15 * 60 }, global: { limit: 30, windowSeconds: 60 * 60 } },
+  // Inschrijvingen voor evenementen: een gezin schrijft 1-2 keer in; vlak voor de deadline
+  // kan het druk zijn, dus een ruimer globaal plafond.
+  evenementen: { perIp: { limit: 6, windowSeconds: 15 * 60 }, global: { limit: 120, windowSeconds: 60 * 60 } },
 } satisfies Record<string, RateLimitRule>
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS

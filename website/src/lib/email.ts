@@ -591,3 +591,145 @@ export async function sendContactFormNotification(params: ContactFormNotificatio
   }
 }
 
+
+/* ─── Evenementen: bevestiging van een inschrijving ─────────────────── */
+
+interface EventRegistrationConfirmationParams {
+  to: string
+  eventTitle: string
+  formTitle: string
+  eventWhen: string
+  eventLocation: string
+  reference: string
+  voornaam: string
+  naam: string
+  lines: { name: string; quantity: number; price: number }[]
+  answers: { label: string; value: string }[]
+  total: number
+  jetons: number
+  paymentChoice: 'overschrijving' | 'ter_plaatse'
+  bankIban: string
+  bankHolder: string
+  confirmationText: string
+  pageUrl: string
+}
+
+export async function sendEventRegistrationConfirmation(params: EventRegistrationConfirmationParams) {
+  const resend = getClient()
+  if (!resend) {
+    console.warn('RESEND_API_KEY ontbreekt; bevestigingsmail voor de inschrijving niet verstuurd.')
+    return { ok: false }
+  }
+
+  const {
+    to, eventTitle, formTitle, eventWhen, eventLocation, reference, voornaam, naam, lines, answers,
+    total, jetons, paymentChoice, bankIban, bankHolder, confirmationText, pageUrl,
+  } = params
+  const onSite = paymentChoice === 'ter_plaatse'
+  const filledAnswers = answers.filter(a => a.value.trim())
+
+  const lineRows = lines.map(l => `<tr>
+      <td style="padding:8px 0;border-bottom:1px solid #E5DFD5;"><strong>${l.quantity}&times;</strong> ${esc(l.name)}</td>
+      <td style="padding:8px 0;border-bottom:1px solid #E5DFD5;text-align:right;white-space:nowrap;font-weight:600;">${euro(l.price * l.quantity)}</td>
+    </tr>`).join('')
+
+  const paymentHtml = total <= 0
+    ? ''
+    : onSite
+      ? `<div style="background:#EEF5F1;border:1.5px solid #C2D9C9;border-radius:10px;padding:16px 20px;margin-top:18px;">
+          <h3 style="margin:0 0 6px;font-size:15px;color:#1A3D2A;">Betalen aan de kassa</h3>
+          <p style="margin:0;font-size:13px;color:#1A3D2A;line-height:1.5;">Je betaalt <strong>${euro(total)}</strong> bij aankomst aan de kassa (cash of Payconiq). Liever toch vooraf overschrijven? Dat kan nog altijd met de gegevens hieronder.</p>
+          <p style="margin:10px 0 0;font-size:13px;color:#1A3D2A;">IBAN <strong style="font-family:monospace;">${esc(bankIban)}</strong> &middot; mededeling <strong style="font-family:monospace;">${esc(reference)}</strong></p>
+        </div>`
+      : `<div style="background:#F0ECE4;border:1.5px solid #E2E8F0;border-radius:10px;padding:16px 20px;margin-top:18px;">
+          <h3 style="margin:0 0 10px;font-size:15px;color:#162544;">Betalen via overschrijving</h3>
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            ${bankHolder ? `<tr><td style="padding:4px 0;color:#666;width:120px;">Begunstigde:</td><td style="padding:4px 0;font-weight:bold;color:#162544;">${esc(bankHolder)}</td></tr>` : ''}
+            <tr><td style="padding:4px 0;color:#666;width:120px;">IBAN:</td><td style="padding:4px 0;font-family:monospace;font-weight:bold;color:#162544;letter-spacing:0.05em;">${esc(bankIban)}</td></tr>
+            <tr><td style="padding:4px 0;color:#666;">Bedrag:</td><td style="padding:4px 0;font-weight:bold;font-size:15px;color:#162544;">${euro(total)}</td></tr>
+            <tr><td style="padding:4px 0;color:#666;">Mededeling:</td><td style="padding:4px 0;font-family:monospace;font-weight:bold;font-size:15px;color:#162544;letter-spacing:0.05em;">${esc(reference)}</td></tr>
+          </table>
+          <p style="margin:10px 0 0;font-size:12px;color:#666;">Vermeld zeker de mededeling, zo vinden we je betaling meteen terug. Niet betaald voor het evenement? Dan betaal je gewoon aan de kassa.</p>
+        </div>`
+
+  const html = `<!doctype html><html><body style="margin:0;background:#F0ECE4;font-family:Arial,Helvetica,sans-serif;color:#2b2b2b;">
+    <div style="max-width:580px;margin:0 auto;padding:24px;">
+      <div style="background:#650B19;color:#fff;padding:20px 24px;border-radius:12px 12px 0 0;">
+        <h1 style="margin:0;font-size:20px;">Je bent ingeschreven!</h1>
+        <p style="margin:6px 0 0;opacity:.9;font-size:14px;">${esc(eventTitle)}${eventWhen ? ` &middot; ${esc(eventWhen)}` : ''}</p>
+      </div>
+      <div style="background:#fff;padding:24px;border-radius:0 0 12px 12px;box-shadow:0 2px 8px rgba(0,0,0,0.05);">
+        <p style="margin:0 0 14px;font-size:15px;">Dag ${esc(voornaam)},</p>
+        <p style="margin:0 0 18px;line-height:1.5;font-size:14px;color:#444;">
+          We hebben je inschrijving voor <strong>${esc(formTitle)}</strong> goed ontvangen op naam van <strong>${esc(`${voornaam} ${naam}`)}</strong>.
+          Je inschrijvingsnummer is <strong style="font-family:monospace;">${esc(reference)}</strong>.
+        </p>
+
+        <h3 style="margin:0 0 8px;font-size:14px;color:#162544;text-transform:uppercase;letter-spacing:0.04em;">Je inschrijving</h3>
+        <table style="width:100%;border-collapse:collapse;margin-bottom:8px;font-size:14px;">
+          ${lineRows}
+          <tr>
+            <td style="padding:12px 0 0;font-weight:bold;font-size:15px;color:#162544;">Totaal${jetons > 0 ? ` <span style="font-weight:normal;color:#666;font-size:13px;">(${jetons} jetons)</span>` : ''}</td>
+            <td style="padding:12px 0 0;text-align:right;font-weight:bold;font-size:16px;color:#650B19;">${euro(total)}</td>
+          </tr>
+        </table>
+
+        ${filledAnswers.length ? `<table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:13px;">
+          ${filledAnswers.map(a => `<tr><td style="padding:4px 12px 4px 0;color:#666;vertical-align:top;">${esc(a.label)}</td><td style="padding:4px 0;white-space:pre-wrap;">${esc(a.value)}</td></tr>`).join('')}
+        </table>` : ''}
+
+        ${paymentHtml}
+
+        ${confirmationText.trim() ? `<div style="background:#FAF6EE;border:1px solid #EADECC;border-radius:8px;padding:14px 18px;margin-top:20px;font-size:13px;color:#444;line-height:1.55;white-space:pre-wrap;">${esc(confirmationText.trim())}</div>` : ''}
+
+        ${eventLocation ? `<p style="margin:18px 0 0;font-size:13px;color:#444;"><strong>Waar:</strong> ${esc(eventLocation)}</p>` : ''}
+        <p style="margin:8px 0 0;font-size:13px;color:#444;">Iets aanpassen? Antwoord gewoon op deze mail.</p>
+        <p style="margin:8px 0 0;font-size:13px;"><a href="${esc(pageUrl)}" style="color:#650B19;font-weight:bold;">Bekijk het evenement</a></p>
+
+        <div style="margin:20px 0 0;padding-top:16px;border-top:1px solid #eee;font-size:13px;color:#888;line-height:1.4;">
+          Tot dan!<br/>
+          <strong>Scouts Kriko-M vzw</strong><br/>
+          Industriepark-Noord 33, 9100 Sint-Niklaas
+        </div>
+      </div>
+    </div>
+  </body></html>`
+
+  const text = [
+    `Dag ${voornaam},`,
+    ``,
+    `We hebben je inschrijving voor ${formTitle} goed ontvangen op naam van ${voornaam} ${naam}.`,
+    `Inschrijvingsnummer: ${reference}`,
+    eventWhen ? `Wanneer: ${eventWhen}` : '',
+    eventLocation ? `Waar: ${eventLocation}` : '',
+    ``,
+    ...lines.map(l => `${l.quantity}x ${l.name}: ${euro(l.price * l.quantity)}`),
+    `Totaal: ${euro(total)}${jetons > 0 ? ` (${jetons} jetons)` : ''}`,
+    ...(filledAnswers.length ? ['', ...filledAnswers.map(a => `${a.label}: ${a.value}`)] : []),
+    ``,
+    ...(total > 0
+      ? onSite
+        ? [`Je betaalt ${euro(total)} aan de kassa (cash of Payconiq).`, `Toch vooraf overschrijven: ${bankIban}, mededeling ${reference}.`]
+        : [`Betalen via overschrijving:`, `IBAN: ${bankIban}${bankHolder ? ` (${bankHolder})` : ''}`, `Bedrag: ${euro(total)}`, `Mededeling: ${reference}`]
+      : []),
+    ...(confirmationText.trim() ? ['', confirmationText.trim()] : []),
+    ``,
+    `Iets aanpassen? Antwoord gewoon op deze mail.`,
+    pageUrl,
+    ``,
+    `Scouts Kriko-M vzw`,
+  ].filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n')
+
+  const res = await resend.emails.send({
+    from: FROM_CONTACT,
+    to,
+    subject: `Inschrijving ${formTitle} (${reference})`,
+    html,
+    text,
+  })
+  if (res.error) {
+    console.error('Resend fout bij bevestiging inschrijving:', res.error)
+    return { ok: false }
+  }
+  return { ok: true }
+}

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase-browser'
-import { navFor, isActive, roleLabel, settingsFor } from './portaalNav'
+import { navFor, isActive, roleLabel, settingsFor, homeFor } from './portaalNav'
 import { useEscapeKey } from './ui'
 
 interface Props {
@@ -24,7 +24,6 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
   const router = useRouter()
   const [menuOpen, setMenuOpen] = useState(false)
   const navRef = useRef<HTMLElement>(null)
-  const isWebshop = role === 'webshop'
   const label = roleLabel(role)
   const sections = navFor(role)
   const settings = settingsFor(role)
@@ -73,13 +72,13 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
       <aside className={`p-sidebar${mobileOpen ? ' is-open' : ''}`} aria-label="Portaalmenu">
         <div className="p-sidebar-brand">
           <Link
-            href={isWebshop ? '/portaal/webshop/bestellingen' : '/portaal/home'}
+            href={homeFor(role)}
             title="Naar het overzicht"
             aria-current={pathname === '/portaal/home' ? 'page' : undefined}
           >
             <span className="p-sidebar-brand-logo">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/logo-finaal.png" alt="" width={52} height={43} />
+              <img src="/images/logo-outline.png" alt="" width={44} height={37} />
             </span>
             <span className="p-sidebar-brand-text">Kriko-M</span>
           </Link>

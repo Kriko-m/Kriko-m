@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import sharp from 'sharp'
 import { createAdminClient } from '@/lib/supabase'
-import { requireGroepsleiding, requireLeiding, requireWebshop } from '@/lib/auth'
+import { requireEvenementen, requireGroepsleiding, requireLeiding, requireWebshop } from '@/lib/auth'
 
 const MAX_BYTES = 10 * 1024 * 1024 // 10 MB
 // Toegestane MIME-types → extensie. Extensie wordt afgeleid van het
@@ -78,7 +78,8 @@ async function optimizeImageBuffer(
   }
 }
 
-type UploadRole = 'leiding' | 'groepsleiding' | 'webshop'
+// 'agenda' = elke leiding of het account evenementen (banner/uitnodiging bij een activiteit).
+type UploadRole = 'leiding' | 'groepsleiding' | 'webshop' | 'agenda'
 
 interface UploadRule {
   role: UploadRole
@@ -91,12 +92,12 @@ interface UploadRule {
 // OWNED_PREFIXES in lib/storage-cleanup.ts (anders wordt een vervangen foto nooit opgeruimd).
 function uploadRuleFor(uploadType: string): UploadRule | null {
   const now = Date.now()
-  // Activiteiten in de agenda: elke leiding.
+  // Activiteiten in de agenda: elke leiding, en het account evenementen.
   if (uploadType === 'evenement-banner') {
-    return { role: 'leiding', bucket: 'kamp-fotos', imageOnly: true, filename: ext => `ev-banner-${now}.${ext}` }
+    return { role: 'agenda', bucket: 'kamp-fotos', imageOnly: true, filename: ext => `ev-banner-${now}.${ext}` }
   }
   if (uploadType === 'evenement-document') {
-    return { role: 'leiding', bucket: 'kamp-bestanden', imageOnly: false, filename: ext => `ev-doc-${now}.${ext}` }
+    return { role: 'agenda', bucket: 'kamp-bestanden', imageOnly: false, filename: ext => `ev-doc-${now}.${ext}` }
   }
   // Productfoto's: webshop + groepsleiding.
   if (uploadType === 'shop-product-foto') {
@@ -129,6 +130,7 @@ function uploadRuleFor(uploadType: string): UploadRule | null {
 async function hasRole(role: UploadRole) {
   if (role === 'groepsleiding') return Boolean(await requireGroepsleiding())
   if (role === 'webshop') return Boolean(await requireWebshop())
+  if (role === 'agenda') return Boolean((await requireLeiding()) || (await requireEvenementen()))
   return Boolean(await requireLeiding())
 }
 
@@ -138,7 +140,7 @@ async function hasRole(role: UploadRole) {
 // het formulier wordt genegeerd.
 export async function POST(req: NextRequest) {
   try {
-    const user = await requireLeiding()
+    const user = (await requireLeiding()) || (await requireEvenementen())
     if (!user) {
       return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
     }

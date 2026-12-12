@@ -9,6 +9,7 @@ const ROLES = [
   { id: 'leiding', label: 'Leiding', email: 'leiding@kriko-m.be', home: '/portaal/home' },
   { id: 'groepsleiding', label: 'Groepsleiding', email: 'groepsleiding@kriko-m.be', home: '/portaal/home' },
   { id: 'webshop', label: 'Webshop & uniformen', email: 'webshop@kriko-m.be', home: '/portaal/webshop/bestellingen' },
+  { id: 'evenementen', label: 'Evenementen', email: 'evenementen@kriko-m.be', home: '/portaal/evenementen' },
 ] as const
 
 type RoleType = typeof ROLES[number]['id']

@@ -37,7 +37,9 @@
 | `shop_products` | webwinkelartikelen + voorraad (`stock` JSONB per maat) |
 | `orders` | bestellingen: status `niet_betaald` → `betaald` → `afgehaald`, betaalwijze `overschrijving` of `cash` |
 | `portal_resources` | documenten en snelkoppelingen in het portaal |
-| `portal_account_secrets` | versleutelde wachtwoorden van de 3 portaalaccounts (sleutel `PORTAL_PASSWORD_KEY` staat in Vercel, niet in de database) |
-| `rate_limits` | tellers voor de limiet op bestellingen en contactberichten (via functie `hit_rate_limit`) |
+| `event_forms` | inschrijfformulieren voor groepsevenementen (BBQ, Bidong, Kubb); hangt aan een `calendar`-rij, rubrieken/artikelen/vragen in JSONB, status `concept` → `open` → `gesloten` |
+| `event_registrations` | inschrijvingen per formulier (gekozen artikelen als JSONB-snapshot, mededeling `PREFIX-001`, status `open`/`betaald`/`geannuleerd`) |
+| `portal_account_secrets` | versleutelde wachtwoorden van de 4 portaalaccounts (sleutel `PORTAL_PASSWORD_KEY` staat in Vercel, niet in de database) |
+| `rate_limits` | tellers voor de limiet op bestellingen, contactberichten en evenement-inschrijvingen (via functie `hit_rate_limit`) |
 
 Storage-buckets: `echos`, `kamp-fotos` (alle foto's), `kamp-bestanden` (overige bestanden). De `kamp-`namen zijn historisch maar blijven zo: hernoemen betekent alle bestanden verplaatsen en alle opgeslagen URL's aanpassen.

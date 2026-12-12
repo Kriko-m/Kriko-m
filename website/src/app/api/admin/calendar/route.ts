@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase'
-import { requireLeiding, requireGroepsleiding } from '@/lib/auth'
+import { requireLeiding, requireGroepsleiding, requireEvenementen } from '@/lib/auth'
 import { getActiveWerkjaar } from '@/lib/db'
 import { AUDIENCE_TAGS } from '@/lib/constants'
 import { revalidateTag } from 'next/cache'
@@ -21,7 +21,10 @@ function sanitizeAudience(raw: unknown, isGroepsleiding: boolean) {
 
 export async function POST(req: NextRequest) {
   const user = await requireLeiding()
-  if (!user) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
+  // Het account "evenementen" is geen leiding: het mag enkel publieke evenementen
+  // aanmaken (audience 'groep', is_evenement), voor de inschrijvingen.
+  const evenementenOnly = !user && Boolean(await requireEvenementen())
+  if (!user && !evenementenOnly) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
 
   const body = await req.json()
   const wantsPublic = Array.isArray(body.audience) && body.audience.includes('groep')
@@ -29,14 +32,14 @@ export async function POST(req: NextRequest) {
 
   // Publiek publiceren naar ouderagenda of GRL agenda = enkel groepsleiding.
   let isGroepsleiding = false
-  if (wantsPublic || wantsGrl) {
+  if (!evenementenOnly && (wantsPublic || wantsGrl)) {
     const gl = await requireGroepsleiding()
     if (!gl) return NextResponse.json({ error: 'Enkel groepsleiding kan publiceren naar de ouderagenda of GRL-agenda.' }, { status: 403 })
     isGroepsleiding = true
   }
 
-  const audience = sanitizeAudience(body.audience, isGroepsleiding)
-  const evenement = !!body.is_evenement
+  const audience = evenementenOnly ? ['groep'] : sanitizeAudience(body.audience, isGroepsleiding)
+  const evenement = evenementenOnly ? true : !!body.is_evenement
 
   const werkjaar = await getActiveWerkjaar()
   const admin = createAdminClient()

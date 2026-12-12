@@ -9,6 +9,7 @@
 --    migrations/20261209_opkuis.sql     gedraaid en gecontroleerd op 2026-12-10
 --    migrations/20261208_content.sql    nog te draaien (vóór deploy van de content-code)
 --    migrations/20261208_security.sql   nog te draaien (direct ná de deploy)
+--    migrations/20261212_evenementen.sql nog te draaien (vóór deploy van de evenementen-code)
 --  Tot die twee gedraaid zijn, verschilt live nog van dit bestand: de 6
 --  content-kolommen in settings, portal_account_secrets, rate_limits,
 --  hit_rate_limit() ontbreken, en de oude policies/rechten voor anon bestaan nog.
@@ -283,7 +284,7 @@ CREATE TABLE public.portal_resources (
 
 
 -- ============================================================================
---  8. PORTAL_ACCOUNT_SECRETS: portaalwachtwoorden van de 3 gedeelde accounts,
+--  8. PORTAL_ACCOUNT_SECRETS: portaalwachtwoorden van de 4 gedeelde accounts,
 --     AES-256-GCM-versleuteld met PORTAL_PASSWORD_KEY (env-variabele in
 --     Vercel, NIET in de database). Enkel de server kan erbij.
 -- ============================================================================
@@ -292,7 +293,7 @@ CREATE TABLE public.portal_account_secrets (
   password_enc  text        NOT NULL,
   updated_at    timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT portal_account_secrets_pkey PRIMARY KEY (role),
-  CONSTRAINT portal_account_secrets_role_check CHECK (role IN ('leiding', 'groepsleiding', 'webshop'))
+  CONSTRAINT portal_account_secrets_role_check CHECK (role IN ('leiding', 'groepsleiding', 'webshop', 'evenementen'))
 );
 
 
@@ -338,6 +339,97 @@ GRANT EXECUTE ON FUNCTION public.hit_rate_limit(text, integer, integer) TO servi
 
 
 -- ============================================================================
+--  10. EVENT_FORMS + EVENT_REGISTRATIONS: inschrijvingen voor groepsevenementen
+--      (BBQ, Bidongfeesten, Kubb-toernooi). Formulier hangt aan een kalenderitem;
+--      publiek op /evenementen/<slug>, beheer in /portaal/evenementen.
+-- ============================================================================
+CREATE TABLE public.event_forms (
+  id                text          NOT NULL DEFAULT ('evf_' || gen_random_uuid()),
+  -- RESTRICT: een kalenderitem met een formulier kan niet zomaar weg.
+  calendar_id       text          NOT NULL REFERENCES public.calendar(id) ON DELETE RESTRICT,
+  slug              text          NOT NULL,                     -- publieke URL: /evenementen/<slug>
+  title             text          NOT NULL,
+  intro             text          NOT NULL DEFAULT '',          -- tekst boven het formulier
+  confirmation_text text          NOT NULL DEFAULT '',          -- extra tekst na inschrijven (pagina + mail)
+  status            text          NOT NULL DEFAULT 'concept',   -- concept | open | gesloten
+  closes_on         date,                                       -- inschrijven kan t/m deze dag (NULL = geen deadline)
+  ref_prefix        text          NOT NULL,                     -- mededeling = <prefix>-<nr>, bv. BBQ27-042
+  bank_iban         text          NOT NULL DEFAULT '',
+  allow_pay_on_site boolean       NOT NULL DEFAULT true,        -- ook "betalen aan de kassa" aanbieden
+  -- [{id, title, description, type: 'aantal'|'keuze', required, items: [{id, name, description, price, jetons}]}]
+  sections          jsonb         NOT NULL DEFAULT '[]'::jsonb,
+  -- [{id, label, help, type: 'text'|'textarea', required}]
+  fields            jsonb         NOT NULL DEFAULT '[]'::jsonb,
+  next_number       integer       NOT NULL DEFAULT 0,           -- laatst uitgedeeld volgnummer
+  sheet_token       text          NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''), -- geheim: live CSV voor Google Sheets
+  created_at        timestamptz   NOT NULL DEFAULT now(),
+  updated_at        timestamptz   NOT NULL DEFAULT now(),
+  CONSTRAINT event_forms_pkey PRIMARY KEY (id),
+  CONSTRAINT event_forms_slug_key UNIQUE (slug),
+  CONSTRAINT event_forms_ref_prefix_key UNIQUE (ref_prefix),
+  CONSTRAINT event_forms_sheet_token_key UNIQUE (sheet_token),
+  CONSTRAINT event_forms_status_check CHECK (status IN ('concept', 'open', 'gesloten')),
+  CONSTRAINT event_forms_slug_format CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  CONSTRAINT event_forms_ref_prefix_format CHECK (ref_prefix ~ '^[A-Z0-9]{2,10}$')
+);
+
+CREATE INDEX event_forms_calendar_idx ON public.event_forms USING btree (calendar_id);
+
+
+
+CREATE TABLE public.event_registrations (
+  id              text           NOT NULL DEFAULT ('evr_' || gen_random_uuid()),
+  -- RESTRICT: een formulier met inschrijvingen kan niet zomaar weg.
+  form_id         text           NOT NULL REFERENCES public.event_forms(id) ON DELETE RESTRICT,
+  number          integer        NOT NULL,
+  reference       text           NOT NULL,                      -- betaalmededeling, bv. BBQ27-042 (vrije mededeling)
+  voornaam        text           NOT NULL,
+  naam            text           NOT NULL,
+  email           text           NOT NULL DEFAULT '',            -- '' mag bij manueel toegevoegde inschrijvingen
+  -- Vaste kopie: [{item_id, section_id, section, name, price, quantity, jetons}]
+  lines           jsonb          NOT NULL DEFAULT '[]'::jsonb,
+  -- [{id, label, value}]
+  answers         jsonb          NOT NULL DEFAULT '[]'::jsonb,
+  total           numeric(10,2)  NOT NULL DEFAULT 0,
+  jetons          integer        NOT NULL DEFAULT 0,
+  payment_choice  text           NOT NULL DEFAULT 'overschrijving', -- wat de inschrijver koos
+  status          text           NOT NULL DEFAULT 'open',            -- open | betaald | geannuleerd
+  paid_via        text,                                              -- hoe er effectief betaald werd
+  note            text           NOT NULL DEFAULT '',                -- interne notitie (enkel portaal)
+  source          text           NOT NULL DEFAULT 'online',          -- online | manueel
+  created_at      timestamptz    NOT NULL DEFAULT now(),
+  updated_at      timestamptz    NOT NULL DEFAULT now(),
+  CONSTRAINT event_registrations_pkey PRIMARY KEY (id),
+  CONSTRAINT event_registrations_form_number_key UNIQUE (form_id, number),
+  CONSTRAINT event_registrations_payment_choice_check CHECK (payment_choice IN ('overschrijving', 'ter_plaatse')),
+  CONSTRAINT event_registrations_status_check CHECK (status IN ('open', 'betaald', 'geannuleerd')),
+  CONSTRAINT event_registrations_paid_via_check CHECK (paid_via IS NULL OR paid_via IN ('overschrijving', 'cash', 'payconiq')),
+  CONSTRAINT event_registrations_source_check CHECK (source IN ('online', 'manueel'))
+);
+
+CREATE INDEX event_registrations_form_idx ON public.event_registrations USING btree (form_id);
+
+
+-- Volgnummer per formulier (mededeling <prefix>-<nr>).
+-- Atomair: de UPDATE vergrendelt de rij, dus twee gelijktijdige inschrijvingen
+-- krijgen nooit hetzelfde nummer. Een mislukte inschrijving laat hooguit een
+-- nummer over, dat is geen probleem.
+CREATE FUNCTION public.next_event_registration_number(p_form_id text)
+RETURNS integer
+LANGUAGE sql
+SET search_path = public
+AS $$
+  UPDATE public.event_forms
+  SET next_number = next_number + 1
+  WHERE id = p_form_id
+  RETURNING next_number;
+$$;
+
+REVOKE ALL ON FUNCTION public.next_event_registration_number(text) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.next_event_registration_number(text) TO service_role;
+
+
+-- ============================================================================
 --  ROW LEVEL SECURITY & RECHTEN
 --  RLS staat op elke tabel aan en er bestaan GEEN policies: anon en
 --  authenticated kunnen niets lezen of schrijven. Daarbovenop hebben ze geen
@@ -353,6 +445,8 @@ ALTER TABLE public.orders                  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.portal_resources        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.portal_account_secrets  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_limits             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.event_forms             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.event_registrations     ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 

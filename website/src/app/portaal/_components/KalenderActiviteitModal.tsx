@@ -38,8 +38,14 @@ export default function KalenderActiviteitModal({
   onClose,
   onSaved,
   onDeleted,
+  evenementMode = false,
 }: {
   canPublish: boolean
+  /**
+   * Portaal → Evenementen: altijd een publiek evenement (tag 'groep', is_evenement).
+   * "Voor wie" en "Inschrijflink" vallen weg; de banner staat vooraan.
+   */
+  evenementMode?: boolean
   initialAudience?: AudienceTag[]
   editEvent?: CalendarEvent
   /** Voorgevulde datum voor een nieuwe activiteit (bv. de aangeklikte dag). */
@@ -58,7 +64,9 @@ export default function KalenderActiviteitModal({
           external_link_url: editEvent.external_link_url ?? '', document_url: editEvent.document_url ?? '',
           ...parseTime(editEvent.time),
         }
-      : emptyForm(initialAudience, defaultDate ?? '')
+      : evenementMode
+        ? { ...emptyForm(['groep'], defaultDate ?? ''), is_evenement: true }
+        : emptyForm(initialAudience, defaultDate ?? '')
   )
   const [loading, setLoading] = useState(false)
   const [flash, setFlash] = useState('')
@@ -120,7 +128,8 @@ export default function KalenderActiviteitModal({
       title: form.title.trim(), date: form.date, datum_tot: isMeerdaags && form.datum_tot ? form.datum_tot : null,
       time: [form.timeStart, form.timeEnd].filter(Boolean).join(' - '),
       location: form.location.trim(), description: form.description.trim(),
-      audience: form.audience, is_evenement: form.is_evenement,
+      audience: evenementMode ? ['groep'] : form.audience,
+      is_evenement: evenementMode ? true : form.is_evenement,
       banner_image: form.banner_image || '',
       icon: form.icon || null,
       // Een uitgevinkte optie wist de link (anders bleef de oude waarde bewaard).
@@ -167,6 +176,22 @@ export default function KalenderActiviteitModal({
     else onClose()
   }
 
+  function renderBanner(label: string) {
+    return (
+      <div className="p-field">
+        <span className="p-field-label">{label}</span>
+        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => handleFile(e, 'evenement-banner')} />
+        {form.banner_image && (
+          <div className="p-row">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={form.banner_image} alt="" style={{ width: 120, height: 50, objectFit: 'cover', borderRadius: 8 }} />
+            <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" onClick={() => set('banner_image', '')}>Weghalen</button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const errStyle = (f: string): React.CSSProperties | undefined =>
     errors.has(f) ? { borderColor: 'var(--p-danger)', background: 'var(--p-danger-bg)' } : undefined
 
@@ -178,7 +203,7 @@ export default function KalenderActiviteitModal({
   return (
     <>
       <PortaalModal
-        title={editEvent ? 'Activiteit bewerken' : 'Nieuwe activiteit'}
+        title={evenementMode ? (editEvent ? 'Evenement bewerken' : 'Nieuw evenement') : (editEvent ? 'Activiteit bewerken' : 'Nieuwe activiteit')}
         onClose={requestClose}
         size="lg"
         footer={
@@ -204,7 +229,7 @@ export default function KalenderActiviteitModal({
         )}
 
         <form id={FORM_ID} onSubmit={handleSubmit} className="p-form">
-          <div className="p-field">
+          {!evenementMode && <div className="p-field">
             <span className="p-field-label">Voor wie? *</span>
             <div className="p-chips" style={errors.has('audience') ? { outline: '2px solid var(--p-danger)', outlineOffset: 4, borderRadius: 8 } : undefined}>
               {selectableTags.map(tag => {
@@ -217,7 +242,7 @@ export default function KalenderActiviteitModal({
                 )
               })}
             </div>
-          </div>
+          </div>}
 
           <label className="p-field">
             <span className="p-field-label">Titel *</span>
@@ -269,6 +294,8 @@ export default function KalenderActiviteitModal({
             <textarea className="p-input" rows={3} value={form.description} onChange={e => set('description', e.target.value)} placeholder="Korte tekst met praktische informatie…" />
           </label>
 
+          {evenementMode && renderBanner('Banner (wordt bovenaan de inschrijfpagina en in de kalender getoond)')}
+
           <details className="p-details" open={hasOptions}>
             <summary>Opties en links</summary>
             <div className="p-form">
@@ -287,15 +314,19 @@ export default function KalenderActiviteitModal({
                 </div>
               </div>
 
-              <label className="p-check">
-                <input type="checkbox" checked={form.is_evenement} onChange={e => set('is_evenement', e.target.checked)} />
-                Belangrijk evenement
-              </label>
+              {!evenementMode && (
+                <label className="p-check">
+                  <input type="checkbox" checked={form.is_evenement} onChange={e => set('is_evenement', e.target.checked)} />
+                  Belangrijk evenement
+                </label>
+              )}
 
-              <label className="p-check">
-                <input type="checkbox" checked={externalLinkOpen} onChange={e => setExternalLinkOpen(e.target.checked)} />
-                Inschrijflink
-              </label>
+              {(!evenementMode || externalLinkOpen) && (
+                <label className="p-check">
+                  <input type="checkbox" checked={externalLinkOpen} onChange={e => setExternalLinkOpen(e.target.checked)} />
+                  Inschrijflink (extern)
+                </label>
+              )}
               {externalLinkOpen && (
                 <input className="p-input" value={form.external_link_url} onChange={e => set('external_link_url', e.target.value)} placeholder="https://…" aria-label="Inschrijflink" />
               )}
@@ -333,19 +364,7 @@ export default function KalenderActiviteitModal({
                 </div>
               )}
 
-              {canPublish && form.audience.includes('groep') && (
-                <div className="p-field">
-                  <span className="p-field-label">Coverfoto voor de publieke kalender (optioneel)</span>
-                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => handleFile(e, 'evenement-banner')} />
-                  {form.banner_image && (
-                    <div className="p-row">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={form.banner_image} alt="" style={{ width: 120, height: 50, objectFit: 'cover', borderRadius: 8 }} />
-                      <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" onClick={() => set('banner_image', '')}>Weghalen</button>
-                    </div>
-                  )}
-                </div>
-              )}
+              {!evenementMode && canPublish && form.audience.includes('groep') && renderBanner('Coverfoto voor de publieke kalender (optioneel)')}
             </div>
           </details>
         </form>

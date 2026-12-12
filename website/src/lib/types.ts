@@ -93,6 +93,8 @@ export interface CalendarEvent {
   document_url?: string | null
   werkjaar?: string
   created_at?: string
+  /** Open inschrijfformulieren (enkel op de publieke kalender, zie getPublicCalendarEvents). */
+  registration_links?: { slug: string; title: string }[]
 }
 
 export interface Echo {

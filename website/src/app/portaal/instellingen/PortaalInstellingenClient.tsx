@@ -6,7 +6,7 @@ import { Settings } from '@/lib/types'
 import PortaalToast from '../_components/PortaalToast'
 import { SaveBar, Tabs } from '../_components/ui'
 
-type AccountRole = 'leiding' | 'groepsleiding' | 'webshop'
+type AccountRole = 'leiding' | 'groepsleiding' | 'webshop' | 'evenementen'
 
 interface AccountInfo {
   id: string | null
@@ -41,7 +41,7 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string }[] = [
 /** Oude tabnamen (links in mails/bladwijzers) blijven werken. */
 const TAB_ALIASES: Record<string, SettingsTab> = { startpagina: 'portaal', fotos: 'portaal' }
 
-const ROLE_LABEL: Record<AccountRole, string> = { leiding: 'Leiding', groepsleiding: 'Groepsleiding', webshop: 'Webshop' }
+const ROLE_LABEL: Record<AccountRole, string> = { leiding: 'Leiding', groepsleiding: 'Groepsleiding', webshop: 'Webshop', evenementen: 'Evenementen' }
 const DEFAULT_HOME_FOTO = '/images/leiding_25-26.jpg'
 const DEFAULT_LOGIN_FOTO = '/images/hero-nieuw.webp'
 
