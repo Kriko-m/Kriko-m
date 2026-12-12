@@ -632,7 +632,7 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
 
   const lineRows = lines.map(l => `<tr>
       <td style="padding:8px 0;border-bottom:1px solid #E5DFD5;"><strong>${l.quantity}&times;</strong> ${esc(l.name)}</td>
-      <td style="padding:8px 0;border-bottom:1px solid #E5DFD5;text-align:right;white-space:nowrap;font-weight:600;">${euro(l.price * l.quantity)}</td>
+      <td style="padding:8px 0;border-bottom:1px solid #E5DFD5;text-align:right;white-space:nowrap;font-weight:600;">${l.price > 0 ? euro(l.price * l.quantity) : ''}</td>
     </tr>`).join('')
 
   const paymentHtml = total <= 0
@@ -667,13 +667,13 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
           Je inschrijvingsnummer is <strong style="font-family:monospace;">${esc(reference)}</strong>.
         </p>
 
-        <h3 style="margin:0 0 8px;font-size:14px;color:#162544;text-transform:uppercase;letter-spacing:0.04em;">Je inschrijving</h3>
+        ${lines.length || total > 0 ? `<h3 style="margin:0 0 8px;font-size:14px;color:#162544;text-transform:uppercase;letter-spacing:0.04em;">Je inschrijving</h3>` : ''}
         <table style="width:100%;border-collapse:collapse;margin-bottom:8px;font-size:14px;">
           ${lineRows}
-          <tr>
+          ${total > 0 || jetons > 0 ? `<tr>
             <td style="padding:12px 0 0;font-weight:bold;font-size:15px;color:#162544;">Totaal${jetons > 0 ? ` <span style="font-weight:normal;color:#666;font-size:13px;">(${jetons} jetons)</span>` : ''}</td>
             <td style="padding:12px 0 0;text-align:right;font-weight:bold;font-size:16px;color:#650B19;">${euro(total)}</td>
-          </tr>
+          </tr>` : ''}
         </table>
 
         ${filledAnswers.length ? `<table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:13px;">

@@ -12,8 +12,8 @@ function str(value: unknown, max: number): string {
 }
 
 // Inschrijving bewerken. Enkel de meegestuurde velden veranderen; worden de
-// aantallen meegestuurd, dan worden regels en totaal opnieuw berekend met de
-// artikelen en prijzen van het huidige formulier.
+// antwoorden (values) meegestuurd, dan worden regels en totaal opnieuw berekend
+// met de opties en prijzen van het huidige formulier.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await requireEvenementen()
   if (!user) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
@@ -53,17 +53,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     update.paid_via = PAID_VIA.includes(body.paid_via) ? body.paid_via : null
   }
 
-  if ('quantities' in body || 'answers' in body) {
+  if ('values' in body) {
     const form = await fetchEventForm(existing.form_id)
     if (!form) return NextResponse.json({ error: 'Formulier niet gevonden.' }, { status: 404 })
-    const quantities = 'quantities' in body ? body.quantities : Object.fromEntries(existing.lines.map(l => [l.item_id, l.quantity]))
-    const answers = 'answers' in body ? body.answers : Object.fromEntries(existing.answers.map(a => [a.id, a.value]))
-    const built = buildRegistration(form, quantities, answers, false)
+    const built = buildRegistration(form, body.values, false)
     if (!built.ok) return NextResponse.json({ error: built.error }, { status: 400 })
     update.lines = built.value.lines
     update.answers = built.value.answers
     update.total = built.value.total
     update.jetons = built.value.jetons
+    update.people = built.value.people
   }
 
   const { data, error } = await admin.from('event_registrations').update(update).eq('id', id).select('*').single()

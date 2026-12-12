@@ -69,8 +69,7 @@ export async function POST(req: NextRequest) {
       ref_prefix: prefix,
       bank_iban: iban,
       allow_pay_on_site: source?.allow_pay_on_site ?? true,
-      sections: source?.sections ?? [],
-      fields: source?.fields ?? [],
+      blocks: source?.blocks ?? [],
     })
     .select(EVENT_FORM_PUBLIC_COLUMNS)
     .single()

@@ -5,57 +5,63 @@ import {
   PAID_VIA_LABEL,
   PAYMENT_CHOICE_LABEL,
   REGISTRATION_STATUS_LABEL,
+  isChoice,
   type EventForm,
   type EventRegistration,
 } from './evenementen'
 
-export interface ItemColumn {
+/**
+ * Een kolom met antwoorden. 'qty': aantal van één optie (selectievakjes),
+ * 'choice': de gekozen optie(s) van een blok (meerkeuze, keuzelijst), 'answer': een antwoord.
+ */
+export interface AnswerColumn {
+  key: string
+  label: string
+  kind: 'qty' | 'choice' | 'answer'
+  /** Optie-id (qty), blok-id (choice en answer). */
   id: string
-  name: string
-  section: string
+  /** Getallen (aantallen) staan rechts uitgelijnd en blijven getallen in Excel. */
+  numeric: boolean
 }
 
 /**
- * Artikelen als kolommen: eerst in de volgorde van het formulier, daarna artikelen
- * die enkel nog in oude inschrijvingen voorkomen (verwijderd uit het formulier).
+ * Antwoordkolommen in de volgorde van het formulier: per selectievakje-optie het aantal,
+ * per meerkeuze of keuzelijst de gekozen optie, per vraag het antwoord. Daarna opties
+ * die enkel nog in oude inschrijvingen voorkomen (uit het formulier gehaald).
  */
-export function itemColumns(form: Pick<EventForm, 'sections'>, regs: EventRegistration[]): ItemColumn[] {
-  const cols: ItemColumn[] = []
-  const seen = new Set<string>()
-  for (const s of form.sections) {
-    for (const it of s.items) {
-      if (seen.has(it.id)) continue
-      seen.add(it.id)
-      cols.push({ id: it.id, name: it.name, section: s.title })
+export function answerColumns(form: Pick<EventForm, 'blocks'>, regs: EventRegistration[]): AnswerColumn[] {
+  const cols: AnswerColumn[] = []
+  const seenLines = new Set<string>()
+  const seenAnswers = new Set<string>()
+  const optionLabels = form.blocks.flatMap(b => (b.type === 'selectie' ? b.options.map(o => o.label.trim().toLowerCase()) : []))
+  const duplicate = (label: string) => optionLabels.filter(l => l === label.trim().toLowerCase()).length > 1
+
+  for (const b of form.blocks) {
+    if (b.type === 'tekst') continue
+    if (b.type === 'selectie') {
+      for (const o of b.options) {
+        seenLines.add(o.id)
+        cols.push({ key: `q:${o.id}`, label: duplicate(o.label) && b.title ? `${b.title}: ${o.label}` : o.label, kind: 'qty', id: o.id, numeric: true })
+      }
+    } else if (isChoice(b.type)) {
+      for (const o of b.options) seenLines.add(o.id)
+      cols.push({ key: `c:${b.id}`, label: b.title, kind: 'choice', id: b.id, numeric: false })
+    } else {
+      seenAnswers.add(b.id)
+      if (b.type === 'getal' && b.price_mode === 'zelfde') seenLines.add(b.id)
+      cols.push({ key: `a:${b.id}`, label: b.title, kind: 'answer', id: b.id, numeric: b.type === 'getal' })
     }
   }
   for (const r of regs) {
     for (const l of r.lines) {
-      if (seen.has(l.item_id)) continue
-      seen.add(l.item_id)
-      cols.push({ id: l.item_id, name: l.name, section: l.section })
+      if (seenLines.has(l.item_id) || form.blocks.some(b => b.id === l.item_id && b.type === 'tekst')) continue
+      seenLines.add(l.item_id)
+      cols.push({ key: `q:${l.item_id}`, label: l.name, kind: 'qty', id: l.item_id, numeric: true })
     }
-  }
-  return cols
-}
-
-export interface FieldColumn {
-  id: string
-  label: string
-}
-
-export function fieldColumns(form: Pick<EventForm, 'fields'>, regs: EventRegistration[]): FieldColumn[] {
-  const cols: FieldColumn[] = []
-  const seen = new Set<string>()
-  for (const f of form.fields) {
-    seen.add(f.id)
-    cols.push({ id: f.id, label: f.label })
-  }
-  for (const r of regs) {
     for (const a of r.answers) {
-      if (seen.has(a.id) || !a.value) continue
-      seen.add(a.id)
-      cols.push({ id: a.id, label: a.label })
+      if (seenAnswers.has(a.id) || !a.value) continue
+      seenAnswers.add(a.id)
+      cols.push({ key: `a:${a.id}`, label: a.label, kind: 'answer', id: a.id, numeric: false })
     }
   }
   return cols
@@ -67,6 +73,19 @@ export function qtyOf(reg: EventRegistration, itemId: string): number {
 
 export function answerOf(reg: EventRegistration, fieldId: string): string {
   return reg.answers.find(a => a.id === fieldId)?.value ?? ''
+}
+
+/** De waarde van een antwoordkolom voor één inschrijving (aantallen als getal). */
+export function cellOf(reg: EventRegistration, col: AnswerColumn): Cell {
+  if (col.kind === 'qty') return qtyOf(reg, col.id)
+  if (col.kind === 'choice') {
+    return reg.lines
+      .filter(l => l.section_id === col.id)
+      .map(l => (l.quantity > 1 ? `${l.quantity}x ${l.name}` : l.name))
+      .join(', ')
+  }
+  const value = answerOf(reg, col.id)
+  return col.numeric && value ? Number(value) || 0 : value
 }
 
 function dateTime(iso: string): string {
@@ -81,24 +100,24 @@ function dateTime(iso: string): string {
 export type Cell = string | number
 
 /** Kopregel + rijen (getallen blijven getallen, zodat Excel/Sheets ermee kan rekenen). */
-export function registrationSheet(form: Pick<EventForm, 'sections' | 'fields'>, regs: EventRegistration[]): { headers: string[]; rows: Cell[][] } {
-  const items = itemColumns(form, regs)
-  const fields = fieldColumns(form, regs)
+export function registrationSheet(form: Pick<EventForm, 'blocks'>, regs: EventRegistration[]): { headers: string[]; rows: Cell[][] } {
+  const cols = answerColumns(form, regs)
+  const withPeople = form.blocks.some(b => b.counts_people) || regs.some(r => r.people > 0)
   const headers = [
     'Mededeling', 'Naam', 'Voornaam', 'E-mail',
-    ...items.map(i => i.name),
+    ...(withPeople ? ['Personen'] : []),
+    ...cols.map(c => c.label),
     'Jetons', 'Totaal (EUR)', 'Betaalkeuze', 'Status', 'Betaald via',
-    ...fields.map(f => f.label),
     'Notitie', 'Ingeschreven op', 'Bron',
   ]
   const rows = regs.map((r): Cell[] => [
     r.reference, r.naam, r.voornaam, r.email,
-    ...items.map(i => qtyOf(r, i.id)),
+    ...(withPeople ? [r.people] : []),
+    ...cols.map(c => cellOf(r, c)),
     r.jetons, r.total,
     PAYMENT_CHOICE_LABEL[r.payment_choice] ?? r.payment_choice,
     REGISTRATION_STATUS_LABEL[r.status] ?? r.status,
     r.paid_via ? (PAID_VIA_LABEL[r.paid_via] ?? r.paid_via) : '',
-    ...fields.map(f => answerOf(r, f.id)),
     r.note, dateTime(r.created_at), r.source === 'manueel' ? 'Manueel' : 'Online',
   ])
   return { headers, rows }

@@ -22,7 +22,7 @@ function text(value: unknown, max: number): string | null {
 
 // Publieke inschrijving voor een evenement. Alles wordt hier opnieuw
 // gecontroleerd tegen het formulier in de database: open/deadline, artikelen,
-// prijzen en verplichte velden. De client levert enkel aantallen en antwoorden.
+// prijzen en verplichte blokken. De client levert enkel keuzes en antwoorden.
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null)
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const built = buildRegistration(form, body.quantities, body.answers, true)
+    const built = buildRegistration(form, body.values, true)
     if (!built.ok) return NextResponse.json({ error: built.error }, { status: 400 })
 
     const paymentChoice = form.allow_pay_on_site && body.payment_choice === 'ter_plaatse' ? 'ter_plaatse' : 'overschrijving'

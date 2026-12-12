@@ -142,11 +142,18 @@ The API guard must match this table; hiding a button in the UI is not enough.
   each form as its own tab, `+` for a new form; the topbar shows a breadcrumb (`TopbarCrumbs`). Two texts, kept apart:
   the event `description` is the **short teaser for the kalender** (Info), the form `intro` is the **long uitleg on
   the inschrijfpagina** (menu, planning, thema). Switching tab or form with unsaved changes asks first.
-- Form = rubrieken (`aantal`: a quantity per item, `keuze`: pick one, e.g. sponsorpakket, `vast`: always 1×, e.g.
-  Kubb inschrijfgeld per team) with items (name, price, jetons) + vragen (`text`, `textarea`, `keuze` with options,
-  `telefoon`). A form without prices asks no IBAN/payment. Shared, pure logic in `lib/evenementen.ts`
-  (`buildRegistration` is the single price/validation rule, used by the public API and the portaal). Lines are
-  stored as a snapshot. After registering, the other open forms of the same event get a button (page + mail).
+- Form = a header (title + intro) and **blocks** (`event_forms.blocks`, Google Forms style), one model for choices
+  and questions. Block types: `meerkeuze`, `selectie` (checkboxes, optional `quantities` = a number per option),
+  `keuzelijst`, `getal`, `kort`, `lang`, `telefoon`, `email`, `datum`, `tekst` (text only; with a price it is a fixed
+  line, e.g. Kubb inschrijfgeld per team). Price per block: `geen`, `per_optie` (price + jetons per option) or
+  `zelfde` (one price/jetons). `counts_people` (choice/getal blocks) adds the chosen amounts to
+  `event_registrations.people`. Old `sections`/`fields` are converted on read (`legacyToBlocks`) and emptied on save.
+  The builder (`FormBuilder.tsx`): status, link, voorbeeld and Instellingen (pop-up) in the topbar, blocks below.
+  A form without prices asks no IBAN/payment. Shared, pure logic in `lib/evenementen.ts`: `buildRegistration(form,
+  values, strict)` is the single price/validation rule (public API strict, portaal not); `values` = `{blockId: …}`,
+  `valuesOf()` rebuilds them from a registration. Lines (choices with their price) and answers are stored as a
+  snapshot. The public page, the voorbeeld and "Manueel toevoegen" render the same `FormBlockFields`. After
+  registering, the other open forms of the same event get a button (page + mail).
 - Status `concept` (portaal only) → `open` (public page `/evenementen/<slug>` + Inschrijven button on the kalender
   until `closes_on`) → `gesloten`. No live counters or capacity on the public side.
 - Public POST `api/evenementen/inschrijven` (honeypot, timing, rate limit `evenementen`) → numbered atomically

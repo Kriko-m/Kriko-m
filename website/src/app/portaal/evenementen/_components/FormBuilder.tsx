@@ -4,26 +4,31 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, SaveBar } from '../../_components/ui'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal, SaveBar, TopbarActions } from '../../_components/ui'
 import FormPreviewModal from './FormPreviewModal'
 import FormStatusBadge from './FormStatusBadge'
 import type { CalendarEvent } from '@/lib/types'
 import {
-  FIELD_TYPE_LABEL,
-  SECTION_TYPE_LABEL,
+  BLOCK_TYPES,
+  BLOCK_TYPE_ICON,
+  BLOCK_TYPE_LABEL,
   STATUS_LABEL,
+  canCountPeople,
   formHasPrices,
   formProblems,
   formatReference,
+  isChoice,
+  newBlock,
   newId,
+  newOption,
+  priceModesFor,
   slugify,
+  type BlockOption,
+  type BlockType,
   type EventForm,
-  type EventFormField,
-  type EventFormItem,
-  type EventFormSection,
-  type FieldType,
+  type FormBlock,
   type FormStatus,
-  type SectionType,
+  type PriceMode,
 } from '@/lib/evenementen'
 
 interface Props {
@@ -35,19 +40,27 @@ interface Props {
   onDeleted: () => void
 }
 
-type QuickField = Pick<EventFormField, 'label' | 'help' | 'type' | 'required' | 'options'>
-
-/** Veelgebruikte vragen met één klik (BBQ, Bidongfeesten, Kubb-toernooi). */
-const QUICK_FIELDS: QuickField[] = [
-  { label: 'Opmerkingen (allergieën, halal, vegan, …)', help: '', type: 'textarea', required: false },
-  { label: 'Bij welke familie wil je graag aan tafel?', help: 'We houden er bij de tafelschikking zoveel mogelijk rekening mee.', type: 'text', required: false },
-  { label: 'Teamnaam', help: '', type: 'text', required: true },
-  { label: 'Aantal spelers', help: '', type: 'keuze', required: true, options: ['2', '3', '4'] },
-  { label: 'Gsm-nummer', help: 'Zo kunnen we je bereiken op de dag zelf.', type: 'telefoon', required: true },
+/** Veelgebruikte blokken met één klik (BBQ, Bidongfeesten, Kubb-toernooi). */
+const PRESETS: { label: string; block: Partial<FormBlock> & { type: BlockType } }[] = [
+  { label: 'Opmerkingen (allergieën, …)', block: { type: 'lang', title: 'Opmerkingen (allergieën, halal, vegan, …)' } },
+  { label: 'Gsm-nummer', block: { type: 'telefoon', title: 'Gsm-nummer', required: true } },
+  { label: 'Teamnaam', block: { type: 'kort', title: 'Teamnaam', required: true } },
+  { label: 'Aan tafel bij', block: { type: 'kort', title: 'Bij welke familie wil je graag aan tafel?' } },
 ]
 
-const SECTION_TYPES: SectionType[] = ['aantal', 'keuze', 'vast']
-const FIELD_TYPES: FieldType[] = ['text', 'textarea', 'keuze', 'telefoon']
+const STATUS_HINT: Record<FormStatus, string> = {
+  concept: 'Enkel zichtbaar in het portaal',
+  open: 'Iedereen met de link kan inschrijven',
+  gesloten: 'Pagina blijft, inschrijven kan niet meer',
+}
+
+function priceModeLabel(type: BlockType, mode: PriceMode): string {
+  if (mode === 'geen') return 'Geen prijs'
+  if (mode === 'per_optie') return 'Prijs per optie'
+  if (type === 'getal') return 'Prijs per stuk'
+  if (type === 'tekst') return 'Vast bedrag'
+  return 'Zelfde prijs voor elke optie'
+}
 
 function move<T>(list: T[], index: number, delta: number): T[] {
   const target = index + delta
@@ -57,6 +70,12 @@ function move<T>(list: T[], index: number, delta: number): T[] {
   return next
 }
 
+function num(value: string, whole = false): number {
+  const n = Number(value.replace(',', '.'))
+  if (!Number.isFinite(n) || n < 0) return 0
+  return whole ? Math.floor(n) : n
+}
+
 export default function FormBuilder({ initialForm, event, registrationCount, siteUrl, onDirtyChange, onDeleted }: Props) {
   const router = useRouter()
   const [saved, setSaved] = useState(initialForm)
@@ -64,6 +83,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [preview, setPreview] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved])
@@ -76,43 +96,32 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     setForm(f => ({ ...f, [key]: value }))
   }
 
-  /* ── Rubrieken en artikelen ──────────────────────────────────────── */
-  function setSection(index: number, patch: Partial<EventFormSection>) {
-    setForm(f => ({ ...f, sections: f.sections.map((s, i) => (i === index ? { ...s, ...patch } : s)) }))
+  /* ── Blokken ─────────────────────────────────────────────────────── */
+  function setBlock(index: number, patch: Partial<FormBlock>) {
+    setForm(f => ({ ...f, blocks: f.blocks.map((b, i) => (i === index ? { ...b, ...patch } : b)) }))
   }
-  function addSection() {
-    setForm(f => ({
-      ...f,
-      sections: [...f.sections, { id: newId('sec'), title: '', description: '', type: 'aantal', required: false, items: [{ id: newId('art'), name: '', description: '', price: 0, jetons: 0 }] }],
-    }))
+  function addBlock(block: FormBlock) {
+    setForm(f => ({ ...f, blocks: [...f.blocks, block] }))
   }
-  function setItem(si: number, ii: number, patch: Partial<EventFormItem>) {
-    setForm(f => ({
-      ...f,
-      sections: f.sections.map((s, i) => (i === si ? { ...s, items: s.items.map((it, j) => (j === ii ? { ...it, ...patch } : it)) } : s)),
-    }))
+  function duplicateBlock(index: number) {
+    const b = form.blocks[index]
+    const copy: FormBlock = { ...b, id: newId('blok'), options: b.options.map(o => ({ ...o, id: newId('opt') })) }
+    setForm(f => ({ ...f, blocks: [...f.blocks.slice(0, index + 1), copy, ...f.blocks.slice(index + 1)] }))
   }
-  function addItem(si: number) {
-    setSection(si, { items: [...form.sections[si].items, { id: newId('art'), name: '', description: '', price: 0, jetons: 0 }] })
+  function setType(index: number, type: BlockType) {
+    const b = form.blocks[index]
+    const keepOptions = isChoice(type) && b.options.length > 0
+    setBlock(index, {
+      type,
+      options: isChoice(type) ? (keepOptions ? b.options : [newOption(), newOption()]) : [],
+      price_mode: priceModesFor(type).includes(b.price_mode) ? b.price_mode : 'geen',
+      quantities: type === 'selectie' ? b.quantities : false,
+      counts_people: canCountPeople(type) ? b.counts_people : false,
+      required: type === 'tekst' ? false : b.required,
+    })
   }
-
-  /* ── Extra vragen ────────────────────────────────────────────────── */
-  function setField(index: number, patch: Partial<EventFormField>) {
-    setForm(f => ({ ...f, fields: f.fields.map((fl, i) => (i === index ? { ...fl, ...patch } : fl)) }))
-  }
-  function addField(preset?: QuickField) {
-    const field: EventFormField = { id: newId('vr'), label: preset?.label ?? '', help: preset?.help ?? '', type: preset?.type ?? 'text', required: preset?.required ?? false }
-    if (preset?.options) field.options = [...preset.options]
-    setForm(f => ({ ...f, fields: [...f.fields, field] }))
-  }
-  function setFieldType(index: number, type: FieldType) {
-    const current = form.fields[index]
-    setField(index, { type, options: type === 'keuze' ? (current.options?.length ? current.options : ['', '']) : undefined })
-  }
-  function setOption(fi: number, oi: number, value: string) {
-    const opts = [...(form.fields[fi].options ?? [])]
-    opts[oi] = value
-    setField(fi, { options: opts })
+  function setOption(bi: number, oi: number, patch: Partial<BlockOption>) {
+    setBlock(bi, { options: form.blocks[bi].options.map((o, j) => (j === oi ? { ...o, ...patch } : o)) })
   }
 
   /* ── Opslaan ─────────────────────────────────────────────────────── */
@@ -126,7 +135,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
         body: JSON.stringify({
           title: payload.title, slug: payload.slug, intro: payload.intro, confirmation_text: payload.confirmation_text,
           status: payload.status, closes_on: payload.closes_on, ref_prefix: payload.ref_prefix, bank_iban: payload.bank_iban,
-          allow_pay_on_site: payload.allow_pay_on_site, sections: payload.sections, fields: payload.fields,
+          allow_pay_on_site: payload.allow_pay_on_site, blocks: payload.blocks,
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -136,7 +145,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
       }
       setSaved(data as EventForm)
       setForm(data as EventForm)
-      setToast({ type: 'success', text: 'Formulier opgeslagen.' })
+      setToast({ type: 'success', text: overrides?.status ? `Formulier staat op ${STATUS_LABEL[overrides.status].toLowerCase()}.` : 'Formulier opgeslagen.' })
       router.refresh()
       return true
     } catch {
@@ -145,6 +154,15 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     } finally {
       setSaving(false)
     }
+  }
+
+  function changeStatus(status: FormStatus) {
+    if (status === saved.status && !dirty) return
+    if (status === 'open' && problems.length) {
+      setToast({ type: 'error', text: `Nog niet klaar om te openen: ${problems.join(' ')}` })
+      return
+    }
+    save({ status })
   }
 
   async function handleDelete() {
@@ -161,128 +179,264 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(publicUrl)
-      setToast({ type: 'success', text: 'Link gekopieerd.' })
+      setToast({ type: 'success', text: saved.status === 'concept' ? 'Link gekopieerd. Hij werkt pas als het formulier open staat.' : 'Link gekopieerd.' })
     } catch {
       setToast({ type: 'error', text: 'Kopiëren lukte niet.' })
     }
   }
 
-  /* ── Weergave ────────────────────────────────────────────────────── */
-  /** Smalle balk bovenaan: status, deadline, link en voorbeeld. */
-  function renderStatusBar() {
-    const options: { id: FormStatus; hint: string }[] = [
-      { id: 'concept', hint: 'Enkel zichtbaar in het portaal' },
-      { id: 'open', hint: 'Iedereen met de link kan inschrijven' },
-      { id: 'gesloten', hint: 'Pagina blijft, inschrijven kan niet meer' },
-    ]
+  /* ── Bovenbalk: status, link, voorbeeld, instellingen ────────────── */
+  function renderToolbar() {
     return (
-      <section className="p-card p-evf-bar">
-        <div className="p-evf-bar-item">
-          <span className="p-field-label">Status</span>
-          <div className="p-seg" role="radiogroup" aria-label="Status">
-            {options.map(o => (
-              <button
-                key={o.id}
-                type="button"
-                role="radio"
-                aria-checked={form.status === o.id}
-                aria-label={`${STATUS_LABEL[o.id]}: ${o.hint.toLowerCase()}`}
-                title={o.hint}
-                className={`p-seg-btn${form.status === o.id ? ' is-active' : ''}`}
-                onClick={() => set('status', o.id)}
-              >
-                {STATUS_LABEL[o.id]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="p-evf-bar-item">
-          <span className="p-field-label">Inschrijven tot en met</span>
-          <input type="date" className="p-input p-input--sm" value={form.closes_on ?? ''} onChange={e => set('closes_on', e.target.value || null)} title="Leeg = geen deadline" />
-        </label>
-        <div className="p-evf-bar-item p-evf-bar-link">
-          <span className="p-field-label">Link</span>
-          <div className="p-input-group">
-            <input className="p-input p-input--sm" value={publicUrl} readOnly onFocus={e => e.target.select()} aria-label="Publieke link" />
-            <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={copyLink} title="Kopiëren" aria-label="Link kopiëren">
-              <i className="fa-regular fa-copy" />
-            </button>
-          </div>
-        </div>
-        <div className="p-evf-bar-end">
-          {saved.status === 'open' && <FormStatusBadge form={saved} />}
-          <button type="button" className="p-btn p-btn--secondary" onClick={() => setPreview(true)}>
-            <i className="fa-solid fa-eye" /> Voorbeeld
-          </button>
-        </div>
-        {form.status === 'open' && problems.length > 0 && (
-          <div className="p-alert p-alert--warning p-evf-bar-alert" role="alert">
-            <i className="fa-solid fa-triangle-exclamation" />
-            <span>Nog niet klaar om te openen: {problems.join(' ')}</span>
-          </div>
-        )}
-        {saved.status === 'concept' && form.status === 'concept' && (
-          <p className="p-field-hint p-evf-bar-alert">Concept: de link werkt pas als het formulier open staat.</p>
-        )}
-      </section>
+      <TopbarActions>
+        <PopoverMenu
+          label="Status van het formulier"
+          buttonClassName="p-btn p-btn--ghost p-evf-status"
+          trigger={<><FormStatusBadge form={saved} /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
+        >
+          {close => (
+            <>
+              {(['concept', 'open', 'gesloten'] as FormStatus[]).map(s => (
+                <button
+                  key={s}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={saved.status === s}
+                  className={`p-menu-item p-evf-status-item${saved.status === s ? ' is-active' : ''}`}
+                  onClick={() => { close(); changeStatus(s) }}
+                >
+                  <span className={`p-evd-dot p-evd-dot--${s}`} aria-hidden="true" />
+                  <span><strong>{STATUS_LABEL[s]}</strong><small>{STATUS_HINT[s]}</small></span>
+                </button>
+              ))}
+            </>
+          )}
+        </PopoverMenu>
+        <button type="button" className="p-btn p-btn--ghost p-btn--icon" onClick={copyLink} title="Link kopiëren" aria-label="Link kopiëren">
+          <i className="fa-solid fa-link" />
+        </button>
+        <button type="button" className="p-btn p-btn--ghost" onClick={() => setPreview(true)}>
+          <IconLabel icon="fa-solid fa-eye" label="Voorbeeld" />
+        </button>
+        <button type="button" className="p-btn p-btn--ghost" onClick={() => setSettingsOpen(true)}>
+          <IconLabel icon="fa-solid fa-gear" label="Instellingen" />
+        </button>
+      </TopbarActions>
     )
   }
 
-  function renderIntro() {
+  /* ── Kop van het formulier ───────────────────────────────────────── */
+  function renderHead() {
     return (
-      <section className="p-card p-section">
-        <div>
-          <h2 className="p-section-title"><i className="fa-solid fa-align-left" /> Uitleg op de inschrijfpagina</h2>
-          <p className="p-section-sub">
-            De lange tekst bovenaan het formulier: het menu, de planning van de avond, het thema, de prijzen van de pakketten …
-            Het korte stukje voor de kalender staat bij <strong>Info</strong>.
-          </p>
-        </div>
+      <section className="p-card p-evf-head">
+        <input
+          className="p-evf-title"
+          value={form.title}
+          maxLength={120}
+          onChange={e => set('title', e.target.value)}
+          placeholder="Titel van het formulier"
+          aria-label="Titel van het formulier"
+        />
         <textarea
-          className="p-input"
-          rows={8}
+          className="p-evf-intro"
+          rows={Math.min(14, Math.max(2, form.intro.split('\n').length + 1))}
           maxLength={4000}
           value={form.intro}
           onChange={e => set('intro', e.target.value)}
-          placeholder={event?.description ? `Leeg = de korte tekst van de kalender:\n${event.description}` : 'bv.\n17u: Kubb-toernooi\n18u – 20u: BBQ\n22u30 – 3u: DJ\'s'}
+          placeholder="Uitleg: menu, planning, thema …"
+          aria-label="Uitleg bovenaan het formulier"
         />
       </section>
     )
   }
 
-  function renderAfter() {
+  /* ── Eén blok ────────────────────────────────────────────────────── */
+  function renderOption(block: FormBlock, bi: number, option: BlockOption, oi: number) {
+    const marker = block.type === 'meerkeuze' ? 'fa-regular fa-circle' : block.type === 'selectie' ? 'fa-regular fa-square' : null
     return (
-      <section className="p-card p-section">
-        <div>
-          <h2 className="p-section-title"><i className="fa-solid fa-envelope-circle-check" /> Na het inschrijven</h2>
-          <p className="p-section-sub">
-            Extra tekst op de bevestigingspagina en in de bevestigingsmail. Andere open formulieren van dit evenement
-            (bv. het Kubb-toernooi) krijgen daar vanzelf een knop: daar hoef je hier geen link voor te zetten.
-          </p>
+      <div key={option.id} className="p-evf-opt">
+        {marker ? <i className={`${marker} p-evf-opt-mark`} aria-hidden="true" /> : <span className="p-evf-opt-mark p-evf-opt-nr">{oi + 1}.</span>}
+        <input className="p-input p-evf-opt-label" value={option.label} maxLength={80} placeholder={`Optie ${oi + 1}`} aria-label={`Optie ${oi + 1}`} onChange={e => setOption(bi, oi, { label: e.target.value })} />
+        {block.price_mode === 'per_optie' && (
+          <>
+            <label className="p-ev-num p-evf-price" title="Prijs">
+              <span>€</span>
+              <input className="p-input" inputMode="decimal" value={option.price || ''} placeholder="0" aria-label={`Prijs van optie ${oi + 1}`} onChange={e => setOption(bi, oi, { price: num(e.target.value) })} />
+            </label>
+            <label className="p-ev-num p-evf-jetons" title="Jetons die deze optie meegeeft">
+              <i className="fa-solid fa-coins" aria-hidden="true" />
+              <input className="p-input" inputMode="numeric" value={option.jetons || ''} placeholder="0" aria-label={`Jetons bij optie ${oi + 1}`} onChange={e => setOption(bi, oi, { jetons: num(e.target.value, true) })} />
+            </label>
+          </>
+        )}
+        <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => setBlock(bi, { options: block.options.filter((_, j) => j !== oi) })} aria-label={`Optie ${oi + 1} weghalen`} title="Weghalen">
+          <i className="fa-solid fa-xmark" />
+        </button>
+      </div>
+    )
+  }
+
+  function renderBlockBody(block: FormBlock, bi: number) {
+    if (isChoice(block.type)) {
+      return (
+        <div className="p-evf-opts">
+          {block.options.map((o, oi) => renderOption(block, bi, o, oi))}
+          <button type="button" className="p-btn p-btn--ghost p-btn--sm p-evf-add-opt" onClick={() => setBlock(bi, { options: [...block.options, newOption()] })} disabled={block.options.length >= 30}>
+            <i className="fa-solid fa-plus" /> Optie
+          </button>
         </div>
-        <textarea className="p-input" rows={3} maxLength={2000} value={form.confirmation_text} onChange={e => set('confirmation_text', e.target.value)} placeholder="bv. Je bonnetjes liggen klaar aan de kassa op je naam. Tot dan!" />
+      )
+    }
+    if (block.type === 'tekst') return null
+    const sample: Record<string, string> = {
+      kort: 'Kort antwoord', lang: 'Lang antwoord', getal: 'Aantal (0, 1, 2 …)', telefoon: 'Telefoonnummer', email: 'E-mailadres', datum: 'dd/mm/jjjj',
+    }
+    return <div className="p-evf-sample">{sample[block.type]}</div>
+  }
+
+  function renderBlockFoot(block: FormBlock, bi: number) {
+    const modes = priceModesFor(block.type)
+    return (
+      <div className="p-evf-foot">
+        <div className="p-evf-foot-opts">
+          {modes.length > 1 && (
+            <select className="p-input p-input--sm p-evf-pricemode" value={block.price_mode} onChange={e => setBlock(bi, { price_mode: e.target.value as PriceMode })} aria-label="Prijs">
+              {modes.map(m => <option key={m} value={m}>{priceModeLabel(block.type, m)}</option>)}
+            </select>
+          )}
+          {block.price_mode === 'zelfde' && (
+            <>
+              <label className="p-ev-num p-evf-price" title="Prijs">
+                <span>€</span>
+                <input className="p-input p-input--sm" inputMode="decimal" value={block.price || ''} placeholder="0" aria-label="Prijs" onChange={e => setBlock(bi, { price: num(e.target.value) })} />
+              </label>
+              <label className="p-ev-num p-evf-jetons" title="Jetons">
+                <i className="fa-solid fa-coins" aria-hidden="true" />
+                <input className="p-input p-input--sm" inputMode="numeric" value={block.jetons || ''} placeholder="0" aria-label="Jetons" onChange={e => setBlock(bi, { jetons: num(e.target.value, true) })} />
+              </label>
+            </>
+          )}
+          {block.type === 'selectie' && (
+            <label className="p-check p-evf-check">
+              <input type="checkbox" checked={block.quantities} onChange={e => setBlock(bi, { quantities: e.target.checked })} />
+              Aantal per optie
+            </label>
+          )}
+          {canCountPeople(block.type) && (
+            <label className="p-check p-evf-check" title="De gekozen aantallen tellen mee als personen in het overzicht">
+              <input type="checkbox" checked={block.counts_people} onChange={e => setBlock(bi, { counts_people: e.target.checked })} />
+              Telt als personen
+            </label>
+          )}
+        </div>
+        <div className="p-evf-foot-actions">
+          <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => set('blocks', move(form.blocks, bi, -1))} disabled={bi === 0} aria-label="Blok hoger" title="Hoger"><i className="fa-solid fa-arrow-up" /></button>
+          <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => set('blocks', move(form.blocks, bi, 1))} disabled={bi === form.blocks.length - 1} aria-label="Blok lager" title="Lager"><i className="fa-solid fa-arrow-down" /></button>
+          <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => duplicateBlock(bi)} aria-label="Blok dupliceren" title="Dupliceren"><i className="fa-regular fa-copy" /></button>
+          <button type="button" className="p-btn p-btn--danger-ghost p-btn--icon p-btn--sm" onClick={() => set('blocks', form.blocks.filter((_, i) => i !== bi))} aria-label="Blok weghalen" title="Weghalen"><i className="fa-solid fa-trash-can" /></button>
+          {block.type !== 'tekst' && (
+            <>
+              <span className="p-evf-sep" aria-hidden="true" />
+              <span className="p-evf-required">
+                Verplicht
+                <button type="button" role="switch" aria-checked={block.required} className="p-switch p-switch--sm" onClick={() => setBlock(bi, { required: !block.required })} aria-label="Verplicht">
+                  <span />
+                </button>
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  function renderBlock(block: FormBlock, bi: number) {
+    return (
+      <section key={block.id} className="p-card p-evf-block">
+        <div className="p-evf-block-head">
+          <input
+            className="p-input p-evf-block-title"
+            value={block.title}
+            maxLength={160}
+            onChange={e => setBlock(bi, { title: e.target.value })}
+            placeholder={block.type === 'tekst' ? 'Titel' : 'Vraag'}
+            aria-label="Titel van het blok"
+          />
+          <div className="p-evf-type">
+            <i className={BLOCK_TYPE_ICON[block.type]} aria-hidden="true" />
+            <select className="p-input" value={block.type} onChange={e => setType(bi, e.target.value as BlockType)} aria-label="Soort blok">
+              {BLOCK_TYPES.map(t => <option key={t} value={t}>{BLOCK_TYPE_LABEL[t]}</option>)}
+            </select>
+          </div>
+        </div>
+        <textarea
+          className="p-input p-evf-block-desc"
+          rows={block.type === 'tekst' ? Math.min(12, Math.max(2, block.description.split('\n').length + 1)) : 1}
+          maxLength={2000}
+          value={block.description}
+          onChange={e => setBlock(bi, { description: e.target.value })}
+          placeholder={block.type === 'tekst' ? 'Tekst' : 'Uitleg (optioneel)'}
+          aria-label="Uitleg bij het blok"
+        />
+        {renderBlockBody(block, bi)}
+        {renderBlockFoot(block, bi)}
       </section>
     )
   }
 
-  function renderSettings() {
+  function renderAddMenu() {
     return (
-      <details className="p-details p-card">
-        <summary>Instellingen <span className="p-muted">titel, link, rekeningnummer, mededeling, kassa</span></summary>
+      <div className="p-evf-add">
+        <PopoverMenu
+          label="Blok toevoegen"
+          align="start"
+          buttonClassName="p-btn p-btn--secondary"
+          trigger={<><i className="fa-solid fa-plus" /> Blok</>}
+        >
+          {close => (
+            <>
+              {BLOCK_TYPES.map(t => (
+                <button key={t} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); addBlock(newBlock(t)) }}>
+                  <i className={BLOCK_TYPE_ICON[t]} /> {BLOCK_TYPE_LABEL[t]}
+                </button>
+              ))}
+              <div className="p-menu-sep" />
+              <div className="p-menu-head"><small>Veelgebruikt</small></div>
+              {PRESETS.map(p => (
+                <button key={p.label} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); addBlock({ ...newBlock(p.block.type), ...p.block }) }}>
+                  <i className={BLOCK_TYPE_ICON[p.block.type]} /> {p.label}
+                </button>
+              ))}
+            </>
+          )}
+        </PopoverMenu>
+      </div>
+    )
+  }
+
+  /* ── Instellingen (pop-up) ───────────────────────────────────────── */
+  function renderSettings() {
+    if (!settingsOpen) return null
+    return (
+      <PortaalModal
+        title="Instellingen"
+        onClose={() => setSettingsOpen(false)}
+        footer={<><span className="p-modal-foot-spacer" /><button type="button" className="p-btn p-btn--primary" onClick={() => setSettingsOpen(false)}>Klaar</button></>}
+      >
         <div className="p-form">
           <div className="p-form-row">
             <label className="p-field">
-              <span className="p-field-label">Titel van het formulier</span>
-              <input className="p-input" value={form.title} maxLength={120} onChange={e => set('title', e.target.value)} placeholder="bv. Inschrijving BBQ 2027" />
-              <span className="p-field-hint">In de bevestigingsmail en het portaal. Op de pagina zelf staat de naam van het evenement.</span>
-            </label>
-            <label className="p-field">
-              <span className="p-field-label">Link (URL)</span>
+              <span className="p-field-label">Link</span>
               <div className="p-ev-slug">
                 <span className="p-muted">kriko-m.be/evenementen/</span>
                 <input className="p-input" value={form.slug} maxLength={60} onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} onBlur={() => set('slug', slugify(form.slug))} />
               </div>
-              {saved.status !== 'concept' && <span className="p-field-hint">Let op: wie de oude link al kreeg, komt dan op een foutpagina.</span>}
+              {saved.status !== 'concept' && form.slug !== saved.slug && <span className="p-field-hint">Wie de oude link kreeg, komt op een foutpagina.</span>}
+            </label>
+            <label className="p-field">
+              <span className="p-field-label">Inschrijven tot en met</span>
+              <input type="date" className="p-input" value={form.closes_on ?? ''} onChange={e => set('closes_on', e.target.value || null)} />
+              <span className="p-field-hint">Leeg = geen deadline</span>
             </label>
           </div>
 
@@ -290,7 +444,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
             <>
               <div className="p-form-row">
                 <label className="p-field">
-                  <span className="p-field-label">Rekeningnummer (IBAN)</span>
+                  <span className="p-field-label">Rekeningnummer</span>
                   <input className="p-input" value={form.bank_iban} maxLength={40} onChange={e => set('bank_iban', e.target.value.toUpperCase())} placeholder="BE.. .... .... ...." />
                 </label>
                 <label className="p-field">
@@ -302,181 +456,57 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
                     disabled={registrationCount > 0}
                     onChange={e => set('ref_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                   />
-                  <span className="p-field-hint">
-                    Elke inschrijving krijgt een eigen mededeling, bv. <strong>{formatReference(form.ref_prefix || 'BBQ27', 1)}</strong>.
-                    {registrationCount > 0 && ' Ligt vast zodra er inschrijvingen zijn.'}
-                  </span>
+                  <span className="p-field-hint">bv. {formatReference(form.ref_prefix || 'BBQ27', 1)}{registrationCount > 0 ? ' · ligt vast' : ''}</span>
                 </label>
               </div>
               <label className="p-check">
                 <input type="checkbox" checked={form.allow_pay_on_site} onChange={e => set('allow_pay_on_site', e.target.checked)} />
-                Mensen mogen ook kiezen om aan de kassa te betalen (cash of Payconiq)
+                Ook betalen aan de kassa (cash of Payconiq)
               </label>
             </>
           ) : (
-            <p className="p-field-hint">Dit formulier heeft geen prijzen: er wordt niets over betalen gevraagd of gemaild. Het inschrijvingsnummer begint met <strong>{form.ref_prefix}</strong>.</p>
+            <p className="p-field-hint">Geen prijzen in dit formulier: er wordt niets over betalen gevraagd.</p>
           )}
+
+          <label className="p-field">
+            <span className="p-field-label">Na het inschrijven</span>
+            <textarea className="p-input" rows={3} maxLength={2000} value={form.confirmation_text} onChange={e => set('confirmation_text', e.target.value)} placeholder="Extra tekst op de bevestiging en in de mail" />
+          </label>
 
           <div className="p-evf-danger">
             <div>
               <strong>Formulier verwijderen</strong>
-              <span className="p-muted">{registrationCount > 0 ? 'Kan niet: er zijn al inschrijvingen. Zet het formulier op Gesloten.' : 'Het formulier en zijn link verdwijnen.'}</span>
+              <span className="p-muted">{registrationCount > 0 ? 'Kan niet: er zijn al inschrijvingen.' : 'Het formulier en zijn link verdwijnen.'}</span>
             </div>
             <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" disabled={registrationCount > 0} onClick={() => setConfirmDelete(true)}>
               <i className="fa-solid fa-trash-can" /> Verwijderen
             </button>
           </div>
         </div>
-      </details>
-    )
-  }
-
-  function renderItemRow(section: EventFormSection, si: number, item: EventFormItem, ii: number) {
-    return (
-      <div key={item.id} className="p-ev-item-row">
-        <input className="p-input" value={item.name} maxLength={80} placeholder="Naam, bv. Stoofvlees" aria-label="Naam van het artikel" onChange={e => setItem(si, ii, { name: e.target.value })} />
-        <input className="p-input" value={item.description} maxLength={200} placeholder="Uitleg (optioneel)" aria-label="Uitleg bij het artikel" onChange={e => setItem(si, ii, { description: e.target.value })} />
-        <label className="p-ev-num">
-          <span>€</span>
-          <input className="p-input" type="number" min={0} step={0.5} value={item.price} aria-label="Prijs" onChange={e => setItem(si, ii, { price: Math.max(0, Number(e.target.value) || 0) })} />
-        </label>
-        <label className="p-ev-num" title="Jetons die dit artikel meegeeft (bv. 10 bij een pakket van 10 jetons)">
-          <i className="fa-solid fa-coins" aria-hidden="true" />
-          <input className="p-input" type="number" min={0} step={1} value={item.jetons} aria-label="Jetons" onChange={e => setItem(si, ii, { jetons: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
-        </label>
-        <div className="p-ev-row-actions">
-          <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => setSection(si, { items: move(section.items, ii, -1) })} disabled={ii === 0} aria-label="Hoger"><i className="fa-solid fa-arrow-up" /></button>
-          <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => setSection(si, { items: move(section.items, ii, 1) })} disabled={ii === section.items.length - 1} aria-label="Lager"><i className="fa-solid fa-arrow-down" /></button>
-          <button type="button" className="p-btn p-btn--danger-ghost p-btn--icon p-btn--sm" onClick={() => setSection(si, { items: section.items.filter((_, j) => j !== ii) })} aria-label="Artikel weghalen"><i className="fa-solid fa-trash-can" /></button>
-        </div>
-      </div>
-    )
-  }
-
-  function renderSection(section: EventFormSection, si: number) {
-    return (
-      <div key={section.id} className="p-ev-sec">
-        <div className="p-ev-sec-head">
-          <input className="p-input p-ev-sec-title" value={section.title} maxLength={80} placeholder="Titel van de rubriek, bv. Volwassen menu (€21)" aria-label="Titel van de rubriek" onChange={e => setSection(si, { title: e.target.value })} />
-          <div className="p-ev-row-actions">
-            <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => set('sections', move(form.sections, si, -1))} disabled={si === 0} aria-label="Rubriek hoger"><i className="fa-solid fa-arrow-up" /></button>
-            <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => set('sections', move(form.sections, si, 1))} disabled={si === form.sections.length - 1} aria-label="Rubriek lager"><i className="fa-solid fa-arrow-down" /></button>
-            <button type="button" className="p-btn p-btn--danger-ghost p-btn--icon p-btn--sm" onClick={() => set('sections', form.sections.filter((_, i) => i !== si))} aria-label="Rubriek weghalen"><i className="fa-solid fa-trash-can" /></button>
-          </div>
-        </div>
-        <input className="p-input" value={section.description} maxLength={300} placeholder="Korte uitleg (optioneel), bv. Inbegrepen: groenten, salades, sauzen en brood" aria-label="Uitleg bij de rubriek" onChange={e => setSection(si, { description: e.target.value })} />
-        <div className="p-row p-ev-sec-opts">
-          <select className="p-input" value={section.type} onChange={e => setSection(si, { type: e.target.value as SectionType, required: e.target.value === 'vast' ? false : section.required })} aria-label="Soort rubriek">
-            {SECTION_TYPES.map(t => <option key={t} value={t}>{SECTION_TYPE_LABEL[t]}</option>)}
-          </select>
-          {section.type === 'vast' ? (
-            <span className="p-field-hint">Elk artikel zit altijd 1× in de inschrijving; mensen kiezen hier niets.</span>
-          ) : (
-            <label className="p-check">
-              <input type="checkbox" checked={section.required} onChange={e => setSection(si, { required: e.target.checked })} />
-              Verplicht iets kiezen
-            </label>
-          )}
-        </div>
-
-        <div className="p-ev-items">
-          <div className="p-ev-item-row p-ev-item-head" aria-hidden="true">
-            <span>Artikel</span><span>Uitleg</span><span>Prijs</span><span>Jetons</span><span />
-          </div>
-          {section.items.map((item, ii) => renderItemRow(section, si, item, ii))}
-        </div>
-        <button type="button" className="p-btn p-btn--ghost p-btn--sm p-ev-add" onClick={() => addItem(si)}>
-          <i className="fa-solid fa-plus" /> Artikel
-        </button>
-      </div>
-    )
-  }
-
-  function renderSections() {
-    return (
-      <section className="p-card p-section">
-        <div className="p-section-head">
-          <div>
-            <h2 className="p-section-title"><i className="fa-solid fa-utensils" /> Rubrieken en artikelen</h2>
-            <p className="p-section-sub">Bv. &quot;Basispakket&quot;, &quot;Vlees&quot;, &quot;Veggie &amp; vegan&quot;, &quot;Jetons&quot;, &quot;Sponsorpakket&quot;, of bij een toernooi een vast &quot;Inschrijfgeld per team&quot;. Jetons tel je mee via de kolom jetons (bv. 10 bij &quot;10 jetons&quot;).</p>
-          </div>
-        </div>
-        {form.sections.length === 0 ? (
-          <EmptyState icon="fa-solid fa-list" title="Nog geen rubrieken" text="Voeg een rubriek toe met de artikelen die mensen kunnen kiezen." />
-        ) : (
-          <div className="p-ev-secs">{form.sections.map(renderSection)}</div>
-        )}
-        <div>
-          <button type="button" className="p-btn p-btn--secondary" onClick={addSection}><i className="fa-solid fa-plus" /> Rubriek</button>
-        </div>
-      </section>
-    )
-  }
-
-  function renderFields() {
-    const unused = QUICK_FIELDS.filter(q => !form.fields.some(f => f.label === q.label))
-    return (
-      <section className="p-card p-section">
-        <div>
-          <h2 className="p-section-title"><i className="fa-solid fa-circle-question" /> Vragen</h2>
-          <p className="p-section-sub">Voornaam, naam en e-mailadres worden altijd gevraagd (bij een toernooi: van de contactpersoon).</p>
-        </div>
-        {form.fields.map((field, i) => (
-          <div key={field.id} className="p-ev-field">
-          <div className="p-ev-field-row">
-            <input className="p-input" value={field.label} maxLength={160} placeholder="Vraag" aria-label="Vraag" onChange={e => setField(i, { label: e.target.value })} />
-            <input className="p-input" value={field.help} maxLength={200} placeholder="Uitleg (optioneel)" aria-label="Uitleg bij de vraag" onChange={e => setField(i, { help: e.target.value })} />
-            <select className="p-input" value={field.type} onChange={e => setFieldType(i, e.target.value as FieldType)} aria-label="Soort antwoord">
-              {FIELD_TYPES.map(t => <option key={t} value={t}>{FIELD_TYPE_LABEL[t]}</option>)}
-            </select>
-            <label className="p-check">
-              <input type="checkbox" checked={field.required} onChange={e => setField(i, { required: e.target.checked })} />
-              Verplicht
-            </label>
-            <div className="p-ev-row-actions">
-              <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => set('fields', move(form.fields, i, -1))} disabled={i === 0} aria-label="Hoger"><i className="fa-solid fa-arrow-up" /></button>
-              <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => set('fields', move(form.fields, i, 1))} disabled={i === form.fields.length - 1} aria-label="Lager"><i className="fa-solid fa-arrow-down" /></button>
-              <button type="button" className="p-btn p-btn--danger-ghost p-btn--icon p-btn--sm" onClick={() => set('fields', form.fields.filter((_, j) => j !== i))} aria-label="Vraag weghalen"><i className="fa-solid fa-trash-can" /></button>
-            </div>
-          </div>
-          {field.type === 'keuze' && (
-            <div className="p-ev-options">
-              <span className="p-field-label">Opties</span>
-              {(field.options ?? []).map((opt, oi) => (
-                <span key={oi} className="p-ev-option">
-                  <input className="p-input p-input--sm" value={opt} maxLength={60} placeholder={`Optie ${oi + 1}`} aria-label={`Optie ${oi + 1}`} onChange={e => setOption(i, oi, e.target.value)} />
-                  <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => setField(i, { options: (field.options ?? []).filter((_, k) => k !== oi) })} aria-label="Optie weghalen"><i className="fa-solid fa-xmark" /></button>
-                </span>
-              ))}
-              <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => setField(i, { options: [...(field.options ?? []), ''] })} disabled={(field.options ?? []).length >= 20}>
-                <i className="fa-solid fa-plus" /> Optie
-              </button>
-            </div>
-          )}
-          </div>
-        ))}
-        <div className="p-row" style={{ flexWrap: 'wrap' }}>
-          <button type="button" className="p-btn p-btn--secondary p-btn--sm" onClick={() => addField()}><i className="fa-solid fa-plus" /> Vraag</button>
-          {unused.map(q => (
-            <button key={q.label} type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => addField(q)}>
-              <i className="fa-solid fa-plus" /> {q.label}
-            </button>
-          ))}
-        </div>
-      </section>
+      </PortaalModal>
     )
   }
 
   return (
-    <>
-      {renderStatusBar()}
-      {renderIntro()}
-      {renderSections()}
-      {renderFields()}
-      {renderAfter()}
-      {renderSettings()}
+    <div className="p-evf">
+      {renderToolbar()}
+
+      {saved.status === 'open' && problems.length > 0 && (
+        <div className="p-alert p-alert--warning" role="alert">
+          <i className="fa-solid fa-triangle-exclamation" />
+          <span>{problems.join(' ')}</span>
+        </div>
+      )}
+
+      {renderHead()}
+      {form.blocks.length === 0
+        ? <EmptyState icon="fa-solid fa-list" title="Nog geen blokken" text="Voeg een blok toe: een keuze, een vraag of een stuk tekst." />
+        : form.blocks.map(renderBlock)}
+      {renderAddMenu()}
 
       <SaveBar visible={dirty} saving={saving} onSave={() => save()} onCancel={() => setForm(saved)} />
+
+      {renderSettings()}
 
       {preview && (
         <FormPreviewModal form={form} savedForm={saved} event={event} publicUrl={publicUrl} onClose={() => setPreview(false)} />
@@ -494,6 +524,6 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
       )}
 
       <PortaalToast toast={toast} onClose={() => setToast(null)} />
-    </>
+    </div>
   )
 }

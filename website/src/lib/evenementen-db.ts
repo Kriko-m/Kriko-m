@@ -3,9 +3,9 @@ import { createAdminClient } from './supabase'
 import {
   EVENT_FORM_PUBLIC_COLUMNS,
   formatReference,
+  legacyToBlocks,
   roundCents,
-  sanitizeFields,
-  sanitizeSections,
+  sanitizeBlocks,
   type BuiltRegistration,
   type EventForm,
   type EventRegistration,
@@ -35,8 +35,10 @@ export function toEventForm(row: any): EventForm {
     ref_prefix: row.ref_prefix ?? '',
     bank_iban: row.bank_iban ?? '',
     allow_pay_on_site: row.allow_pay_on_site !== false,
-    sections: sanitizeSections(row.sections),
-    fields: sanitizeFields(row.fields),
+    // Oude formulieren (rubrieken + vragen) worden bij het lezen omgezet naar blokken.
+    blocks: Array.isArray(row.blocks) && row.blocks.length > 0
+      ? sanitizeBlocks(row.blocks)
+      : legacyToBlocks(row.sections, row.fields),
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -51,6 +53,7 @@ export function toRegistration(row: any): EventRegistration {
     answers: Array.isArray(row.answers) ? row.answers : [],
     total: Number(row.total) || 0,
     jetons: Number(row.jetons) || 0,
+    people: Number(row.people) || 0,
   }
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -205,6 +208,7 @@ export async function insertRegistration(form: Pick<EventForm, 'id' | 'ref_prefi
       answers: reg.built.answers,
       total: reg.built.total,
       jetons: reg.built.jetons,
+      people: reg.built.people,
       payment_choice: reg.payment_choice,
       status: reg.status ?? 'open',
       paid_via: reg.status === 'betaald' ? (reg.paid_via ?? null) : null,

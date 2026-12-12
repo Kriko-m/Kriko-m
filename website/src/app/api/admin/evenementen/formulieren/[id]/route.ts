@@ -9,8 +9,7 @@ import {
   PREFIX_RE,
   SLUG_RE,
   formProblems,
-  sanitizeFields,
-  sanitizeSections,
+  sanitizeBlocks,
   type FormStatus,
 } from '@/lib/evenementen'
 
@@ -53,8 +52,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     ref_prefix: 'ref_prefix' in body ? str(body.ref_prefix, 10).toUpperCase() : existing.ref_prefix,
     bank_iban: 'bank_iban' in body ? str(body.bank_iban, 40).toUpperCase() : existing.bank_iban,
     allow_pay_on_site: 'allow_pay_on_site' in body ? body.allow_pay_on_site === true : existing.allow_pay_on_site,
-    sections: 'sections' in body ? sanitizeSections(body.sections) : existing.sections,
-    fields: 'fields' in body ? sanitizeFields(body.fields) : existing.fields,
+    blocks: 'blocks' in body ? sanitizeBlocks(body.blocks) : existing.blocks,
   }
 
   if (!SLUG_RE.test(next.slug)) {
@@ -80,7 +78,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const { data, error } = await admin
     .from('event_forms')
-    .update({ ...next, updated_at: new Date().toISOString() })
+    // Het oude model (sections/fields) wordt leeggemaakt: blocks is vanaf nu de bron.
+    .update({ ...next, sections: [], fields: [], updated_at: new Date().toISOString() })
     .eq('id', id)
     .select(EVENT_FORM_PUBLIC_COLUMNS)
     .single()

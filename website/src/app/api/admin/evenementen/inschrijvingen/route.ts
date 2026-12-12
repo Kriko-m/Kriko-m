@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   if (!voornaam || !naam) return NextResponse.json({ error: 'Vul voornaam en naam in.' }, { status: 400 })
   if (email && !isValidEmail(email)) return NextResponse.json({ error: 'Het e-mailadres is ongeldig (of laat het leeg).' }, { status: 400 })
 
-  const built = buildRegistration(form, body.quantities, body.answers, false)
+  const built = buildRegistration(form, body.values, false)
   if (!built.ok) return NextResponse.json({ error: built.error }, { status: 400 })
 
   const status: RegistrationStatus = body.status === 'betaald' ? 'betaald' : 'open'

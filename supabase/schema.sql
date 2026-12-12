@@ -356,9 +356,11 @@ CREATE TABLE public.event_forms (
   ref_prefix        text          NOT NULL,                     -- mededeling = <prefix>-<nr>, bv. BBQ27-042
   bank_iban         text          NOT NULL DEFAULT '',
   allow_pay_on_site boolean       NOT NULL DEFAULT true,        -- ook "betalen aan de kassa" aanbieden
-  -- [{id, title, description, type: 'aantal'|'keuze', required, items: [{id, name, description, price, jetons}]}]
+  -- [{id, type, title, description, required, options: [{id, label, price, jetons}],
+  --   price_mode: 'geen'|'per_optie'|'zelfde', price, jetons, quantities, counts_people}]
+  blocks            jsonb         NOT NULL DEFAULT '[]'::jsonb,
+  -- Oud (voor blocks): enkel nog gelezen als blocks leeg is, bij opslaan leeggemaakt.
   sections          jsonb         NOT NULL DEFAULT '[]'::jsonb,
-  -- [{id, label, help, type: 'text'|'textarea', required}]
   fields            jsonb         NOT NULL DEFAULT '[]'::jsonb,
   next_number       integer       NOT NULL DEFAULT 0,           -- laatst uitgedeeld volgnummer
   sheet_token       text          NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''), -- geheim: live CSV voor Google Sheets
@@ -392,6 +394,7 @@ CREATE TABLE public.event_registrations (
   answers         jsonb          NOT NULL DEFAULT '[]'::jsonb,
   total           numeric(10,2)  NOT NULL DEFAULT 0,
   jetons          integer        NOT NULL DEFAULT 0,
+  people          integer        NOT NULL DEFAULT 0,             -- som van de blokken met "telt als personen"
   payment_choice  text           NOT NULL DEFAULT 'overschrijving', -- wat de inschrijver koos
   status          text           NOT NULL DEFAULT 'open',            -- open | betaald | geannuleerd
   paid_via        text,                                              -- hoe er effectief betaald werd

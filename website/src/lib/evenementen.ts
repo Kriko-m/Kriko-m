@@ -2,48 +2,43 @@
 // Gedeeld door server (API) en client (formulierbouwer, publiek formulier):
 // alleen types en pure functies, geen databasetoegang.
 //
-// Een formulier bestaat uit rubrieken met artikelen (prijs + eventueel jetons)
-// en extra vragen. Het totaal en de geldigheid worden ALTIJD op de server
-// opnieuw berekend uit het formulier in de database (zie buildRegistration).
+// Een formulier is een lijst blokken (zoals Google Forms): tekst, korte en lange
+// antwoorden, keuzes (met of zonder prijs en jetons), een getal, telefoon, e-mail
+// en datum. Het totaal en de geldigheid worden ALTIJD op de server opnieuw
+// berekend uit het formulier in de database (zie buildRegistration).
 
 export type FormStatus = 'concept' | 'open' | 'gesloten'
-export type SectionType = 'aantal' | 'keuze' | 'vast'
-export type FieldType = 'text' | 'textarea' | 'keuze' | 'telefoon'
+export type BlockType = 'tekst' | 'kort' | 'lang' | 'meerkeuze' | 'selectie' | 'keuzelijst' | 'getal' | 'telefoon' | 'email' | 'datum'
+/** 'per_optie': elke optie een eigen prijs. 'zelfde': één prijs voor elke optie (of voor het blok). */
+export type PriceMode = 'geen' | 'per_optie' | 'zelfde'
 export type PaymentChoice = 'overschrijving' | 'ter_plaatse'
 export type RegistrationStatus = 'open' | 'betaald' | 'geannuleerd'
 export type PaidVia = 'overschrijving' | 'cash' | 'payconiq'
 
-export interface EventFormItem {
+export interface BlockOption {
   id: string
-  name: string
-  description: string
+  label: string
   price: number
-  /** Aantal jetons (drankbonnen) dat dit artikel meegeeft, bv. 10 of 20. */
+  /** Aantal jetons (drankbonnen) dat deze optie meegeeft, bv. 10 of 20. */
   jetons: number
 }
 
-export interface EventFormSection {
+export interface FormBlock {
   id: string
+  type: BlockType
   title: string
   description: string
-  /**
-   * 'aantal': per artikel een aantal kiezen. 'keuze': hooguit één artikel (bv. sponsorpakket).
-   * 'vast': elk artikel zit altijd 1× in de inschrijving (bv. inschrijfgeld per team).
-   */
-  type: SectionType
-  /** Minstens één artikel uit deze rubriek is verplicht. */
   required: boolean
-  items: EventFormItem[]
-}
-
-export interface EventFormField {
-  id: string
-  label: string
-  help: string
-  type: FieldType
-  required: boolean
-  /** Enkel voor type 'keuze': de opties (bv. 2, 3, 4). */
-  options?: string[]
+  /** Enkel voor keuzeblokken (meerkeuze, selectie, keuzelijst). */
+  options: BlockOption[]
+  price_mode: PriceMode
+  /** Prijs en jetons bij price_mode 'zelfde': per optie, per eenheid (getal) of vast (tekst). */
+  price: number
+  jetons: number
+  /** Selectievakjes: per optie een aantal kiezen (bv. 2x stoofvlees). */
+  quantities: boolean
+  /** De gekozen aantallen tellen als personen in het overzicht. */
+  counts_people: boolean
 }
 
 /** Een formulier zoals het publiek en in het portaal gebruikt wordt (zonder geheime velden). */
@@ -59,15 +54,18 @@ export interface EventForm {
   ref_prefix: string
   bank_iban: string
   allow_pay_on_site: boolean
-  sections: EventFormSection[]
-  fields: EventFormField[]
+  blocks: FormBlock[]
   created_at?: string
   updated_at?: string
 }
 
+/** Vaste kopie van een gekozen optie (of een blok met prijs) in een inschrijving. */
 export interface RegistrationLine {
+  /** Id van de optie, of van het blok zelf (getal of vast bedrag). */
   item_id: string
+  /** Id van het blok. */
   section_id: string
+  /** Titel van het blok. */
   section: string
   name: string
   price: number
@@ -102,6 +100,8 @@ export interface EventRegistration {
   answers: RegistrationAnswer[]
   total: number
   jetons: number
+  /** Aantal personen (som van de blokken die als personen tellen). */
+  people: number
   payment_choice: PaymentChoice
   status: RegistrationStatus
   paid_via: PaidVia | null
@@ -111,30 +111,27 @@ export interface EventRegistration {
   updated_at: string
 }
 
-/** Kolommen die naar de client mogen (sheet_token en next_number niet). */
+/**
+ * Kolommen die naar de client mogen (sheet_token en next_number niet).
+ * sections en fields zijn het oude model: enkel nog gelezen om oude formulieren om te zetten.
+ */
 export const EVENT_FORM_PUBLIC_COLUMNS =
-  'id, calendar_id, slug, title, intro, confirmation_text, status, closes_on, ref_prefix, bank_iban, allow_pay_on_site, sections, fields, created_at, updated_at'
+  'id, calendar_id, slug, title, intro, confirmation_text, status, closes_on, ref_prefix, bank_iban, allow_pay_on_site, blocks, sections, fields, created_at, updated_at'
 
 export const MAX_QTY = 30
 export const LIMITS = {
   title: 120,
   intro: 4000,
   confirmation: 2000,
-  sectionTitle: 80,
-  sectionDescription: 300,
-  itemName: 80,
-  itemDescription: 200,
-  fieldLabel: 160,
-  fieldHelp: 200,
+  blocks: 40,
+  blockTitle: 160,
+  blockDescription: 2000,
+  options: 30,
+  option: 80,
   answer: 1000,
   name: 80,
   email: 160,
   note: 1000,
-  sections: 20,
-  itemsPerSection: 30,
-  fields: 15,
-  options: 20,
-  option: 60,
   maxPrice: 10000,
   maxJetons: 1000,
 } as const
@@ -156,23 +153,88 @@ export const REGISTRATION_STATUS_LABEL: Record<RegistrationStatus, string> = {
   geannuleerd: 'Geannuleerd',
 }
 
-export const SECTION_TYPE_LABEL: Record<SectionType, string> = {
-  aantal: 'Per artikel een aantal kiezen',
-  keuze: 'Eén optie kiezen (bv. sponsorpakket)',
-  vast: 'Vast bedrag (altijd inbegrepen, bv. inschrijfgeld)',
+export const BLOCK_TYPES: BlockType[] = ['meerkeuze', 'selectie', 'keuzelijst', 'getal', 'kort', 'lang', 'telefoon', 'email', 'datum', 'tekst']
+
+export const BLOCK_TYPE_LABEL: Record<BlockType, string> = {
+  tekst: 'Tekst',
+  kort: 'Kort antwoord',
+  lang: 'Alinea',
+  meerkeuze: 'Meerkeuze',
+  selectie: 'Selectievakjes',
+  keuzelijst: 'Keuzelijst',
+  getal: 'Aantal',
+  telefoon: 'Telefoon',
+  email: 'E-mail',
+  datum: 'Datum',
 }
 
-export const FIELD_TYPE_LABEL: Record<FieldType, string> = {
-  text: 'Kort antwoord',
-  textarea: 'Lang antwoord',
-  keuze: 'Keuze uit een lijst',
-  telefoon: 'Telefoonnummer',
+export const BLOCK_TYPE_ICON: Record<BlockType, string> = {
+  tekst: 'fa-solid fa-heading',
+  kort: 'fa-solid fa-grip-lines',
+  lang: 'fa-solid fa-align-left',
+  meerkeuze: 'fa-regular fa-circle-dot',
+  selectie: 'fa-regular fa-square-check',
+  keuzelijst: 'fa-regular fa-square-caret-down',
+  getal: 'fa-solid fa-hashtag',
+  telefoon: 'fa-solid fa-phone',
+  email: 'fa-regular fa-envelope',
+  datum: 'fa-regular fa-calendar',
 }
 
 export const PAID_VIA_LABEL: Record<PaidVia, string> = {
   overschrijving: 'Overschrijving',
   cash: 'Cash',
   payconiq: 'Payconiq',
+}
+
+/** Keuzeblokken: hebben opties. */
+export function isChoice(type: BlockType): boolean {
+  return type === 'meerkeuze' || type === 'selectie' || type === 'keuzelijst'
+}
+
+/** Welke prijsmanieren een bloksoort kent ('geen' kan altijd). */
+export function priceModesFor(type: BlockType): PriceMode[] {
+  if (isChoice(type)) return ['geen', 'per_optie', 'zelfde']
+  if (type === 'getal' || type === 'tekst') return ['geen', 'zelfde']
+  return ['geen']
+}
+
+/** Kan dit blok als personen tellen? */
+export function canCountPeople(type: BlockType): boolean {
+  return isChoice(type) || type === 'getal'
+}
+
+/** Vraagt dit blok iets aan de invuller (alles behalve tekst)? */
+export function isQuestion(type: BlockType): boolean {
+  return type !== 'tekst'
+}
+
+/** Prijs en jetons van een optie volgens de prijsmanier van het blok. */
+export function optionPrice(block: FormBlock, option: BlockOption): { price: number; jetons: number } {
+  if (block.price_mode === 'per_optie') return { price: option.price, jetons: option.jetons }
+  if (block.price_mode === 'zelfde') return { price: block.price, jetons: block.jetons }
+  return { price: 0, jetons: 0 }
+}
+
+/** Leeg blok van een soort (met twee lege opties voor keuzeblokken). */
+export function newBlock(type: BlockType): FormBlock {
+  return {
+    id: newId('blok'),
+    type,
+    title: '',
+    description: '',
+    required: false,
+    options: isChoice(type) ? [newOption(), newOption()] : [],
+    price_mode: 'geen',
+    price: 0,
+    jetons: 0,
+    quantities: false,
+    counts_people: false,
+  }
+}
+
+export function newOption(label = ''): BlockOption {
+  return { id: newId('opt'), label, price: 0, jetons: 0 }
 }
 
 /* ─── Kleine hulpjes ─────────────────────────────────────────────────── */
@@ -249,8 +311,10 @@ function wholeNumber(value: unknown, max: number): number {
 
 /* ─── Formulier opschonen (portaal → database) ──────────────────────── */
 
-/** Maakt van wat de formulierbouwer stuurt een geldige, begrensde lijst rubrieken. */
-export function sanitizeSections(raw: unknown): EventFormSection[] {
+const BLOCK_TYPE_SET = new Set<string>(BLOCK_TYPES)
+
+/** Maakt van wat de formulierbouwer stuurt een geldige, begrensde lijst blokken. */
+export function sanitizeBlocks(raw: unknown): FormBlock[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set<string>()
   const uniqueId = (value: unknown, prefix: string) => {
@@ -259,172 +323,245 @@ export function sanitizeSections(raw: unknown): EventFormSection[] {
     seen.add(id)
     return id
   }
-  return raw.slice(0, LIMITS.sections).map((s): EventFormSection => {
-    const sec = (s ?? {}) as Record<string, unknown>
-    const items = Array.isArray(sec.items) ? sec.items : []
+  return raw.slice(0, LIMITS.blocks).map((b): FormBlock => {
+    const blk = (b ?? {}) as Record<string, unknown>
+    const type = (typeof blk.type === 'string' && BLOCK_TYPE_SET.has(blk.type) ? blk.type : 'kort') as BlockType
+    const modes = priceModesFor(type)
+    const price_mode = (modes as string[]).includes(blk.price_mode as string) ? blk.price_mode as PriceMode : 'geen'
+    const options = isChoice(type) && Array.isArray(blk.options)
+      ? blk.options.slice(0, LIMITS.options).map((o): BlockOption => {
+          const opt = (o ?? {}) as Record<string, unknown>
+          return {
+            id: uniqueId(opt.id, 'opt'),
+            label: str(opt.label, LIMITS.option),
+            price: price_mode === 'per_optie' ? money(opt.price) : 0,
+            jetons: price_mode === 'per_optie' ? wholeNumber(opt.jetons, LIMITS.maxJetons) : 0,
+          }
+        })
+      : []
     return {
-      id: uniqueId(sec.id, 'sec'),
-      title: str(sec.title, LIMITS.sectionTitle),
-      description: str(sec.description, LIMITS.sectionDescription),
-      type: sec.type === 'keuze' || sec.type === 'vast' ? sec.type : 'aantal',
-      required: sec.type !== 'vast' && sec.required === true,
-      items: items.slice(0, LIMITS.itemsPerSection).map((i): EventFormItem => {
-        const it = (i ?? {}) as Record<string, unknown>
-        return {
-          id: uniqueId(it.id, 'art'),
-          name: str(it.name, LIMITS.itemName),
-          description: str(it.description, LIMITS.itemDescription),
-          price: money(it.price),
-          jetons: wholeNumber(it.jetons, LIMITS.maxJetons),
-        }
-      }),
+      id: uniqueId(blk.id, 'blok'),
+      type,
+      title: str(blk.title, LIMITS.blockTitle),
+      description: str(blk.description, LIMITS.blockDescription),
+      required: type !== 'tekst' && blk.required === true,
+      options,
+      price_mode,
+      price: price_mode === 'zelfde' ? money(blk.price) : 0,
+      jetons: price_mode === 'zelfde' ? wholeNumber(blk.jetons, LIMITS.maxJetons) : 0,
+      quantities: type === 'selectie' && blk.quantities === true,
+      counts_people: canCountPeople(type) && blk.counts_people === true,
     }
   })
 }
 
-export function sanitizeFields(raw: unknown): EventFormField[] {
-  if (!Array.isArray(raw)) return []
-  const seen = new Set<string>()
-  return raw.slice(0, LIMITS.fields).map((f): EventFormField => {
-    const fld = (f ?? {}) as Record<string, unknown>
-    let id = cleanId(fld.id, 'vr')
-    while (seen.has(id)) id = newId('vr')
-    seen.add(id)
-    const type: FieldType = fld.type === 'textarea' || fld.type === 'keuze' || fld.type === 'telefoon' ? fld.type : 'text'
-    const field: EventFormField = {
-      id,
-      label: str(fld.label, LIMITS.fieldLabel),
-      help: str(fld.help, LIMITS.fieldHelp),
-      type,
-      required: fld.required === true,
+/**
+ * Zet een formulier uit het oude model (rubrieken met artikelen + vragen) om naar blokken.
+ * De ids blijven gelijk, zodat oude inschrijvingen hun keuzes terugvinden.
+ */
+export function legacyToBlocks(rawSections: unknown, rawFields: unknown): FormBlock[] {
+  const blocks: FormBlock[] = []
+  const sections = Array.isArray(rawSections) ? rawSections as Record<string, unknown>[] : []
+  const fields = Array.isArray(rawFields) ? rawFields as Record<string, unknown>[] : []
+  for (const sec of sections) {
+    const items = (Array.isArray(sec?.items) ? sec.items : []) as Record<string, unknown>[]
+    if (sec?.type === 'vast') {
+      for (const it of items) {
+        blocks.push({ ...newBlock('tekst'), id: String(it.id ?? ''), title: String(it.name ?? ''), description: String(it.description ?? ''), price_mode: 'zelfde', price: money(it.price), jetons: wholeNumber(it.jetons, LIMITS.maxJetons) })
+      }
+      continue
     }
-    if (type === 'keuze') {
-      const opts = Array.isArray(fld.options) ? fld.options : []
-      field.options = [...new Set(opts.map(o => str(o, LIMITS.option)).filter(Boolean))].slice(0, LIMITS.options)
-    }
-    return field
-  })
+    blocks.push({
+      ...newBlock(sec?.type === 'keuze' ? 'meerkeuze' : 'selectie'),
+      id: String(sec?.id ?? ''),
+      title: String(sec?.title ?? ''),
+      description: String(sec?.description ?? ''),
+      required: sec?.required === true,
+      options: items.map(it => ({ id: String(it.id ?? ''), label: String(it.name ?? ''), price: money(it.price), jetons: wholeNumber(it.jetons, LIMITS.maxJetons) })),
+      price_mode: 'per_optie',
+      quantities: sec?.type !== 'keuze',
+    })
+  }
+  for (const f of fields) {
+    const type: BlockType = f?.type === 'textarea' ? 'lang' : f?.type === 'keuze' ? 'meerkeuze' : f?.type === 'telefoon' ? 'telefoon' : 'kort'
+    const opts = (Array.isArray(f?.options) ? f.options : []) as unknown[]
+    blocks.push({
+      ...newBlock(type),
+      id: String(f?.id ?? ''),
+      title: String(f?.label ?? ''),
+      description: String(f?.help ?? ''),
+      required: f?.required === true,
+      options: type === 'meerkeuze' ? opts.map(o => newOption(String(o))) : [],
+    })
+  }
+  return sanitizeBlocks(blocks)
 }
 
 /** Kost er iets in dit formulier? Zonder prijzen vallen IBAN en betaalkeuze weg. */
-export function formHasPrices(form: Pick<EventForm, 'sections'>): boolean {
-  return form.sections.some(s => s.items.some(it => it.price > 0))
+export function formHasPrices(form: Pick<EventForm, 'blocks'>): boolean {
+  return form.blocks.some(b =>
+    (b.price_mode === 'zelfde' && b.price > 0) || (b.price_mode === 'per_optie' && b.options.some(o => o.price > 0)))
 }
 
-/** Problemen die publiceren tegenhouden (lege namen, geen artikelen, …). Leeg = in orde. */
-export function formProblems(form: Pick<EventForm, 'title' | 'sections' | 'fields' | 'bank_iban' | 'slug' | 'ref_prefix'>): string[] {
+/** Problemen die publiceren tegenhouden (lege titels, keuzes zonder opties, …). Leeg = in orde. */
+export function formProblems(form: Pick<EventForm, 'title' | 'blocks' | 'bank_iban' | 'slug' | 'ref_prefix'>): string[] {
   const problems: string[] = []
   if (!form.title.trim()) problems.push('Het formulier heeft geen titel.')
   if (!SLUG_RE.test(form.slug)) problems.push('De link (URL) mag enkel kleine letters, cijfers en streepjes bevatten.')
   if (!PREFIX_RE.test(form.ref_prefix)) problems.push('Het begin van de mededeling moet 2 tot 10 hoofdletters of cijfers zijn.')
-  if (formHasPrices(form) && !form.bank_iban.trim()) problems.push('Vul het rekeningnummer in.')
-  if (form.sections.length === 0) problems.push('Voeg minstens één rubriek met artikelen toe.')
-  form.sections.forEach((s, i) => {
-    const label = s.title.trim() || `Rubriek ${i + 1}`
-    if (!s.title.trim()) problems.push(`Rubriek ${i + 1} heeft geen titel.`)
-    if (s.items.length === 0) problems.push(`"${label}" heeft geen artikelen.`)
-    if (s.items.some(it => !it.name.trim())) problems.push(`"${label}" heeft een artikel zonder naam.`)
-  })
-  if (form.fields.some(f => !f.label.trim())) problems.push('Een vraag heeft geen tekst.')
-  form.fields.forEach(f => {
-    if (f.type === 'keuze' && (f.options ?? []).length < 2) problems.push(`De keuzevraag "${f.label.trim() || 'zonder tekst'}" heeft minstens twee opties nodig.`)
+  if (formHasPrices(form) && !form.bank_iban.trim()) problems.push('Vul het rekeningnummer in (Instellingen).')
+  if (form.blocks.length === 0) problems.push('Voeg minstens één blok toe.')
+  form.blocks.forEach((b, i) => {
+    const label = b.title.trim() || `Blok ${i + 1}`
+    if (!b.title.trim() && b.type !== 'tekst') problems.push(`Blok ${i + 1} heeft geen titel.`)
+    if (b.type === 'tekst' && !b.title.trim() && !b.description.trim()) problems.push(`Blok ${i + 1} is leeg.`)
+    if (isChoice(b.type)) {
+      if (b.options.length === 0) problems.push(`"${label}" heeft geen opties.`)
+      if (b.options.some(o => !o.label.trim())) problems.push(`"${label}" heeft een optie zonder naam.`)
+    }
   })
   return problems
 }
 
 /* ─── Inschrijving berekenen (server is de baas) ─────────────────────── */
 
-export type Quantities = Record<string, number>
+/**
+ * Antwoorden per blok-id: tekst voor korte/lange antwoorden, telefoon, e-mail en datum;
+ * een optie-id voor meerkeuze en keuzelijst; een lijst optie-ids voor selectievakjes;
+ * { optie-id: aantal } voor selectievakjes met aantallen; een getal voor Aantal.
+ */
+export type FormValues = Record<string, unknown>
 
 export interface BuiltRegistration {
   lines: RegistrationLine[]
   answers: RegistrationAnswer[]
   total: number
   jetons: number
+  people: number
+}
+
+function asObject(raw: unknown): Record<string, unknown> {
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
+}
+
+/** Gekozen aantal per optie-id van een keuzeblok, uit wat de client stuurt. */
+function chosenOptions(block: FormBlock, raw: unknown): Map<string, number> {
+  const chosen = new Map<string, number>()
+  const known = new Set(block.options.map(o => o.id))
+  if (block.type === 'selectie' && block.quantities) {
+    for (const [id, qty] of Object.entries(asObject(raw))) {
+      const n = wholeNumber(qty, MAX_QTY)
+      if (known.has(id) && n > 0) chosen.set(id, n)
+    }
+  } else if (block.type === 'selectie') {
+    const ids = Array.isArray(raw) ? raw : Object.entries(asObject(raw)).filter(([, v]) => Number(v) > 0).map(([k]) => k)
+    for (const id of ids) if (typeof id === 'string' && known.has(id)) chosen.set(id, 1)
+  } else if (typeof raw === 'string' && known.has(raw)) {
+    chosen.set(raw, 1)
+  }
+  return chosen
 }
 
 /**
- * Rekent een inschrijving uit tegen het formulier: onbekende artikelen worden genegeerd,
+ * Rekent een inschrijving uit tegen het formulier: onbekende opties worden genegeerd,
  * aantallen begrensd, prijzen en namen komen uit het formulier (nooit van de client).
- * `strict` (publieke inschrijving): verplichte rubrieken en vragen moeten ingevuld zijn.
+ * `strict` (publieke inschrijving): verplichte blokken moeten ingevuld zijn en
+ * telefoon, e-mail en datum moeten geldig zijn.
  */
 export function buildRegistration(
-  form: Pick<EventForm, 'sections' | 'fields'>,
-  rawQuantities: unknown,
-  rawAnswers: unknown,
+  form: Pick<EventForm, 'blocks'>,
+  rawValues: unknown,
   strict: boolean,
 ): { ok: true; value: BuiltRegistration } | { ok: false; error: string } {
-  const quantities = (rawQuantities && typeof rawQuantities === 'object' && !Array.isArray(rawQuantities))
-    ? rawQuantities as Record<string, unknown>
-    : {}
-  const answersIn = (rawAnswers && typeof rawAnswers === 'object' && !Array.isArray(rawAnswers))
-    ? rawAnswers as Record<string, unknown>
-    : {}
-
+  const values = asObject(rawValues)
   const lines: RegistrationLine[] = []
-  for (const section of form.sections) {
-    const chosen: RegistrationLine[] = []
-    for (const item of section.items) {
-      let qty = wholeNumber(quantities[item.id], MAX_QTY)
-      if (section.type === 'keuze') qty = Math.min(qty, 1)
-      if (section.type === 'vast') qty = 1
-      if (qty > 0) {
-        chosen.push({
-          item_id: item.id,
-          section_id: section.id,
-          section: section.title,
-          name: item.name,
-          price: item.price,
-          quantity: qty,
-          jetons: item.jetons,
-        })
-      }
-    }
-    if (section.type === 'keuze' && chosen.length > 1) {
-      return { ok: false, error: `Kies bij "${section.title}" maar één optie.` }
-    }
-    if (strict && section.required && chosen.length === 0) {
-      return { ok: false, error: `Kies minstens iets bij "${section.title}".` }
-    }
-    lines.push(...chosen)
-  }
-
-  if (strict && lines.length === 0) {
-    return { ok: false, error: 'Je hebt nog niets gekozen.' }
-  }
-
   const answers: RegistrationAnswer[] = []
-  for (const field of form.fields) {
-    const value = str(answersIn[field.id], LIMITS.answer)
-    if (strict && field.required && !value) {
-      return { ok: false, error: field.type === 'keuze' ? `Kies een antwoord bij "${field.label}".` : `Vul "${field.label}" in.` }
+  let people = 0
+  let anyChoice = false
+
+  for (const block of form.blocks) {
+    const raw = values[block.id]
+    const name = block.title || BLOCK_TYPE_LABEL[block.type]
+
+    if (block.type === 'tekst') {
+      if (block.price_mode === 'zelfde' && block.price > 0) {
+        lines.push({ item_id: block.id, section_id: block.id, section: block.title, name: block.title || 'Vast bedrag', price: block.price, quantity: 1, jetons: block.jetons })
+      }
+      continue
     }
-    if (strict && value && field.type === 'keuze' && !(field.options ?? []).includes(value)) {
-      return { ok: false, error: `Kies een geldig antwoord bij "${field.label}".` }
+
+    if (isChoice(block.type)) {
+      if (strict && block.type !== 'selectie' && typeof raw === 'string' && raw && !block.options.some(o => o.id === raw)) {
+        return { ok: false, error: `Kies een geldig antwoord bij "${name}".` }
+      }
+      const chosen = chosenOptions(block, raw)
+      if (strict && block.required && chosen.size === 0) {
+        return { ok: false, error: `Kies iets bij "${name}".` }
+      }
+      for (const option of block.options) {
+        const qty = chosen.get(option.id)
+        if (!qty) continue
+        const { price, jetons } = optionPrice(block, option)
+        lines.push({ item_id: option.id, section_id: block.id, section: block.title, name: option.label, price, quantity: qty, jetons })
+        if (block.counts_people) people += qty
+        anyChoice = true
+      }
+      continue
     }
-    if (strict && value && field.type === 'telefoon' && !isValidPhone(value)) {
-      return { ok: false, error: `Vul bij "${field.label}" een geldig telefoonnummer in.` }
+
+    if (block.type === 'getal') {
+      const n = wholeNumber(raw, MAX_QTY)
+      if (strict && block.required && n === 0) return { ok: false, error: `Vul "${name}" in.` }
+      if (n > 0) {
+        anyChoice = true
+        if (block.counts_people) people += n
+        if (block.price_mode === 'zelfde' && block.price > 0) {
+          lines.push({ item_id: block.id, section_id: block.id, section: block.title, name: block.title || 'Aantal', price: block.price, quantity: n, jetons: block.jetons })
+        }
+      }
+      answers.push({ id: block.id, label: block.title, value: n > 0 ? String(n) : '' })
+      continue
     }
-    answers.push({ id: field.id, label: field.label, value })
+
+    const value = str(raw, block.type === 'lang' ? LIMITS.answer : 200)
+    if (strict && block.required && !value) return { ok: false, error: `Vul "${name}" in.` }
+    if (strict && value && block.type === 'telefoon' && !isValidPhone(value)) {
+      return { ok: false, error: `Vul bij "${name}" een geldig telefoonnummer in.` }
+    }
+    if (strict && value && block.type === 'email' && !isValidEmail(value)) {
+      return { ok: false, error: `Vul bij "${name}" een geldig e-mailadres in.` }
+    }
+    if (strict && value && block.type === 'datum' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return { ok: false, error: `Kies bij "${name}" een geldige datum.` }
+    }
+    answers.push({ id: block.id, label: block.title, value })
+  }
+
+  if (strict && !anyChoice && form.blocks.some(b => isChoice(b.type) || b.type === 'getal')) {
+    return { ok: false, error: 'Je hebt nog niets gekozen.' }
   }
 
   const total = roundCents(lines.reduce((sum, l) => sum + l.price * l.quantity, 0))
   const jetons = lines.reduce((sum, l) => sum + l.jetons * l.quantity, 0)
-  return { ok: true, value: { lines, answers, total, jetons } }
+  return { ok: true, value: { lines, answers, total, jetons, people } }
 }
 
-/** Aantallen per artikel-id uit de regels van een bestaande inschrijving. */
-export function quantitiesOf(lines: RegistrationLine[]): Quantities {
-  const q: Quantities = {}
-  for (const l of lines) q[l.item_id] = (q[l.item_id] ?? 0) + l.quantity
-  return q
-}
-
-/** Antwoorden per vraag-id uit een bestaande inschrijving. */
-export function answersOf(answers: RegistrationAnswer[]): Record<string, string> {
-  const a: Record<string, string> = {}
-  for (const ans of answers) a[ans.id] = ans.value
-  return a
+/** De antwoorden van een bestaande inschrijving terug als FormValues (om te bewerken). */
+export function valuesOf(form: Pick<EventForm, 'blocks'>, reg: Pick<EventRegistration, 'lines' | 'answers'>): FormValues {
+  const values: FormValues = {}
+  for (const block of form.blocks) {
+    if (block.type === 'tekst') continue
+    if (isChoice(block.type)) {
+      const own = reg.lines.filter(l => l.section_id === block.id)
+      if (block.type === 'selectie' && block.quantities) values[block.id] = Object.fromEntries(own.map(l => [l.item_id, l.quantity]))
+      else if (block.type === 'selectie') values[block.id] = own.map(l => l.item_id)
+      else values[block.id] = own[0]?.item_id ?? ''
+      continue
+    }
+    const answer = reg.answers.find(a => a.id === block.id)?.value ?? ''
+    values[block.id] = block.type === 'getal' ? (Number(answer) || 0) : answer
+  }
+  return values
 }
 
 /** Ruwe controle: cijfers, spaties, punten, streepjes, haakjes en een + vooraan; 8 tot 15 cijfers. */

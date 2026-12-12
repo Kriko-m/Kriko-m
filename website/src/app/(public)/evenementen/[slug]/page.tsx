@@ -1,9 +1,8 @@
 import type { Metadata } from 'next'
-import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import EventRegistrationForm from '@/components/evenementen/EventRegistrationForm'
 import { getPublicEventForm } from '@/lib/evenementen-db'
-import { formatDayLong, isFormOpen, SLUG_RE } from '@/lib/evenementen'
+import { isFormOpen, SLUG_RE } from '@/lib/evenementen'
 
 // Open/gesloten hangt af van de deadline (een kalenderdag): elk uur opnieuw opbouwen.
 // Openen of sluiten in het portaal ververst de pagina meteen (tag 'event-forms').
@@ -34,40 +33,9 @@ export default async function EvenementInschrijvenPage({ params }: Params) {
   if (!data) notFound()
 
   const { form, event } = data
-  const when = [formatDayLong(event?.date), event?.time].filter(Boolean).join(' · ')
-  const open = isFormOpen(form)
-
   return (
-    <>
-      <section className="tak-hero primair ev-hero">
-        {event?.banner_image && (
-          <>
-            <Image src={event.banner_image} alt="" fill priority sizes="100vw" style={{ objectFit: 'cover' }} className="tak-hero-img" />
-            <div className="ev-hero-overlay" aria-hidden="true" />
-          </>
-        )}
-        <div className="container">
-          <span className="hero-eyebrow">Inschrijven</span>
-          <h1 className="tak-hero-title">{event?.title || form.title}</h1>
-          {(when || event?.location) && (
-            <p className="ev-hero-meta">
-              {when && <span><i className="fa-regular fa-calendar" aria-hidden="true" /> {when}</span>}
-              {event?.location && (
-                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.location)}`} target="_blank" rel="noopener noreferrer">
-                  <i className="fa-solid fa-location-dot" aria-hidden="true" /> {event.location}
-                </a>
-              )}
-            </p>
-          )}
-        </div>
-      </section>
-
-      <section className="section section--no-top">
-        <div className="container">
-          {!form.intro.trim() && event?.description && <div className="ev-form"><div className="ev-card ev-intro">{event.description}</div></div>}
-          <EventRegistrationForm form={form} isOpen={open} />
-        </div>
-      </section>
-    </>
+    <section className="ev-gf-page">
+      <EventRegistrationForm form={form} event={event} isOpen={isFormOpen(form)} />
+    </section>
   )
 }

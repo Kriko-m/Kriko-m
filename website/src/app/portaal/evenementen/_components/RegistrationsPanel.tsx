@@ -6,21 +6,22 @@ import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
 import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs, TopbarActions } from '../../_components/ui'
 import { formatPrice } from '@/lib/utils'
 import { downloadXlsx } from '@/lib/xlsx'
+import FormBlockFields from '@/components/evenementen/FormBlockFields'
 import {
-  MAX_QTY,
   PAID_VIA_LABEL,
   PAYMENT_CHOICE_LABEL,
   REGISTRATION_STATUS_LABEL,
-  answersOf,
   buildRegistration,
-  quantitiesOf,
+  isChoice,
+  valuesOf,
   type EventForm,
+  type FormValues,
   type EventRegistration,
   type PaidVia,
   type PaymentChoice,
   type RegistrationStatus,
 } from '@/lib/evenementen'
-import { answerOf, byName, fieldColumns, itemColumns, qtyOf, registrationSheet } from '@/lib/evenementen-table'
+import { answerColumns, byName, cellOf, registrationSheet } from '@/lib/evenementen-table'
 
 interface Props {
   form: EventForm
@@ -38,8 +39,7 @@ interface Draft {
   voornaam: string
   naam: string
   email: string
-  quantities: Record<string, number>
-  answers: Record<string, string>
+  values: FormValues
   payment_choice: PaymentChoice
   status: RegistrationStatus
   paid_via: PaidVia | ''
@@ -47,13 +47,13 @@ interface Draft {
 }
 
 function emptyDraft(): Draft {
-  return { id: null, voornaam: '', naam: '', email: '', quantities: {}, answers: {}, payment_choice: 'ter_plaatse', status: 'open', paid_via: '', note: '' }
+  return { id: null, voornaam: '', naam: '', email: '', values: {}, payment_choice: 'ter_plaatse', status: 'open', paid_via: '', note: '' }
 }
 
-function draftOf(r: EventRegistration): Draft {
+function draftOf(form: EventForm, r: EventRegistration): Draft {
   return {
     id: r.id, voornaam: r.voornaam, naam: r.naam, email: r.email,
-    quantities: quantitiesOf(r.lines), answers: answersOf(r.answers),
+    values: valuesOf(form, r),
     payment_choice: r.payment_choice, status: r.status, paid_via: r.paid_via ?? '', note: r.note,
   }
 }
@@ -83,8 +83,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
   const [sheetOpen, setSheetOpen] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
 
-  const items = useMemo(() => itemColumns(form, regs), [form, regs])
-  const fields = useMemo(() => fieldColumns(form, regs), [form, regs])
+  const columns = useMemo(() => answerColumns(form, regs), [form, regs])
   const active = useMemo(() => regs.filter(r => r.status !== 'geannuleerd'), [regs])
 
   /* ── Aantallen bovenaan ──────────────────────────────────────────── */
@@ -92,21 +91,17 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     const total = active.reduce((s, r) => s + r.total, 0)
     const paid = active.filter(r => r.status === 'betaald').reduce((s, r) => s + r.total, 0)
     const jetons = active.reduce((s, r) => s + r.jetons, 0)
+    const people = active.reduce((s, r) => s + r.people, 0)
     const perItem = new Map<string, number>()
     for (const r of active) for (const l of r.lines) perItem.set(l.item_id, (perItem.get(l.item_id) ?? 0) + l.quantity)
-    return { count: active.length, total, paid, open: total - paid, jetons, perItem }
+    return { count: active.length, total, paid, open: total - paid, jetons, people, perItem }
   }, [active])
 
-  const itemGroups = useMemo(() => {
-    const groups: { section: string; items: { id: string; name: string; qty: number }[] }[] = []
-    for (const col of items) {
-      const qty = stats.perItem.get(col.id) ?? 0
-      let g = groups.find(x => x.section === col.section)
-      if (!g) { g = { section: col.section, items: [] }; groups.push(g) }
-      g.items.push({ id: col.id, name: col.name, qty })
-    }
-    return groups.filter(g => g.items.some(i => i.qty > 0))
-  }, [items, stats])
+  /** Aantal per optie, per keuzeblok (in de volgorde van het formulier). */
+  const itemGroups = useMemo(() => form.blocks
+    .filter(b => isChoice(b.type))
+    .map(b => ({ section: b.title, items: b.options.map(o => ({ id: o.id, name: o.label, qty: stats.perItem.get(o.id) ?? 0 })) }))
+    .filter(g => g.items.some(i => i.qty > 0)), [form, stats])
 
   /* ── Filteren en sorteren ────────────────────────────────────────── */
   const visible = useMemo(() => {
@@ -156,7 +151,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
       const payload = {
         form_id: form.id,
         voornaam: draft.voornaam, naam: draft.naam, email: draft.email,
-        quantities: draft.quantities, answers: draft.answers,
+        values: draft.values,
         payment_choice: draft.payment_choice, status: draft.status,
         paid_via: draft.status === 'betaald' ? (draft.paid_via || null) : null,
         note: draft.note,
@@ -220,6 +215,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     return (
       <section className="p-ev-stats">
         <div className="p-ev-stat"><span className="p-label">Inschrijvingen</span><strong>{stats.count}</strong></div>
+        {stats.people > 0 && <div className="p-ev-stat"><span className="p-label">Personen</span><strong>{stats.people}</strong></div>}
         <div className="p-ev-stat"><span className="p-label">Totaal</span><strong>{formatPrice(stats.total)}</strong></div>
         <div className="p-ev-stat"><span className="p-label">Betaald</span><strong className="is-ok">{formatPrice(stats.paid)}</strong></div>
         <div className="p-ev-stat"><span className="p-label">Nog open</span><strong className={stats.open > 0 ? 'is-warn' : ''}>{formatPrice(stats.open)}</strong></div>
@@ -285,29 +281,28 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
               <tr>
                 <th>Nr</th>
                 <th>Naam</th>
-                {items.map(i => <th key={i.id} className="is-center" title={i.section ? `${i.section}: ${i.name}` : i.name}>{i.name}</th>)}
+                {columns.map(c => <th key={c.key} className={c.kind === 'qty' ? 'is-center' : undefined} title={c.label}>{c.label}</th>)}
                 <th className="is-num">Jetons</th>
                 <th className="is-num">Totaal</th>
                 <th>Betaling</th>
                 <th>Status</th>
-                {fields.map(f => <th key={f.id} title={f.label}>{f.label}</th>)}
                 <th aria-label="Notitie" />
               </tr>
             </thead>
             <tbody>
               {visible.map(r => (
-                <tr key={r.id} className={`is-clickable${r.status === 'geannuleerd' ? ' is-cancelled' : ''}`} onClick={() => { setModalError(''); setDraft(draftOf(r)) }}>
+                <tr key={r.id} className={`is-clickable${r.status === 'geannuleerd' ? ' is-cancelled' : ''}`} onClick={() => { setModalError(''); setDraft(draftOf(form, r)) }}>
                   <td className="p-ev-ref">{r.reference}</td>
                   <td className="p-ev-name"><strong>{r.naam}</strong> {r.voornaam}{r.source === 'manueel' && <span className="p-ev-manual" title="Manueel toegevoegd"> M</span>}</td>
-                  {items.map(i => {
-                    const q = qtyOf(r, i.id)
-                    return <td key={i.id} className="is-center">{q > 0 ? <strong>{q}</strong> : <span className="p-ev-zero">&middot;</span>}</td>
+                  {columns.map(c => {
+                    const v = cellOf(r, c)
+                    if (c.kind === 'qty') return <td key={c.key} className="is-center">{Number(v) > 0 ? <strong>{v}</strong> : <span className="p-ev-zero">&middot;</span>}</td>
+                    return <td key={c.key} className="p-ev-answer" title={String(v)}>{v}</td>
                   })}
                   <td className="is-num">{r.jetons || ''}</td>
                   <td className="is-num"><strong>{formatPrice(r.total)}</strong></td>
                   <td>{PAYMENT_CHOICE_LABEL[r.payment_choice]}</td>
                   <td onClick={e => e.stopPropagation()}>{renderStatusCell(r)}</td>
-                  {fields.map(f => <td key={f.id} className="p-ev-answer" title={answerOf(r, f.id)}>{answerOf(r, f.id)}</td>)}
                   <td>{r.note && <i className="fa-regular fa-note-sticky" title={r.note} />}</td>
                 </tr>
               ))}
@@ -320,12 +315,12 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
 
   function renderModal() {
     if (!draft) return null
-    const preview = buildRegistration(form, draft.quantities, draft.answers, false)
+    const preview = buildRegistration(form, draft.values, false)
     const total = preview.ok ? preview.value.total : 0
     const jetons = preview.ok ? preview.value.jetons : 0
     const existing = draft.id ? regs.find(r => r.id === draft.id) : null
     const setD = (patch: Partial<Draft>) => setDraft(d => (d ? { ...d, ...patch } : d))
-    const setQty = (id: string, v: number) => setDraft(d => (d ? { ...d, quantities: { ...d.quantities, [id]: Math.max(0, Math.min(MAX_QTY, Math.floor(v) || 0)) } } : d))
+    const setValue = (id: string, v: unknown) => setDraft(d => (d ? { ...d, values: { ...d.values, [id]: v } } : d))
 
     return (
       <PortaalModal
@@ -340,7 +335,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
               </button>
             )}
             <span className="p-modal-foot-spacer" />
-            <span className="p-ev-modal-total">{formatPrice(total)}{jetons > 0 ? ` · ${jetons} jetons` : ''}</span>
+            <span className="p-ev-modal-total">{formatPrice(total)}{jetons > 0 ? ` · ${jetons} ${jetons === 1 ? 'jeton' : 'jetons'}` : ''}</span>
             <button type="button" className="p-btn p-btn--ghost" onClick={() => setDraft(null)}>Annuleren</button>
             <button type="button" className="p-btn p-btn--primary" onClick={saveDraft} disabled={saving}>{saving ? 'Bezig…' : 'Opslaan'}</button>
           </>
@@ -351,7 +346,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
           {existing && (
             <p className="p-field-hint">
               {existing.source === 'manueel' ? 'Manueel toegevoegd' : 'Online ingeschreven'} op {new Date(existing.created_at).toLocaleString('nl-BE', { dateStyle: 'medium', timeStyle: 'short' })}.
-              {' '}Aantallen aanpassen rekent het totaal opnieuw uit met de prijzen van het huidige formulier.
+              {' '}Het totaal wordt opnieuw berekend met de prijzen van het huidige formulier.
             </p>
           )}
           <div className="p-form-row">
@@ -360,44 +355,9 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
             <label className="p-field"><span className="p-field-label">E-mailadres</span><input className="p-input" type="email" value={draft.email} maxLength={160} onChange={e => setD({ email: e.target.value })} /></label>
           </div>
 
-          {form.sections.map(section => (
-            <div key={section.id} className="p-ev-modal-sec">
-              <span className="p-field-label">{section.title}</span>
-              {section.type === 'keuze' ? (
-                <select
-                  className="p-input"
-                  value={section.items.find(it => (draft.quantities[it.id] ?? 0) > 0)?.id ?? ''}
-                  onChange={e => setDraft(d => {
-                    if (!d) return d
-                    const q = { ...d.quantities }
-                    for (const it of section.items) q[it.id] = it.id === e.target.value ? 1 : 0
-                    return { ...d, quantities: q }
-                  })}
-                >
-                  <option value="">Geen</option>
-                  {section.items.map(it => <option key={it.id} value={it.id}>{it.name} ({formatPrice(it.price)})</option>)}
-                </select>
-              ) : (
-                <div className="p-ev-modal-items">
-                  {section.items.map(it => (
-                    <label key={it.id} className="p-ev-modal-item">
-                      <span className="p-truncate">{it.name} <span className="p-muted">{formatPrice(it.price)}</span></span>
-                      <input className="p-input" type="number" min={0} max={MAX_QTY} value={draft.quantities[it.id] ?? 0} onChange={e => setQty(it.id, Number(e.target.value))} onFocus={e => e.target.select()} />
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-
-          {form.fields.map(f => (
-            <label key={f.id} className="p-field">
-              <span className="p-field-label">{f.label}</span>
-              {f.type === 'textarea'
-                ? <textarea className="p-input" rows={2} value={draft.answers[f.id] ?? ''} onChange={e => setD({ answers: { ...draft.answers, [f.id]: e.target.value } })} />
-                : <input className="p-input" value={draft.answers[f.id] ?? ''} onChange={e => setD({ answers: { ...draft.answers, [f.id]: e.target.value } })} />}
-            </label>
-          ))}
+          <div className="ev-form ev-gf ev-gf--embed">
+            <FormBlockFields blocks={form.blocks} values={draft.values} onChange={setValue} />
+          </div>
 
           <div className="p-form-row">
             <label className="p-field">
