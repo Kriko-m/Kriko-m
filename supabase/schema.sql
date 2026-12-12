@@ -430,11 +430,21 @@ GRANT EXECUTE ON FUNCTION public.next_event_registration_number(text) TO service
 
 
 -- ============================================================================
---  VERHUUR (migrations/20261212b_verhuur.sql)
---  rental_periods: periodes die de verhuurverantwoordelijke te huur zet.
---  Aankomst = eerste nacht, vertrek = dag van vertrek (geen nacht meer).
---  Periodes kunnen elkaar nooit overlappen (exclusion constraint).
+--  VERHUUR (migrations/20261212b/c/d_verhuur*.sql, 20261213_verhuur_nachten.sql)
+--  Verhuur per nacht. Een nacht heet naar de dag waarop ze begint ('2027-03-13'
+--  = de nacht van zaterdag op zondag). Standaard is elke nacht dicht; de
+--  verhuurverantwoordelijke zet nachten open (rental_open_nights). Of een nacht
+--  in optie of bezet is, volgt uit de lopende aanvragen (rental_requests).
+--  Een verblijf: aankomst = eerste nacht, vertrek = dag van vertrek (geen nacht).
 -- ============================================================================
+CREATE TABLE public.rental_open_nights (
+  night       date         NOT NULL,
+  created_at  timestamptz  NOT NULL DEFAULT now(),
+  CONSTRAINT rental_open_nights_pkey PRIMARY KEY (night)
+);
+
+-- Verouderd (vóór 20261213): de periodes van de eerste versie. Niet meer gebruikt;
+-- een latere migratie verwijdert deze tabel.
 CREATE TABLE public.rental_periods (
   id          text         NOT NULL DEFAULT ('rp_' || gen_random_uuid()),
   arrival     date         NOT NULL,
@@ -469,10 +479,12 @@ CREATE TABLE public.rental_settings (
   public_note        text           NOT NULL DEFAULT '',
   notify_email       text           NOT NULL DEFAULT '',            -- meldingen van aanvragen; leeg = settings.verhuur_email
   contract_days      integer        NOT NULL DEFAULT 14,            -- getekend contract terug binnen X dagen
+  min_nights         integer        NOT NULL DEFAULT 1,             -- minimum aantal nachten per aanvraag (20261213)
   ics_token          text           NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''), -- geheim: /api/verhuur/ics/[token]
   updated_at         timestamptz    NOT NULL DEFAULT now(),
   CONSTRAINT rental_settings_pkey PRIMARY KEY (id),
-  CONSTRAINT rental_settings_single_row CHECK (id = 1)
+  CONSTRAINT rental_settings_single_row CHECK (id = 1),
+  CONSTRAINT rental_settings_min_nights_check CHECK (min_nights >= 1)
 );
 
 INSERT INTO public.rental_settings (id) VALUES (1);
@@ -487,8 +499,7 @@ CREATE TABLE public.rental_requests (
   reference              text          GENERATED ALWAYS AS (
                            'VH-' || CASE WHEN number < 10000 THEN lpad(number::text, 4, '0') ELSE number::text END
                          ) STORED,
-  -- Periode die deze aanvraag vasthoudt. SET NULL: een afgesloten aanvraag blijft
-  -- bewaard als de periode later verwijderd wordt (de API blokkeert dat bij lopende aanvragen).
+  -- Verouderd (periodes, vóór 20261213): niet meer gebruikt.
   period_id              text          REFERENCES public.rental_periods(id) ON DELETE SET NULL,
   arrival                date          NOT NULL,
   departure              date          NOT NULL,
@@ -507,7 +518,7 @@ CREATE TABLE public.rental_requests (
   -- Vaste kopie van de prijs bij het aanvragen: {price_pp_night, min_persons, nights,
   -- persons, charged_persons, rent, forfaits: [{label, amount}], total, deposit}
   price                  jsonb         NOT NULL DEFAULT '{}'::jsonb,
-  -- Hoe de periode er vóór de aanvraag uitzag, om ze bij vrijgeven te herstellen.
+  -- Verouderd (periodes, vóór 20261213): niet meer gebruikt.
   restore                jsonb         NOT NULL DEFAULT '{}'::jsonb,
   status_token           text          NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''),
   huur_betaald           boolean       NOT NULL DEFAULT false,
@@ -525,36 +536,43 @@ CREATE TABLE public.rental_requests (
   settlement_sent_at     timestamptz,                                -- afrekening gemaild
   created_at             timestamptz   NOT NULL DEFAULT now(),
   updated_at             timestamptz   NOT NULL DEFAULT now(),
+  -- Boeking ingevoerd in het portaal (bv. via Kampas): geen formulier, geen mails (20261213).
+  manual                 boolean       NOT NULL DEFAULT false,
   CONSTRAINT rental_requests_pkey PRIMARY KEY (id),
   CONSTRAINT rental_requests_number_key UNIQUE (number),
   CONSTRAINT rental_requests_status_token_key UNIQUE (status_token),
   CONSTRAINT rental_requests_dates_check CHECK (departure > arrival),
   CONSTRAINT rental_requests_status_check CHECK (status IN
-    ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld', 'geweigerd', 'ingetrokken'))
+    ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld', 'geweigerd', 'ingetrokken')),
+  -- Twee lopende aanvragen hebben nooit dezelfde nacht (foutcode 23P01). '[)' = vertrekdag telt niet mee.
+  CONSTRAINT rental_requests_no_overlap EXCLUDE USING gist (daterange(arrival, departure, '[)') WITH &&)
+    WHERE (status IN ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld'))
 );
 
--- Per periode hoogstens één lopende aanvraag.
-CREATE UNIQUE INDEX rental_requests_one_active_per_period
-  ON public.rental_requests (period_id)
-  WHERE status IN ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld');
 CREATE INDEX rental_requests_arrival_idx ON public.rental_requests USING btree (arrival);
 
 
--- "Mail me als het vrijkomt".
+-- "Mail me als het vrijkomt": een mailadres plus de gewenste data (20261213).
 CREATE TABLE public.rental_watchers (
   id          text         NOT NULL DEFAULT ('rw_' || gen_random_uuid()),
-  period_id   text         NOT NULL REFERENCES public.rental_periods(id) ON DELETE CASCADE,
   email       text         NOT NULL,   -- altijd in kleine letters
   created_at  timestamptz  NOT NULL DEFAULT now(),
+  arrival     date         NOT NULL,
+  departure   date         NOT NULL,
   CONSTRAINT rental_watchers_pkey PRIMARY KEY (id),
-  CONSTRAINT rental_watchers_period_email_key UNIQUE (period_id, email)
+  CONSTRAINT rental_watchers_dates_check CHECK (departure > arrival),
+  CONSTRAINT rental_watchers_email_range_key UNIQUE (email, arrival, departure)
 );
 
 
--- Aanvraag maken (periode reserveren).
--- Fouten (SQLSTATE P0001, tekst = code): periode_niet_gevonden, periode_niet_vrij, data_ongeldig.
+-- Fouten (SQLSTATE P0001, tekst = code):
+--   data_ongeldig  vertrek niet na aankomst
+--   te_kort        minder nachten dan rental_settings.min_nights
+--   niet_open      niet elke nacht staat te huur
+--   niet_vrij      er loopt al een aanvraag op een van de nachten
+-- p_data.manual = true: boeking uit het portaal. Geen controle op open nachten of
+-- minimum, status uit p_data.status (standaard bevestigd).
 CREATE FUNCTION public.rental_request_create(
-  p_period_id text,
   p_arrival   date,
   p_departure date,
   p_data      jsonb
@@ -564,62 +582,60 @@ LANGUAGE plpgsql
 SET search_path = public
 AS $$
 DECLARE
-  p        public.rental_periods;
-  v_target text;
+  v_manual boolean := COALESCE((p_data->>'manual')::boolean, false);
+  v_nights integer;
+  v_min    integer;
+  v_open   integer;
+  v_status text;
   r        public.rental_requests;
 BEGIN
-  SELECT * INTO p FROM public.rental_periods WHERE id = p_period_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'periode_niet_gevonden'; END IF;
-  IF p.status <> 'te_huur' THEN RAISE EXCEPTION 'periode_niet_vrij'; END IF;
+  IF p_arrival IS NULL OR p_departure IS NULL OR p_departure <= p_arrival THEN
+    RAISE EXCEPTION 'data_ongeldig';
+  END IF;
+  v_nights := p_departure - p_arrival;
 
-  IF p.whole_only THEN
-    IF p_arrival <> p.arrival OR p_departure <> p.departure THEN RAISE EXCEPTION 'data_ongeldig'; END IF;
-    UPDATE public.rental_periods
-      SET status = 'in_optie', group_name = COALESCE(p_data->>'group_name', ''), updated_at = now()
-      WHERE id = p.id;
-    v_target := p.id;
+  -- Eén ding tegelijk aan de nachten: niet aanvragen terwijl er nachten dichtgaan.
+  PERFORM pg_advisory_xact_lock(hashtext('rental_nights'));
+
+  IF v_manual THEN
+    v_status := COALESCE(p_data->>'status', 'bevestigd');
+    IF v_status NOT IN ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd') THEN
+      v_status := 'bevestigd';
+    END IF;
   ELSE
-    IF p_arrival < p.arrival OR p_departure > p.departure OR p_departure <= p_arrival
-       OR (p_departure - p_arrival) < p.min_nights THEN
-      RAISE EXCEPTION 'data_ongeldig';
-    END IF;
-    IF p_arrival = p.arrival AND p_departure = p.departure THEN
-      UPDATE public.rental_periods
-        SET status = 'in_optie', whole_only = true, group_name = COALESCE(p_data->>'group_name', ''), updated_at = now()
-        WHERE id = p.id;
-      v_target := p.id;
-    ELSE
-      -- Splitsen: eerst de oude periode weg (anders botst de overlap-regel), dan
-      -- de vrije rest ervoor/erna en het gekozen stuk in optie.
-      DELETE FROM public.rental_periods WHERE id = p.id;
-      IF p_arrival > p.arrival THEN
-        INSERT INTO public.rental_periods (arrival, departure, whole_only, min_nights, status, note)
-        VALUES (p.arrival, p_arrival, false, p.min_nights, 'te_huur', p.note);
-      END IF;
-      INSERT INTO public.rental_periods (arrival, departure, whole_only, min_nights, status, group_name, note)
-      VALUES (p_arrival, p_departure, true, 1, 'in_optie', COALESCE(p_data->>'group_name', ''), p.note)
-      RETURNING id INTO v_target;
-      IF p_departure < p.departure THEN
-        INSERT INTO public.rental_periods (arrival, departure, whole_only, min_nights, status, note)
-        VALUES (p_departure, p.departure, false, p.min_nights, 'te_huur', p.note);
-      END IF;
-    END IF;
+    v_status := 'nieuw';
+    SELECT min_nights INTO v_min FROM public.rental_settings WHERE id = 1;
+    IF v_nights < COALESCE(v_min, 1) THEN RAISE EXCEPTION 'te_kort'; END IF;
+    SELECT count(*) INTO v_open FROM public.rental_open_nights
+      WHERE night >= p_arrival AND night < p_departure;
+    IF v_open < v_nights THEN RAISE EXCEPTION 'niet_open'; END IF;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.rental_requests
+    WHERE status IN ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld')
+      AND daterange(arrival, departure, '[)') && daterange(p_arrival, p_departure, '[)')
+  ) THEN
+    RAISE EXCEPTION 'niet_vrij';
   END IF;
 
   INSERT INTO public.rental_requests (
-    period_id, arrival, departure, group_name, group_type, group_city, members, leaders,
-    contact_first, contact_last, contact_email, contact_phone, campfire, remarks, price, restore,
-    reglement_accepted_at
+    arrival, departure, status, manual, group_name, group_type, group_city, members, leaders,
+    contact_first, contact_last, contact_email, contact_phone, campfire, remarks, note, price,
+    reglement_accepted_at, approved_at, contract_sent_at, confirmed_at
   ) VALUES (
-    v_target, p_arrival, p_departure,
+    p_arrival, p_departure, v_status, v_manual,
     COALESCE(p_data->>'group_name', ''), COALESCE(p_data->>'group_type', ''), COALESCE(p_data->>'group_city', ''),
     COALESCE((p_data->>'members')::integer, 0), COALESCE((p_data->>'leaders')::integer, 0),
     COALESCE(p_data->>'contact_first', ''), COALESCE(p_data->>'contact_last', ''),
     COALESCE(p_data->>'contact_email', ''), COALESCE(p_data->>'contact_phone', ''),
     COALESCE((p_data->>'campfire')::boolean, false), COALESCE(p_data->>'remarks', ''),
+    COALESCE(p_data->>'note', ''),
     COALESCE(p_data->'price', '{}'::jsonb),
-    jsonb_build_object('whole_only', p.whole_only, 'min_nights', p.min_nights),
-    now()
+    CASE WHEN v_manual THEN NULL ELSE now() END,
+    CASE WHEN v_status <> 'nieuw' THEN now() END,
+    CASE WHEN v_status = 'contract_verstuurd' THEN now() END,
+    CASE WHEN v_status = 'bevestigd' THEN now() END
   )
   RETURNING * INTO r;
   RETURN r;
@@ -629,17 +645,15 @@ $$;
 
 -- Status van een aanvraag wijzigen.
 -- Fouten (SQLSTATE P0001): aanvraag_niet_gevonden, aanvraag_afgesloten, status_ongeldig.
+-- De nachten volgen vanzelf: een lopende aanvraag houdt ze vast, een geweigerde of
+-- ingetrokken niet meer.
 CREATE FUNCTION public.rental_request_set_status(p_request_id text, p_status text)
 RETURNS public.rental_requests
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
 DECLARE
-  r      public.rental_requests;
-  p      public.rental_periods;
-  b      public.rental_periods;
-  v_from date;
-  v_to   date;
+  r public.rental_requests;
 BEGIN
   IF p_status NOT IN ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld', 'geweigerd', 'ingetrokken') THEN
     RAISE EXCEPTION 'status_ongeldig';
@@ -647,7 +661,7 @@ BEGIN
 
   SELECT * INTO r FROM public.rental_requests WHERE id = p_request_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'aanvraag_niet_gevonden'; END IF;
-  -- Geweigerd of ingetrokken is definitief: de periode kan intussen al door iemand anders gevraagd zijn.
+  -- Geweigerd of ingetrokken is definitief: de nachten kunnen intussen al door iemand anders gevraagd zijn.
   IF r.status IN ('geweigerd', 'ingetrokken') THEN RAISE EXCEPTION 'aanvraag_afgesloten'; END IF;
   IF r.status = p_status THEN RETURN r; END IF;
 
@@ -661,57 +675,70 @@ BEGIN
   WHERE id = r.id
   RETURNING * INTO r;
 
-  IF r.period_id IS NULL THEN RETURN r; END IF;
-  SELECT * INTO p FROM public.rental_periods WHERE id = r.period_id FOR UPDATE;
-  IF NOT FOUND THEN RETURN r; END IF;
-
-  IF p_status IN ('nieuw', 'goedgekeurd', 'contract_verstuurd') THEN
-    UPDATE public.rental_periods SET status = 'in_optie', group_name = r.group_name, updated_at = now() WHERE id = p.id;
-  ELSIF p_status IN ('bevestigd', 'afgehandeld') THEN
-    UPDATE public.rental_periods SET status = 'bezet', group_name = r.group_name, updated_at = now() WHERE id = p.id;
-    -- Definitief verhuurd: wachtenden hoeven niets meer te horen.
-    DELETE FROM public.rental_watchers WHERE period_id = p.id;
-  ELSE
-    -- Terug vrij, zoals de periode vóór de aanvraag was.
-    UPDATE public.rental_periods SET
-      status     = 'te_huur',
-      group_name = '',
-      whole_only = COALESCE((r.restore->>'whole_only')::boolean, p.whole_only),
-      min_nights = COALESCE((r.restore->>'min_nights')::integer, p.min_nights),
-      updated_at = now()
-    WHERE id = p.id
-    RETURNING * INTO p;
-
-    -- Een stuk van een periode met vrije data: weer samenvoegen met vrije buren.
-    IF NOT p.whole_only THEN
-      v_from := p.arrival;
-      v_to   := p.departure;
-      SELECT * INTO b FROM public.rental_periods
-        WHERE departure = p.arrival AND status = 'te_huur' AND NOT whole_only AND min_nights = p.min_nights FOR UPDATE;
-      IF FOUND THEN
-        v_from := b.arrival;
-        DELETE FROM public.rental_periods WHERE id = b.id;
-      END IF;
-      SELECT * INTO b FROM public.rental_periods
-        WHERE arrival = p.departure AND status = 'te_huur' AND NOT whole_only AND min_nights = p.min_nights FOR UPDATE;
-      IF FOUND THEN
-        v_to := b.departure;
-        DELETE FROM public.rental_periods WHERE id = b.id;
-      END IF;
-      IF v_from <> p.arrival OR v_to <> p.departure THEN
-        UPDATE public.rental_periods SET arrival = v_from, departure = v_to, updated_at = now() WHERE id = p.id;
-      END IF;
-    END IF;
+  -- Definitief verhuurd: wie op (een deel van) deze nachten wachtte, hoeft niets meer te horen.
+  IF p_status IN ('bevestigd', 'afgehandeld') THEN
+    DELETE FROM public.rental_watchers
+      WHERE daterange(arrival, departure, '[)') && daterange(r.arrival, r.departure, '[)');
   END IF;
 
   RETURN r;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.rental_request_create(text, date, date, jsonb) FROM public, anon, authenticated;
-REVOKE ALL ON FUNCTION public.rental_request_set_status(text, text)        FROM public, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.rental_request_create(text, date, date, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.rental_request_set_status(text, text)        TO service_role;
+
+-- Nachten openzetten of sluiten.
+-- Openzetten: nachten die al open stonden, blijven gewoon open.
+-- Sluiten: een nacht waarop een lopende aanvraag ligt, blijft open en komt terug in "held".
+-- Geeft {"changed": aantal gewijzigd, "held": [datums die niet dicht konden]}.
+CREATE FUNCTION public.rental_nights_set(p_nights date[], p_open boolean)
+RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_changed integer := 0;
+  v_held    date[];
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('rental_nights'));
+
+  IF p_open THEN
+    INSERT INTO public.rental_open_nights (night)
+    SELECT DISTINCT n FROM unnest(p_nights) AS n WHERE n IS NOT NULL
+    ON CONFLICT (night) DO NOTHING;
+    GET DIAGNOSTICS v_changed = ROW_COUNT;
+    RETURN jsonb_build_object('changed', v_changed, 'held', '[]'::jsonb);
+  END IF;
+
+  SELECT array_agg(DISTINCT n ORDER BY n) INTO v_held
+  FROM unnest(p_nights) AS n
+  WHERE EXISTS (
+    SELECT 1 FROM public.rental_requests r
+    WHERE r.status IN ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld')
+      AND r.arrival <= n AND r.departure > n
+  );
+
+  DELETE FROM public.rental_open_nights
+  WHERE night = ANY (p_nights)
+    AND NOT (night = ANY (COALESCE(v_held, '{}'::date[])));
+  GET DIAGNOSTICS v_changed = ROW_COUNT;
+
+  RETURN jsonb_build_object('changed', v_changed, 'held', to_jsonb(COALESCE(v_held, '{}'::date[])));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.rental_request_create(date, date, jsonb)  FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rental_request_set_status(text, text)    FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rental_nights_set(date[], boolean)       FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rental_request_create(date, date, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.rental_request_set_status(text, text)   TO service_role;
+GRANT EXECUTE ON FUNCTION public.rental_nights_set(date[], boolean)      TO service_role;
+
+REVOKE ALL ON FUNCTION public.rental_request_create(date, date, jsonb)  FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rental_request_set_status(text, text)    FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rental_nights_set(date[], boolean)       FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rental_request_create(date, date, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.rental_request_set_status(text, text)   TO service_role;
+GRANT EXECUTE ON FUNCTION public.rental_nights_set(date[], boolean)      TO service_role;
 
 
 -- ============================================================================
@@ -733,6 +760,7 @@ ALTER TABLE public.rate_limits             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_forms             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_registrations     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rental_periods          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rental_open_nights      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rental_settings         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rental_requests         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rental_watchers         ENABLE ROW LEVEL SECURITY;

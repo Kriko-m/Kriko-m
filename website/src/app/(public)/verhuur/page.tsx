@@ -10,14 +10,14 @@ import VolgenKnop from '@/components/verhuur/VolgenKnop'
 import { getPublicVerhuur } from '@/lib/verhuur-db'
 import { todayInBrussels } from '@/lib/evenementen'
 import {
-  PUBLIC_STATUS_LABEL,
   FORFAIT_PER_LABEL,
   formatEuro,
   formatMonth,
   formatPeriod,
   nightsBetween,
   nightsLabel,
-  type PublicRentalPeriod,
+  stretchesOf,
+  type DateRange,
 } from '@/lib/verhuur'
 
 export const metadata: Metadata = { title: 'Verhuur lokaal' }
@@ -58,9 +58,13 @@ const FAQ = [
   },
 ]
 
-function groupByMonth(periods: PublicRentalPeriod[]) {
-  const groups: { key: string; label: string; items: PublicRentalPeriod[] }[] = []
-  for (const p of periods) {
+type AvailItem = DateRange & { status: 'vrij' | 'in_optie' }
+
+const STATUS_LABEL: Record<AvailItem['status'], string> = { vrij: 'Vrij', in_optie: 'In optie' }
+
+function groupByMonth(items: AvailItem[]) {
+  const groups: { key: string; label: string; items: AvailItem[] }[] = []
+  for (const p of items) {
     const key = p.arrival.slice(0, 7)
     let g = groups[groups.length - 1]
     if (!g || g.key !== key) {
@@ -82,7 +86,12 @@ export default async function VerhuurPage() {
   // Beschikbaarheid uit het portaal (Verhuur). null = tabellen bestaan nog niet:
   // dan blijft de oude werkwijze via Kampas zichtbaar.
   const today = todayInBrussels()
-  const periods = (verhuur?.periods ?? []).filter(p => p.departure > today)
+  // Vrije nachten als aaneengesloten blokken, plus de verblijven in optie.
+  const periods: AvailItem[] = [
+    ...stretchesOf((verhuur?.free_nights ?? []).filter(n => n >= today)).map(r => ({ ...r, status: 'vrij' as const })),
+    ...(verhuur?.options ?? []).filter(o => o.arrival >= today).map(o => ({ ...o, status: 'in_optie' as const })),
+  ].sort((a, b) => a.arrival.localeCompare(b.arrival))
+  const minNights = verhuur?.settings.min_nights ?? 1
   const hasAvailability = Boolean(verhuur)
   const rates = verhuur?.settings
   const hasPrices = Boolean(rates && rates.price_pp_night > 0)
@@ -249,9 +258,8 @@ export default async function VerhuurPage() {
               </p>
             )}
             <ul className="vh-legend" aria-label="Legende">
-              <li><span className="vh-status vh-status--te_huur">Vrij</span> te huur, je kan aanvragen</li>
+              <li><span className="vh-status vh-status--te_huur">Vrij</span> te huur: kies je aankomst en vertrek binnen deze data</li>
               <li><span className="vh-status vh-status--in_optie">In optie</span> er loopt een aanvraag, je kan je laten verwittigen als ze vrijkomt</li>
-              <li><span className="vh-status vh-status--bezet">Bezet</span> verhuurd</li>
             </ul>
 
             {periods.length === 0 ? (
@@ -261,7 +269,7 @@ export default async function VerhuurPage() {
                   page="verhuur"
                   section="avail"
                   field="content"
-                  defaultValue="Er staan momenteel geen periodes te huur. Kom later nog eens kijken."
+                  defaultValue="Er staan momenteel geen data te huur. Kom later nog eens kijken."
                   as="span"
                 />
               </p>
@@ -273,19 +281,22 @@ export default async function VerhuurPage() {
                     <ul className="vh-avail-list">
                       {g.items.map(p => {
                         const nights = nightsBetween(p.arrival, p.departure)
+                        const cssStatus = p.status === 'vrij' ? 'te_huur' : 'in_optie'
                         return (
-                          <li key={p.id} className={`vh-period vh-period--${p.status}`}>
+                          <li key={`${p.status}-${p.arrival}`} className={`vh-period vh-period--${cssStatus}`}>
                             <span className="vh-period-dates">{formatPeriod(p.arrival, p.departure)}</span>
                             <span className="vh-period-meta">
-                              {p.whole_only ? nightsLabel(nights) : `vrij te kiezen binnen deze periode, min. ${nightsLabel(p.min_nights)}`}
+                              {p.status === 'vrij'
+                                ? nights > minNights ? `${nightsLabel(nights)} vrij, kies je eigen data (min. ${nightsLabel(minNights)})` : nightsLabel(nights)
+                                : nightsLabel(nights)}
                             </span>
-                            <span className={`vh-status vh-status--${p.status}`}>{PUBLIC_STATUS_LABEL[p.status]}</span>
-                            {p.status === 'te_huur' && (
-                              <Link href={`/verhuur/aanvragen/${p.id}`} className="vh-period-btn">
+                            <span className={`vh-status vh-status--${cssStatus}`}>{STATUS_LABEL[p.status]}</span>
+                            {p.status === 'vrij' && nights >= minNights && (
+                              <Link href={`/verhuur/aanvragen?aankomst=${p.arrival}&vertrek=${p.departure}`} className="vh-period-btn">
                                 Aanvragen <i className="fa-solid fa-arrow-right" aria-hidden="true" />
                               </Link>
                             )}
-                            {p.status === 'in_optie' && <VolgenKnop periodId={p.id} />}
+                            {p.status === 'in_optie' && <VolgenKnop arrival={p.arrival} departure={p.departure} />}
                           </li>
                         )
                       })}
@@ -306,7 +317,7 @@ export default async function VerhuurPage() {
                     page="verhuur"
                     section="avail"
                     field="title"
-                    defaultValue="Een vrije periode aanvragen"
+                    defaultValue="Een verblijf aanvragen"
                     as="strong"
                   />
                 </div>
@@ -316,7 +327,7 @@ export default async function VerhuurPage() {
                     page="verhuur"
                     section="avail"
                     field="content"
-                    defaultValue="Klik bij een vrije periode op Aanvragen en vul het formulier in. De periode staat dan meteen in optie voor jouw groep. Na goedkeuring krijg je het contract per mail. Vragen? Mail naar "
+                    defaultValue="Klik bij vrije data op Aanvragen, kies je aankomst en vertrek en vul het formulier in. Die nachten staan dan meteen in optie voor jouw groep. Na goedkeuring krijg je het contract per mail. Vragen? Mail naar "
                     as="span"
                   />
                   {verhuurEmail && (

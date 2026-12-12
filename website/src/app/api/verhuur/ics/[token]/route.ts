@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase'
 import { getVerhuurIcsToken } from '@/lib/verhuur-db'
-import { RENTAL_PERIOD_COLUMNS, PERIOD_STATUS_LABEL, addDays, toRentalPeriod } from '@/lib/verhuur'
+import { ACTIVE_REQUEST_STATUSES, REQUEST_STATUS_LABEL, addDays } from '@/lib/verhuur'
 import { escapeIcsText, foldIcsLine, icsHeader, toUtcIcsString } from '@/lib/ics'
 
-// Private verhuur-feed voor de verhuurverantwoordelijke: alle periodes die niet
-// in concept staan, als hele dagen van aankomst t/m vertrekdag. Beveiligd met
-// een geheim token in de URL (rental_settings.ics_token).
+// Private verhuur-feed voor de verhuurverantwoordelijke: alle lopende aanvragen en
+// boekingen (met groepsnaam en status), als hele dagen van aankomst t/m vertrekdag.
+// Beveiligd met een geheim token in de URL (rental_settings.ics_token).
 export async function GET(request: NextRequest, props: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await props.params
@@ -18,19 +18,24 @@ export async function GET(request: NextRequest, props: { params: Promise<{ token
     }
 
     const { data, error } = await createAdminClient()
-      .from('rental_periods')
-      .select(RENTAL_PERIOD_COLUMNS)
-      .neq('status', 'concept')
+      .from('rental_requests')
+      .select('id, reference, arrival, departure, status, group_name, manual, note')
+      .in('status', ACTIVE_REQUEST_STATUSES)
       .order('arrival', { ascending: true })
     if (error) throw error
 
-    const lines = icsHeader('Verhuur lokaal Kriko-M', 'Verhuurperiodes van het lokaal van Scouts Kriko-M', '#650B19')
+    const lines = icsHeader('Verhuur lokaal Kriko-M', 'Verhuringen van het lokaal van Scouts Kriko-M', '#650B19')
     const nowStr = toUtcIcsString(new Date())
 
     for (const row of data ?? []) {
-      const p = toRentalPeriod(row as Record<string, unknown>)
-      const label = PERIOD_STATUS_LABEL[p.status]
-      const summary = p.group_name ? `Verhuur: ${p.group_name} (${label.toLowerCase()})` : `Verhuur: ${label.toLowerCase()}`
+      const p = {
+        id: String(row.id),
+        arrival: String(row.arrival).slice(0, 10),
+        departure: String(row.departure).slice(0, 10),
+        note: typeof row.note === 'string' ? row.note : '',
+      }
+      const label = REQUEST_STATUS_LABEL[row.status as keyof typeof REQUEST_STATUS_LABEL] ?? String(row.status)
+      const summary = `Verhuur: ${row.group_name || row.reference} (${label.toLowerCase()})`
       lines.push(
         'BEGIN:VEVENT',
         `UID:${escapeIcsText(`${p.id}@kriko-m.be`)}`,

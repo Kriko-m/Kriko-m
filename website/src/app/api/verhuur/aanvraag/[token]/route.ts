@@ -31,7 +31,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     revalidateTag('verhuur', { expire: 0 })
 
     const request = toRentalRequest(updated as Record<string, unknown>)
-    if (request.period_id) await notifyWatchers(request.period_id, request.arrival, request.departure)
+    await notifyWatchers(request.arrival, request.departure)
     await sendRequestNotification(request, await getVerhuurNotifyEmail(), 'ingetrokken')
     return NextResponse.json({ ok: true })
   } catch (err) {

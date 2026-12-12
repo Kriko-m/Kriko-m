@@ -15,7 +15,7 @@ import {
   type RequestStatus,
 } from '@/lib/verhuur'
 
-// Een aanvraag opvolgen: status (de periode volgt mee via rental_request_set_status),
+// Een aanvraag opvolgen: status (de nachten volgen vanzelf: een lopende aanvraag houdt ze vast),
 // betaalvinkjes en interne notitie. Bij weigeren/intrekken kan er een mail naar de groep.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await requireVerhuur()
@@ -68,14 +68,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const status = body.status as RequestStatus
     if (!REQUEST_STATUSES.includes(status)) return NextResponse.json({ error: 'Ongeldige status.' }, { status: 400 })
     if (CLOSED_REQUEST_STATUSES.includes(request.status)) {
-      return NextResponse.json({ error: 'Een geweigerde of ingetrokken aanvraag kan je niet meer heropenen. De periode kan intussen al door een andere groep gevraagd zijn.' }, { status: 409 })
+      return NextResponse.json({ error: 'Een geweigerde of ingetrokken aanvraag kan je niet meer heropenen. De nachten kunnen intussen al door een andere groep gevraagd zijn.' }, { status: 409 })
     }
 
     const { data, error } = await admin.rpc('rental_request_set_status', { p_request_id: id, p_status: status })
     if (error) {
       console.error('Status aanvraag wijzigen mislukt:', error)
       if (error.code === '23P01' || error.code === '23505') {
-        return NextResponse.json({ error: 'De periode botst intussen met een andere periode of aanvraag.' }, { status: 409 })
+        return NextResponse.json({ error: 'Deze nachten botsen intussen met een andere aanvraag.' }, { status: 409 })
       }
       return NextResponse.json({ error: 'Status wijzigen mislukt.' }, { status: 500 })
     }
@@ -96,10 +96,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     if (CLOSED_REQUEST_STATUSES.includes(status)) {
       const message = typeof body.mail_message === 'string' ? body.mail_message.trim().slice(0, LIMITS.message) : ''
-      if (body.send_mail === true && message) {
+      if (body.send_mail === true && message && !request.manual && request.contact_email) {
         mailSent = await sendRequestClosed(request, message, await getVerhuurNotifyEmail())
       }
-      if (request.period_id) watchersNotified = await notifyWatchers(request.period_id, request.arrival, request.departure)
+      watchersNotified = await notifyWatchers(request.arrival, request.departure)
     }
   }
 

@@ -1,42 +1,31 @@
 // Verhuur van het lokaal: types en rekenhulpjes. Veilig voor client én server
 // (geen databanktoegang hier; zie lib/verhuur-db.ts).
 //
-// Een periode loopt van aankomst (eerste nacht) tot vertrek (dag van vertrek,
+// Een verblijf loopt van aankomst (eerste nacht) tot vertrek (dag van vertrek,
 // geen nacht meer). Datums zijn lokale kalenderdagen 'YYYY-MM-DD'.
 
-export type PeriodStatus = 'concept' | 'te_huur' | 'in_optie' | 'bezet'
+/**
+ * Beschikbaarheid gaat per nacht. Een nacht heet naar de dag waarop ze begint:
+ * '2027-03-13' = de nacht van zaterdag 13 op zondag 14 maart.
+ *  - dicht:    niet te huur (standaard, op de site rood);
+ *  - vrij:     te huur en niemand heeft ze aangevraagd;
+ *  - in_optie: er loopt een aanvraag die nog niet bevestigd is;
+ *  - bezet:    het getekende contract is terug (op de site ook rood).
+ */
+export type NightStatus = 'dicht' | 'vrij' | 'in_optie' | 'bezet'
 
-export const PERIOD_STATUSES: PeriodStatus[] = ['concept', 'te_huur', 'in_optie', 'bezet']
-
-/** Label in het portaal. */
-export const PERIOD_STATUS_LABEL: Record<PeriodStatus, string> = {
-  concept: 'Concept (verborgen)',
-  te_huur: 'Vrij',
-  in_optie: 'In optie',
-  bezet: 'Bezet',
-}
-
-/** Label op de publieke site (concept komt daar nooit). */
-export const PUBLIC_STATUS_LABEL: Record<Exclude<PeriodStatus, 'concept'>, string> = {
-  te_huur: 'Vrij',
-  in_optie: 'In optie',
-  bezet: 'Bezet',
-}
-
-export interface RentalPeriod {
-  id: string
+/** Een aaneengesloten stuk nachten: van aankomst tot vertrek (vertrekdag zelf is geen nacht). */
+export interface DateRange {
   arrival: string
   departure: string
-  whole_only: boolean
-  min_nights: number
-  status: PeriodStatus
-  group_name: string
-  note: string
 }
 
-/** Wat de publieke site van een periode te zien krijgt: geen groepsnaam, geen notitie. */
-export type PublicRentalPeriod = Pick<RentalPeriod, 'id' | 'arrival' | 'departure' | 'whole_only' | 'min_nights'> & {
-  status: Exclude<PeriodStatus, 'concept'>
+/** Wat de publieke site te zien krijgt: geen namen, en bezet is gewoon niet vrij. */
+export interface PublicAvailability {
+  /** Nachten die te huur staan en nog vrij zijn (gesorteerd). */
+  free_nights: string[]
+  /** Lopende aanvragen die nog niet bevestigd zijn (voor "mail me als het vrijkomt"). */
+  options: DateRange[]
 }
 
 export type ForfaitPer = 'verblijf' | 'nacht'
@@ -66,6 +55,8 @@ export interface RentalPublicSettings {
   bank_iban: string
   reglement_url: string
   public_note: string
+  /** Minimum aantal nachten per aanvraag. */
+  min_nights: number
 }
 
 /** Wat het portaal kan aanpassen: publiek + interne instellingen. */
@@ -81,9 +72,7 @@ export interface RentalSettings extends RentalEditableSettings {
 }
 
 export const RENTAL_PUBLIC_SETTINGS_COLUMNS =
-  'price_pp_night, min_persons, max_persons, forfaits, deposit, egw_rates, bank_iban, reglement_url, public_note'
-
-export const RENTAL_PERIOD_COLUMNS = 'id, arrival, departure, whole_only, min_nights, status, group_name, note'
+  'price_pp_night, min_persons, max_persons, forfaits, deposit, egw_rates, bank_iban, reglement_url, public_note, min_nights'
 
 export const FORFAIT_PER_LABEL: Record<ForfaitPer, string> = {
   verblijf: 'per verblijf',
@@ -101,15 +90,15 @@ export const LIMITS = {
   maxItems: 12,
   maxAmount: 100000,
   maxPersons: 1000,
-  /** Een reeks maakt hoogstens zoveel periodes in één keer. */
-  maxSeries: 120,
+  /** Zoveel nachten zet je hoogstens in één keer open of dicht (ruim 2 jaar). */
+  maxNightsBatch: 800,
   email: 160,
   phone: 40,
   name: 80,
   city: 80,
   remarks: 1500,
   message: 3000,
-  /** Een periode duurt hoogstens zoveel nachten (vangnet tegen tikfouten). */
+  /** Een aanvraag duurt hoogstens zoveel nachten (vangnet tegen tikfouten). */
   maxNights: 120,
 }
 
@@ -148,21 +137,67 @@ export function weekdayOf(dateStr: string): number {
 
 export const WEEKDAY_NAMES = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag']
 
+/** Alle nachten van een verblijf: aankomst t/m de dag vóór vertrek. */
+export function nightsOf(arrival: string, departure: string): string[] {
+  const out: string[] = []
+  if (!isDateStr(arrival) || !isDateStr(departure)) return out
+  for (let cur = arrival; cur < departure && out.length <= LIMITS.maxNightsBatch; cur = addDays(cur, 1)) out.push(cur)
+  return out
+}
+
 /**
- * Reeks periodes: elke `startWeekday` tussen `from` en `to` (inclusief) een
- * periode van `nights` nachten. Bv. vrijdag + 2 nachten = elk weekend.
+ * Nachten van `from` t/m `to` (beide nachten inbegrepen) die beginnen op een van
+ * de `weekdays` (0 = zondag … 6 = zaterdag). Bv. weekends = [5, 6]: de nachten
+ * vr→za en za→zo. Hoogstens LIMITS.maxNightsBatch.
  */
-export function seriesPeriods(from: string, to: string, startWeekday: number, nights: number): { arrival: string; departure: string }[] {
-  const out: { arrival: string; departure: string }[] = []
-  if (!isDateStr(from) || !isDateStr(to) || from > to || nights < 1) return out
-  let cur = from
-  const shift = (startWeekday - weekdayOf(cur) + 7) % 7
-  cur = addDays(cur, shift)
-  while (cur <= to && out.length < LIMITS.maxSeries) {
-    out.push({ arrival: cur, departure: addDays(cur, nights) })
-    cur = addDays(cur, 7)
+export function nightsInRange(from: string, to: string, weekdays?: number[]): string[] {
+  const out: string[] = []
+  if (!isDateStr(from) || !isDateStr(to) || from > to) return out
+  const days = weekdays && weekdays.length ? new Set(weekdays) : null
+  for (let cur = from; cur <= to && out.length < LIMITS.maxNightsBatch; cur = addDays(cur, 1)) {
+    if (!days || days.has(weekdayOf(cur))) out.push(cur)
   }
   return out
+}
+
+/** Aaneengesloten stukken uit een lijst nachten (bv. de vrije nachten als blokken). */
+export function stretchesOf(nights: string[]): DateRange[] {
+  const sorted = [...new Set(nights)].sort()
+  const out: DateRange[] = []
+  for (const n of sorted) {
+    const last = out[out.length - 1]
+    if (last && last.departure === n) last.departure = addDays(n, 1)
+    else out.push({ arrival: n, departure: addDays(n, 1) })
+  }
+  return out
+}
+
+/** Overlappen twee verblijven minstens één nacht? */
+export function rangesOverlap(a: DateRange, b: DateRange): boolean {
+  return a.arrival < b.departure && b.arrival < a.departure
+}
+
+/**
+ * Kan je van `arrival` tot `departure` huren? Zelfde regel in het formulier
+ * (meteen feedback) en in de API; de databank controleert het nog eens.
+ * Geeft een foutmelding of null.
+ */
+export function checkStay(
+  arrival: string,
+  departure: string,
+  opts: { freeNights?: Set<string>; minNights: number; today: string },
+): string | null {
+  if (!isDateStr(arrival) || !isDateStr(departure)) return 'Kies je aankomst- en vertrekdatum.'
+  const nights = nightsBetween(arrival, departure)
+  if (nights < 1) return 'De vertrekdatum moet na de aankomstdatum liggen.'
+  if (arrival < opts.today) return 'De aankomstdatum ligt in het verleden.'
+  if (nights > LIMITS.maxNights) return `Je kan hoogstens ${nightsLabel(LIMITS.maxNights)} in één keer aanvragen.`
+  if (nights < opts.minNights) return `Je huurt minimum ${nightsLabel(opts.minNights)}.`
+  if (opts.freeNights) {
+    const taken = nightsOf(arrival, departure).find(n => !opts.freeNights!.has(n))
+    if (taken) return `De nacht van ${formatDayShort(taken, false)} op ${formatDayShort(addDays(taken, 1))} is niet vrij. Kies andere data.`
+  }
+  return null
 }
 
 export function roundCents(n: number): number {
@@ -300,6 +335,7 @@ export function sanitizeSettingsPatch(body: Record<string, unknown>): Partial<Re
     out.notify_email = email === '' || isValidEmail(email) ? email : ''
   }
   if ('contract_days' in body) out.contract_days = Math.max(1, wholeNumber(body.contract_days, 365) || 14)
+  if ('min_nights' in body) out.min_nights = Math.max(1, wholeNumber(body.min_nights, LIMITS.maxNights) || 1)
   return out
 }
 
@@ -316,69 +352,12 @@ export function toRentalSettings(row: Record<string, unknown> | null | undefined
     bank_iban: typeof r.bank_iban === 'string' ? r.bank_iban : '',
     reglement_url: typeof r.reglement_url === 'string' ? r.reglement_url : '',
     public_note: typeof r.public_note === 'string' ? r.public_note : '',
+    min_nights: Number(r.min_nights) >= 1 ? Math.floor(Number(r.min_nights)) : 1,
     notify_email: typeof r.notify_email === 'string' ? r.notify_email : '',
     contract_days: Number(r.contract_days) > 0 ? Number(r.contract_days) : 14,
     ics_token: typeof r.ics_token === 'string' ? r.ics_token : '',
   }
 }
-
-export function toRentalPeriod(row: Record<string, unknown>): RentalPeriod {
-  const status = PERIOD_STATUSES.includes(row.status as PeriodStatus) ? (row.status as PeriodStatus) : 'concept'
-  return {
-    id: String(row.id),
-    arrival: String(row.arrival).slice(0, 10),
-    departure: String(row.departure).slice(0, 10),
-    whole_only: row.whole_only !== false,
-    min_nights: Math.max(1, Number(row.min_nights) || 1),
-    status,
-    group_name: typeof row.group_name === 'string' ? row.group_name : '',
-    note: typeof row.note === 'string' ? row.note : '',
-  }
-}
-
-export interface PeriodInput {
-  arrival: string
-  departure: string
-  whole_only: boolean
-  min_nights: number
-  status: PeriodStatus
-  group_name: string
-  note: string
-}
-
-/** Controleert een periode uit het portaal. Geeft een foutmelding of de nette waarden. */
-export function validatePeriodInput(body: Record<string, unknown>, partial = false): { error: string } | { value: Partial<PeriodInput> } {
-  const value: Partial<PeriodInput> = {}
-  if (!partial || 'arrival' in body) {
-    if (!isDateStr(body.arrival)) return { error: 'Kies een geldige aankomstdatum.' }
-    value.arrival = body.arrival
-  }
-  if (!partial || 'departure' in body) {
-    if (!isDateStr(body.departure)) return { error: 'Kies een geldige vertrekdatum.' }
-    value.departure = body.departure
-  }
-  if (value.arrival && value.departure) {
-    const n = nightsBetween(value.arrival, value.departure)
-    if (n < 1) return { error: 'De vertrekdatum moet na de aankomstdatum liggen.' }
-    if (n > LIMITS.maxNights) return { error: `Een periode duurt hoogstens ${LIMITS.maxNights} nachten.` }
-  }
-  if (!partial || 'whole_only' in body) value.whole_only = body.whole_only !== false
-  if (!partial || 'min_nights' in body) value.min_nights = Math.max(1, wholeNumber(body.min_nights ?? 1, LIMITS.maxNights))
-  if (!partial || 'status' in body) {
-    const s = body.status ?? 'te_huur'
-    if (!PERIOD_STATUSES.includes(s as PeriodStatus)) return { error: 'Ongeldige status.' }
-    value.status = s as PeriodStatus
-  }
-  if (!partial || 'group_name' in body) value.group_name = str(body.group_name, LIMITS.groupName)
-  if (!partial || 'note' in body) value.note = str(body.note, LIMITS.note)
-  return { value }
-}
-
-/** Postgres-fout voor de overlap-regel van rental_periods. */
-export function isOverlapError(err: { code?: string; message?: string } | null | undefined): boolean {
-  return Boolean(err && (err.code === '23P01' || /rental_periods_no_overlap/.test(err.message ?? '')))
-}
-
 
 // ── Aanvragen (fase 2) ─────────────────────────────────────────────────────
 
@@ -386,7 +365,7 @@ export type RequestStatus = 'nieuw' | 'goedgekeurd' | 'contract_verstuurd' | 'be
 
 export const REQUEST_STATUSES: RequestStatus[] = ['nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld', 'geweigerd', 'ingetrokken']
 
-/** Lopend = houdt de periode vast. */
+/** Lopend = houdt de nachten vast. */
 export const ACTIVE_REQUEST_STATUSES: RequestStatus[] = ['nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld']
 export const CLOSED_REQUEST_STATUSES: RequestStatus[] = ['geweigerd', 'ingetrokken']
 
@@ -426,7 +405,8 @@ export interface RequestPrice {
 export interface RentalRequest {
   id: string
   reference: string
-  period_id: string | null
+  /** Ingevoerd in het portaal (bv. een boeking via Kampas): geen formulier, geen mails. */
+  manual: boolean
   arrival: string
   departure: string
   status: RequestStatus
@@ -458,7 +438,7 @@ export interface RentalRequest {
 
 /** Kolommen voor het portaal (zonder de geheime statuscode). */
 export const RENTAL_REQUEST_COLUMNS =
-  'id, reference, period_id, arrival, departure, status, group_name, group_type, group_city, members, leaders, ' +
+  'id, reference, manual, arrival, departure, status, group_name, group_type, group_city, members, leaders, ' +
   'contact_first, contact_last, contact_email, contact_phone, campfire, remarks, price, huur_betaald, waarborg_betaald, ' +
   'note, approved_at, contract_sent_at, confirmed_at, closed_at, created_at, ' +
   'meter_readings, extra_costs, deposit_settled, settlement_sent_at'
@@ -487,7 +467,7 @@ export function toRentalRequest(row: Record<string, unknown>): RentalRequest {
   return {
     id: String(row.id),
     reference: s(row.reference),
-    period_id: typeof row.period_id === 'string' ? row.period_id : null,
+    manual: row.manual === true,
     arrival: String(row.arrival).slice(0, 10),
     departure: String(row.departure).slice(0, 10),
     status,
@@ -539,21 +519,20 @@ export interface RequestInput {
 }
 
 /**
- * Controleert een aanvraag tegen de periode en de instellingen. Zelfde regel in
- * het formulier (meteen feedback) en in de API (de echte controle).
+ * Controleert een aanvraag: data (zie checkStay) en de gegevens van de groep.
+ * Zelfde regel in het formulier (meteen feedback) en in de API (de echte controle).
+ * Zonder `freeNights` wordt niet gekeken of de nachten vrij zijn (dat doet de databank).
  */
 export function validateRequest(
   body: Record<string, unknown>,
-  period: Pick<RentalPeriod, 'arrival' | 'departure' | 'whole_only' | 'min_nights'>,
-  settings: Pick<RentalPublicSettings, 'max_persons'>,
+  settings: Pick<RentalPublicSettings, 'max_persons' | 'min_nights'>,
+  opts: { today: string; freeNights?: Set<string> },
 ): { error: string } | { value: RequestInput } {
-  const arrival = period.whole_only ? period.arrival : body.arrival
-  const departure = period.whole_only ? period.departure : body.departure
+  const arrival = body.arrival
+  const departure = body.departure
   if (!isDateStr(arrival) || !isDateStr(departure)) return { error: 'Kies je aankomst- en vertrekdatum.' }
-  if (arrival < period.arrival || departure > period.departure) return { error: 'Kies data binnen de vrije periode.' }
-  const nights = nightsBetween(arrival, departure)
-  if (nights < 1) return { error: 'De vertrekdatum moet na de aankomstdatum liggen.' }
-  if (!period.whole_only && nights < period.min_nights) return { error: `Voor deze periode is het minimum ${nightsLabel(period.min_nights)}.` }
+  const stayError = checkStay(arrival, departure, { freeNights: opts.freeNights, minNights: settings.min_nights, today: opts.today })
+  if (stayError) return { error: stayError }
 
   const group_name = str(body.group_name, LIMITS.groupName)
   if (!group_name) return { error: 'Vul de naam van je groep in.' }

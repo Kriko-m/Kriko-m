@@ -18,8 +18,8 @@ group's communication channels.
 3. Inschrijven: guide new/existing members to the S&G Groepsadmin form + lidgeld payment instructions.
 4. Webwinkel: accountless ordering of scoutskledij (t-shirt, trui, das, kentekens), confirmation mail via Resend,
    pickup at the uniformverantwoordelijke.
-5. Verhuur: info about renting the lokaal + availability of the periods the verhuurverantwoordelijke puts up for
-   rent in the portaal (§7c). Kampas.be stays only as a listing that points to kriko-m.be. Contracts and signing
+5. Verhuur: info about renting the lokaal + availability per night: the verhuurverantwoordelijke opens nights in
+   the portaal, groups request any stay whose nights are all open and free (§7c). Kampas.be stays only as a listing that points to kriko-m.be. Contracts and signing
    happen by mail, outside the site.
 6. Portaal: leiding manage kalender, Kriko Echo, documenten, webshop (products, stock, orders) and site content.
 7. Evenementen: in-house inschrijvingen for the group's own events (BBQ, Bidongfeesten, Kubb-toernooi), built per
@@ -37,7 +37,7 @@ group's communication channels.
   - Evenementen: transfer to the IBAN set per form (in practice `BE28 7370 2296 7320`) with free reference
     `PREFIX-001` (e.g. `BBQ27-042`), or cash/Payconiq at the kassa on the day.
 
-**Verhuur (see `PLAN_VERHUUR.md`, §7c):** in-house since fase 1–3 (periods + availability, requests, waarborg
+**Verhuur (see `PLAN_VERHUUR.md`, §7c):** in-house since fase 1–3 (availability, requests, waarborg
 afrekening). Not yet pushed/launched. Don't block this work because older docs said "redirect to Kampas".
 
 ## 2. Organisation facts
@@ -62,7 +62,8 @@ afrekening). Not yet pushed/launched. Don't block this work because older docs s
   `settings` rows to client components.
 - **Tables:** `settings` (one row: site facts, takken/leiding JSONB, ICS tokens, …), `site_content` (live-edited
   texts/photos), `calendar`, `echos`, `shop_products`, `orders`, `portal_resources`, `event_forms`,
-  `event_registrations`, `rental_periods`, `rental_settings`, `rental_requests`, `rental_watchers`. Exact schema: `supabase/schema.sql`.
+  `event_registrations`, `rental_open_nights`, `rental_settings`, `rental_requests`, `rental_watchers`
+  (`rental_periods` is legacy, unused). Exact schema: `supabase/schema.sql`.
 - **Live bewerken:** groepsleiding edits texts/photos on the public site itself (`?edit=true`,
   `components/editing/*`, stored in `site_content`).
 - **Mail** (`lib/email.ts`): order confirmation to the customer, notifications to webshop/financial, contact form.
@@ -86,7 +87,7 @@ groepsleiding, admin), `requireGroepsleiding()` (groepsleiding, admin). Always d
 | Documenten manage, Live bewerken, Leidingbeheer, Portaalinstellingen, accounts | | | | | ✓ |
 | Webshop: orders, **products & prices**, stock, webshop settings | | ✓ | | | ✓ |
 | Evenementen: public evenementen (calendar rows `is_evenement` + only `groep`), forms, inschrijvingen | | | ✓ | | ✓ |
-| Verhuur: periodes, tarieven, reglement, private verhuur-feed | | | | ✓ | ✓ |
+| Verhuur: nachten openzetten, aanvragen, tarieven, reglement, private verhuur-feed | | | | ✓ | ✓ |
 
 The evenementen account sees only Evenementen; through `api/admin/calendar` it may only create/edit/delete
 public evenementen (the API forces `audience = ['groep']`, `is_evenement = true`).
@@ -156,18 +157,23 @@ The API guard must match this table; hiding a button in the UI is not enough.
 
 ## 7c. Verhuur (lokaal)
 
-- `rental_periods`: periods the verhuurverantwoordelijke puts up for rent. Arrival = first night, departure = day
-  of leaving (no night); nights = departure − arrival. Status `concept` (portaal only) | `te_huur` (public: vrij) |
-  `in_optie` | `bezet`. `whole_only = false` lets the renter pick dates inside the period (min `min_nights`).
-  Periods can never overlap: DB exclusion constraint `rental_periods_no_overlap` (error code `23P01`).
+- **Per night, not per period.** A night is named after the day it starts (`2027-03-13` = night Sat→Sun). A stay:
+  arrival = first night, departure = day of leaving (no night); nights = departure − arrival. Every night is closed
+  (public: red) unless it is in `rental_open_nights`. Whether a night is `vrij` / `in_optie` / `bezet` follows from
+  the active `rental_requests` on it; publicly `bezet` looks the same as closed. Open/close only through
+  `rental_nights_set(nights[], open)` (`api/admin/verhuur/nachten`, explicit list or from/to + weekdays); a night
+  held by an active request does not close (returned in `held`). `rental_periods` (first version) is unused.
 - `rental_settings` (one row): price per person per night, minimum persons, forfaits (JSONB), waarborg, EGW rates
-  (JSONB, per unit), vzw IBAN (`BE28 7370 2296 7320`, not the groepskas), reglement PDF, public note, and the secret
+  (JSONB, per unit), vzw IBAN (`BE28 7370 2296 7320`, not the groepskas), reglement PDF, public note, `min_nights`
+  (minimum stay for requests from the site), and the secret
   `ics_token` for `api/verhuur/ics/<token>`. Never send `ics_token` to public pages (`getPublicVerhuur()` strips it).
 - `rental_requests`: aanvragen `VH-0001` (status `nieuw` → `goedgekeurd` → `contract_verstuurd` → `bevestigd` →
-  `afgehandeld`, or `geweigerd` / `ingetrokken`, which are final). A request holds its period: change statuses
-  only through the SQL functions `rental_request_create()` (reserves a `te_huur` period, splits a flexible one) and
-  `rental_request_set_status()` (keeps the period `in_optie` / `bezet` / back `te_huur`, merges free pieces). The
-  period API refuses date/status edits and deletes while a request is active. `status_token` = secret link to the
+  `afgehandeld`, or `geweigerd` / `ingetrokken`, which are final). An active request holds its nights: two active
+  requests never share a night (exclusion constraint `rental_requests_no_overlap`, `23P01`). Create only through
+  `rental_request_create(arrival, departure, data)` (checks every night is open, the minimum and no overlap; errors
+  `niet_open`, `niet_vrij`, `te_kort`, `data_ongeldig`), change status only through `rental_request_set_status()`.
+  `manual = true`: a booking entered in the portaal (`POST api/admin/verhuur/aanvragen`, e.g. via Kampas): no open
+  nights or minimum needed, no mails. `status_token` = secret link to the
   public status page `/verhuur/aanvraag/<token>`; never list it in the portaal or other pages.
 - Afrekening (on `rental_requests`): `meter_readings` (snapshot of the EGW rate + begin/end reading),
   `extra_costs`, `deposit_settled`, `settlement_sent_at`. `computeSettlement()` in `lib/verhuur.ts` is the single
@@ -176,18 +182,19 @@ The API guard must match this table; hiding a button in the UI is not enough.
   `afgehandeld` (and back). Excel export per year is built in the browser (`lib/xlsx.ts`).
 - Privacy cleanup without a cron: `cleanupOldRequests()` runs when `/portaal/verhuur` loads (geweigerd/ingetrokken
   deleted 3 months after the period, afgehandeld anonymised after 2 years). There are no scheduled jobs.
-- `rental_watchers`: "mail me als het vrijkomt" (period + email only). When a period becomes `te_huur` again
-  (`notifyWatchers()` in `lib/verhuur-db.ts`) everyone gets one mail at the same time and the list is wiped; on
-  `bezet` the list is wiped without mail.
-- Pure logic and types: `lib/verhuur.ts` (`estimatePrice`, `seriesPeriods`, `validateRequest`, input sanitizing);
+- `rental_watchers`: "mail me als het vrijkomt" (email + arrival/departure only, only while those nights are in
+  optie). When a request is geweigerd/ingetrokken (`notifyWatchers(arrival, departure)` in `lib/verhuur-db.ts`)
+  everyone whose dates overlap gets one mail at the same time and is wiped; on `bevestigd` they are wiped without mail.
+- Pure logic and types: `lib/verhuur.ts` (`estimatePrice`, `nightsInRange`, `stretchesOf`, `checkStay`, `validateRequest`,
+  input sanitizing);
   reads: `lib/verhuur-db.ts`; mails: `lib/verhuur-email.ts`. **Mail dry-run:** in development (localhost) verhuur
   mails are only logged, never sent; `VERHUUR_MAIL_DRYRUN=1|0` forces it. Portaal: `/portaal/verhuur` (tabs
-  Aanvragen / Periodes / Tarieven en info, `?tab=`). Writes: `api/admin/verhuur/periodes[/id]`,
-  `api/admin/verhuur/aanvragen/[id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
+  Aanvragen / Tarieven en info, `?tab=`). Writes: `api/admin/verhuur/nachten`, `api/admin/verhuur/aanvragen[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
   `revalidateTag('verhuur', { expire: 0 })`. Public writes: `api/verhuur/aanvragen` (honeypot, timing, rate limit
   `verhuur`), `api/verhuur/aanvraag/[token]` (intrekken), `api/verhuur/volgen` (rate limit `verhuurVolgen`).
-- Public `/verhuur`: availability per month (Aanvragen button on free periods, "Mail me als ze vrijkomt" on periods
-  in optie), prices + calculator, FAQ (Live bewerken); request form `/verhuur/aanvragen/<period id>`. If the tables
+- Public `/verhuur`: availability per month (free stretches with Aanvragen, "Mail me als ze vrijkomt" on stays in
+  optie), prices + calculator, FAQ (Live bewerken); request form `/verhuur/aanvragen?aankomst=…&vertrek=…` (dates
+  editable, `checkStay()` shows at once which night is not free). If the tables
   don't exist the page falls back to the Kampas button.
 - The site never makes, sends or stores contracts, invoices or annulations: contracts go by mail.
 

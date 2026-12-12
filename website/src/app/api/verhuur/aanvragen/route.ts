@@ -4,21 +4,23 @@ import { createAdminClient } from '@/lib/supabase'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { getVerhuurNotifyEmail } from '@/lib/verhuur-db'
 import { sendRequestNotification, sendRequestReceived } from '@/lib/verhuur-email'
+import { todayInBrussels } from '@/lib/evenementen'
 import {
-  RENTAL_PERIOD_COLUMNS,
   nightsBetween,
+  nightsLabel,
   requestPrice,
-  toRentalPeriod,
   toRentalRequest,
   toRentalSettings,
   validateRequest,
 } from '@/lib/verhuur'
 
-const TAKEN = 'Deze periode is net door een andere groep aangevraagd. Kijk op de pagina of er nog andere periodes vrij zijn.'
+const TAKEN = 'Een of meer van deze nachten zijn net door een andere groep aangevraagd. Kijk op de verhuurpagina welke data nog vrij zijn.'
+const NOT_OPEN = 'Niet al deze nachten staan te huur. Kijk op de verhuurpagina welke data vrij zijn.'
 
-// Publieke aanvraag voor een vrije periode. De periode, de prijs en de regels komen
-// altijd uit de databank; rental_request_create() zet de periode in dezelfde stap
-// in optie, zodat twee groepen nooit tegelijk dezelfde periode kunnen krijgen.
+// Publieke aanvraag voor een verblijf (aankomst t/m vertrek). De prijs en de regels
+// komen altijd uit de databank; rental_request_create() controleert dat elke nacht
+// open en vrij is en zet de aanvraag in dezelfde stap vast, zodat twee groepen
+// nooit tegelijk dezelfde nacht kunnen krijgen.
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null)
@@ -39,24 +41,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Verzoek te snel verwerkt. Probeer het opnieuw.' }, { status: 400 })
     }
 
-    const periodId = typeof body.period_id === 'string' ? body.period_id.slice(0, 80) : ''
     const admin = createAdminClient()
-    const [periodRes, settingsRes] = await Promise.all([
-      admin.from('rental_periods').select(RENTAL_PERIOD_COLUMNS).eq('id', periodId).maybeSingle(),
-      admin.from('rental_settings').select('*').eq('id', 1).maybeSingle(),
-    ])
-    if (periodRes.error) throw periodRes.error
-    if (!periodRes.data || (periodRes.data as { status?: string }).status === 'concept') {
-      return NextResponse.json(
-        { error: 'Deze periode is intussen aangepast of verwijderd. Bekijk de actuele beschikbaarheid op de verhuurpagina.' },
-        { status: 404 }
-      )
-    }
-    const period = toRentalPeriod(periodRes.data as Record<string, unknown>)
-    if (period.status !== 'te_huur') return NextResponse.json({ error: TAKEN }, { status: 409 })
+    const settingsRes = await admin.from('rental_settings').select('*').eq('id', 1).maybeSingle()
+    if (settingsRes.error) throw settingsRes.error
     const settings = toRentalSettings(settingsRes.data as Record<string, unknown> | null)
 
-    const checked = validateRequest(body as Record<string, unknown>, period, settings)
+    // Of de nachten vrij zijn, controleert de databank hieronder (in één stap met het vastzetten).
+    const checked = validateRequest(body as Record<string, unknown>, settings, { today: todayInBrussels() })
     if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 })
     const input = checked.value
 
@@ -71,18 +62,21 @@ export async function POST(req: NextRequest) {
     const price = requestPrice(settings, input.members + input.leaders, nightsBetween(input.arrival, input.departure))
     const { arrival, departure, ...data } = input
     const { data: row, error } = await admin.rpc('rental_request_create', {
-      p_period_id: period.id,
       p_arrival: arrival,
       p_departure: departure,
       p_data: { ...data, price },
     })
     if (error) {
       const msg = error.message ?? ''
-      if (msg.includes('periode_niet_vrij') || msg.includes('periode_niet_gevonden') || error.code === '23505' || error.code === '23P01') {
+      if (msg.includes('niet_vrij') || error.code === '23P01') {
         return NextResponse.json({ error: TAKEN }, { status: 409 })
       }
+      if (msg.includes('niet_open')) return NextResponse.json({ error: NOT_OPEN }, { status: 409 })
+      if (msg.includes('te_kort')) {
+        return NextResponse.json({ error: `Je huurt minimum ${nightsLabel(settings.min_nights)}.` }, { status: 400 })
+      }
       if (msg.includes('data_ongeldig')) {
-        return NextResponse.json({ error: 'Kies data binnen de vrije periode.' }, { status: 400 })
+        return NextResponse.json({ error: 'De vertrekdatum moet na de aankomstdatum liggen.' }, { status: 400 })
       }
       throw error
     }

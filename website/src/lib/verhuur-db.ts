@@ -1,81 +1,95 @@
 import { unstable_cache } from 'next/cache'
 import { createAdminClient } from './supabase'
 import { sendPeriodFreed } from './verhuur-email'
+import { todayInBrussels } from './evenementen'
 import {
-  RENTAL_PERIOD_COLUMNS,
+  ACTIVE_REQUEST_STATUSES,
   RENTAL_REQUEST_COLUMNS,
+  addDays,
+  nightsOf,
   toRentalRequest,
+  type DateRange,
+  type PublicAvailability,
   type RentalRequest,
   RENTAL_PUBLIC_SETTINGS_COLUMNS,
-  toRentalPeriod,
   toRentalSettings,
-  type PublicRentalPeriod,
-  type RentalPeriod,
   type RentalPublicSettings,
   type RentalSettings,
 } from './verhuur'
 
 // ALLEEN server-side. Lezen van de verhuurtabellen (zie lib/verhuur.ts voor de types).
 
-export interface PublicVerhuur {
+export interface PublicVerhuur extends PublicAvailability {
   settings: RentalPublicSettings
-  periods: PublicRentalPeriod[]
 }
 
+/** Aanvragen die nog niet bevestigd zijn: hun nachten staan publiek "in optie". */
+const OPTION_STATUSES = ['nieuw', 'goedgekeurd', 'contract_verstuurd']
+
 /**
- * Publieke verhuurdata: tarieven + alle zichtbare periodes (geen concept, geen
- * groepsnaam of notitie). null als de tabellen (nog) niet bestaan: de pagina
- * toont dan gewoon geen beschikbaarheid. Elke wijziging in het portaal roept
+ * Publieke verhuurdata: tarieven, de vrije nachten en de nachten in optie (zonder
+ * namen; bezet is gewoon niet vrij). Enkel vanaf gisteren: de pagina filtert zelf
+ * nog op vandaag. null als de tabellen (nog) niet bestaan: de pagina toont dan
+ * gewoon geen beschikbaarheid. Elke wijziging in het portaal roept
  * revalidateTag('verhuur', { expire: 0 }) op.
  */
 export const getPublicVerhuur = unstable_cache(
   async (): Promise<PublicVerhuur | null> => {
     if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return null
     try {
+      const from = addDays(todayInBrussels(), -1)
       const admin = createAdminClient()
-      const [settingsRes, periodsRes] = await Promise.all([
+      const [settingsRes, nightsRes, requestsRes] = await Promise.all([
         admin.from('rental_settings').select(RENTAL_PUBLIC_SETTINGS_COLUMNS).eq('id', 1).maybeSingle(),
+        admin.from('rental_open_nights').select('night').gte('night', from).order('night', { ascending: true }),
         admin
-          .from('rental_periods')
-          .select('id, arrival, departure, whole_only, min_nights, status')
-          .neq('status', 'concept')
-          .order('arrival', { ascending: true }),
+          .from('rental_requests')
+          .select('arrival, departure, status')
+          .in('status', ACTIVE_REQUEST_STATUSES)
+          .gt('departure', from),
       ])
-      if (settingsRes.error || periodsRes.error) {
-        console.error('getPublicVerhuur:', settingsRes.error?.message ?? periodsRes.error?.message)
+      const failed = settingsRes.error ?? nightsRes.error ?? requestsRes.error
+      if (failed) {
+        console.error('getPublicVerhuur:', failed.message)
         return null
       }
       const { ics_token: _secret, ...settings } = toRentalSettings(settingsRes.data as Record<string, unknown> | null)
       void _secret
-      const periods = (periodsRes.data ?? []).map(row => {
-        const p = toRentalPeriod(row as Record<string, unknown>)
-        return {
-          id: p.id,
-          arrival: p.arrival,
-          departure: p.departure,
-          whole_only: p.whole_only,
-          min_nights: p.min_nights,
-          status: p.status as PublicRentalPeriod['status'],
-        }
-      })
-      return { settings, periods }
+      const held = new Set<string>()
+      const options: DateRange[] = []
+      for (const row of requestsRes.data ?? []) {
+        const range = { arrival: String(row.arrival).slice(0, 10), departure: String(row.departure).slice(0, 10) }
+        for (const n of nightsOf(range.arrival, range.departure)) held.add(n)
+        if (OPTION_STATUSES.includes(String(row.status))) options.push(range)
+      }
+      options.sort((a, b) => a.arrival.localeCompare(b.arrival))
+      const free_nights = (nightsRes.data ?? []).map(r => String(r.night).slice(0, 10)).filter(n => !held.has(n))
+      return { settings, free_nights, options }
     } catch (err) {
       console.error('getPublicVerhuur exception:', err)
       return null
     }
   },
-  ['verhuur-public-cache'],
+  ['verhuur-public-cache-v2'],
   { revalidate: 86400, tags: ['verhuur'] }
 )
 
-/** Alle periodes voor het portaal (ongecachet). Gooit als de tabel niet bestaat. */
-export async function fetchAllPeriods(): Promise<RentalPeriod[]> {
-  const { data, error } = await createAdminClient()
-    .from('rental_periods')
-    .select(RENTAL_PERIOD_COLUMNS)
-    .order('arrival', { ascending: true })
-  if (error) throw new Error(error.message)
-  return (data ?? []).map(row => toRentalPeriod(row as Record<string, unknown>))
+/** Alle open nachten vanaf `from` voor het portaal (ongecachet). Gooit als de tabel niet bestaat. */
+export async function fetchOpenNights(from: string): Promise<string[]> {
+  const out: string[] = []
+  // PostgREST geeft hoogstens 1000 rijen per keer: in stukken ophalen.
+  for (let page = 0; page < 20; page++) {
+    const { data, error } = await createAdminClient()
+      .from('rental_open_nights')
+      .select('night')
+      .gte('night', from)
+      .order('night', { ascending: true })
+      .range(page * 1000, page * 1000 + 999)
+    if (error) throw new Error(error.message)
+    out.push(...(data ?? []).map(r => String(r.night).slice(0, 10)))
+    if (!data || data.length < 1000) break
+  }
+  return out
 }
 
 /** Volledige instellingen voor het portaal, inclusief het geheime ICS-token (ongecachet). */
@@ -119,34 +133,28 @@ export async function getVerhuurNotifyEmail(): Promise<string> {
 }
 
 /**
- * Een periode is weer vrij: mail iedereen die wachtte (allemaal tegelijk) en
- * wis de lijst. Fouten worden gelogd, nooit gegooid: vrijgeven mag niet mislukken
- * door een mail.
+ * Een verblijf is weer vrij (aanvraag geweigerd of ingetrokken): mail iedereen die
+ * op (een deel van) die nachten wachtte, allemaal tegelijk, en wis hen van de
+ * lijst. Fouten worden gelogd, nooit gegooid: vrijgeven mag niet mislukken door
+ * een mail.
  */
-export async function notifyWatchers(periodId: string, arrival: string, departure: string): Promise<number> {
+export async function notifyWatchers(arrival: string, departure: string): Promise<number> {
   try {
     const admin = createAdminClient()
-    const { data, error } = await admin.from('rental_watchers').select('id, email').eq('period_id', periodId)
+    const { data, error } = await admin
+      .from('rental_watchers')
+      .select('id, email')
+      .lt('arrival', departure)
+      .gt('departure', arrival)
     if (error || !data?.length) return 0
     const replyTo = await getVerhuurNotifyEmail()
-    await sendPeriodFreed(data.map(w => String(w.email)), arrival, departure, replyTo)
+    await sendPeriodFreed([...new Set(data.map(w => String(w.email)))], arrival, departure, replyTo)
     await admin.from('rental_watchers').delete().in('id', data.map(w => w.id))
     return data.length
   } catch (err) {
     console.error('Wachtenden verwittigen mislukt:', err)
     return 0
   }
-}
-
-/** Lopende aanvraag die een periode vasthoudt, of null. */
-export async function activeRequestForPeriod(periodId: string): Promise<{ id: string; reference: string } | null> {
-  const { data } = await createAdminClient()
-    .from('rental_requests')
-    .select('id, reference')
-    .eq('period_id', periodId)
-    .in('status', ['nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld'])
-    .maybeSingle()
-  return data ? { id: String(data.id), reference: String(data.reference) } : null
 }
 
 /** Dezelfde kalenderdag n maanden eerder ('YYYY-MM-DD'). */

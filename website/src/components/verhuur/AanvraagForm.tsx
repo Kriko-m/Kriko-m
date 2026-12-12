@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   GROUP_TYPES,
+  addDays,
+  checkStay,
   estimatePrice,
   formatEuro,
   formatPeriod,
@@ -11,13 +13,16 @@ import {
   nightsBetween,
   nightsLabel,
   validateRequest,
-  type PublicRentalPeriod,
   type RentalPublicSettings,
 } from '@/lib/verhuur'
 
 interface Props {
-  period: PublicRentalPeriod
   settings: RentalPublicSettings
+  /** Vrije nachten vanaf vandaag (op het moment dat de pagina gemaakt werd). */
+  freeNights: string[]
+  today: string
+  initialArrival: string
+  initialDeparture: string
 }
 
 interface Result {
@@ -26,10 +31,10 @@ interface Result {
   mail_sent: boolean
 }
 
-/** Aanvraagformulier voor één vrije periode. Stijl: ev-* (evenementen) + vh-req-* in globals.css. */
-export default function AanvraagForm({ period, settings }: Props) {
-  const [arrival, setArrival] = useState(period.arrival)
-  const [departure, setDeparture] = useState(period.departure)
+/** Aanvraagformulier voor een verblijf. Stijl: ev-* (evenementen) + vh-req-* in globals.css. */
+export default function AanvraagForm({ settings, freeNights, today, initialArrival, initialDeparture }: Props) {
+  const [arrival, setArrival] = useState(initialArrival)
+  const [departure, setDeparture] = useState(initialDeparture)
   const [groupName, setGroupName] = useState('')
   const [groupType, setGroupType] = useState('')
   const [groupCity, setGroupCity] = useState('')
@@ -52,10 +57,14 @@ export default function AanvraagForm({ period, settings }: Props) {
   const nights = isDateStr(arrival) && isDateStr(departure) ? Math.max(0, nightsBetween(arrival, departure)) : 0
   const estimate = useMemo(() => estimatePrice(settings, persons, nights), [settings, persons, nights])
   const hasPrice = settings.price_pp_night > 0
+  const freeSet = useMemo(() => new Set(freeNights), [freeNights])
+  // Meteen tonen of de gekozen nachten vrij zijn (pas zodra beide data ingevuld zijn).
+  const stayError = isDateStr(arrival) && isDateStr(departure)
+    ? checkStay(arrival, departure, { freeNights: freeSet, minNights: settings.min_nights, today })
+    : null
 
   function body() {
     return {
-      period_id: period.id,
       arrival, departure,
       group_name: groupName, group_type: groupType, group_city: groupCity,
       members: Number(members) || 0, leaders: Number(leaders) || 0,
@@ -67,7 +76,7 @@ export default function AanvraagForm({ period, settings }: Props) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const checked = validateRequest(body(), period, settings)
+    const checked = validateRequest(body(), settings, { today, freeNights: freeSet })
     if ('error' in checked) {
       setError(checked.error)
       return
@@ -109,10 +118,10 @@ export default function AanvraagForm({ period, settings }: Props) {
               : <>We konden geen bevestigingsmail sturen. Bewaar de link hieronder goed.</>}
           </p>
           <ol className="vh-req-steps">
-            <li className="is-done">De periode staat nu <strong>in optie</strong> voor {groupName.trim()}.</li>
+            <li className="is-done">Deze nachten staan nu <strong>in optie</strong> voor {groupName.trim()}.</li>
             <li>De verhuurverantwoordelijke bekijkt je aanvraag.</li>
             <li>Bij goedkeuring krijg je het huurcontract per mail.</li>
-            <li>Pas als het getekende contract terug is, is de periode definitief voor jullie.</li>
+            <li>Pas als het getekende contract terug is, is het verblijf definitief voor jullie.</li>
           </ol>
           <Link href={`/verhuur/aanvraag/${result.token}`} className="ev-submit vh-req-link">
             <i className="fa-solid fa-arrow-right" aria-hidden="true" /> Bekijk je aanvraag
@@ -134,28 +143,22 @@ export default function AanvraagForm({ period, settings }: Props) {
     <form className="ev-form ev-layout" onSubmit={handleSubmit} noValidate>
       <div className="ev-main">
         <fieldset className="ev-card ev-section">
-          <legend className="ev-section-title">Periode</legend>
-          {period.whole_only ? (
-            <p className="ev-section-desc vh-req-period">
-              <strong>{formatPeriod(period.arrival, period.departure)}</strong> &middot; {nightsLabel(nightsBetween(period.arrival, period.departure))}
-            </p>
-          ) : (
-            <>
-              <p className="ev-section-desc">
-                Kies je aankomst en vertrek tussen {formatPeriod(period.arrival, period.departure)}. Minimum {nightsLabel(period.min_nights)}.
-              </p>
-              <div className="ev-grid-2">
-                {field('Aankomst *', (
-                  <input className="ev-input" type="date" value={arrival} min={period.arrival} max={period.departure}
-                    onChange={e => setArrival(e.target.value)} />
-                ))}
-                {field('Vertrek *', (
-                  <input className="ev-input" type="date" value={departure} min={arrival || period.arrival} max={period.departure}
-                    onChange={e => setDeparture(e.target.value)} />
-                ))}
-              </div>
-            </>
-          )}
+          <legend className="ev-section-title">Aankomst en vertrek</legend>
+          <p className="ev-section-desc">
+            Elke nacht tussen aankomst en vertrek moet vrij zijn.{settings.min_nights > 1 && ` Minimum ${nightsLabel(settings.min_nights)}.`}{' '}
+            <Link href="/verhuur#beschikbaarheid">Bekijk de vrije data</Link>.
+          </p>
+          <div className="ev-grid-2">
+            {field('Aankomst *', (
+              <input className="ev-input" type="date" value={arrival} min={today}
+                onChange={e => setArrival(e.target.value)} />
+            ))}
+            {field('Vertrek *', (
+              <input className="ev-input" type="date" value={departure} min={isDateStr(arrival) ? addDays(arrival, 1) : today}
+                onChange={e => setDeparture(e.target.value)} />
+            ))}
+          </div>
+          {stayError && <p className="ev-error" role="alert"><i className="fa-solid fa-circle-exclamation" /> {stayError}</p>}
         </fieldset>
 
         <fieldset className="ev-card ev-section">
@@ -258,7 +261,7 @@ export default function AanvraagForm({ period, settings }: Props) {
           <button type="submit" className="ev-submit" disabled={sending}>
             {sending ? <><i className="fa-solid fa-spinner fa-spin" /> Bezig…</> : <><i className="fa-solid fa-paper-plane" /> Aanvraag versturen</>}
           </button>
-          <p className="ev-deadline">De periode staat meteen in optie voor jullie. Ze is pas definitief als het getekende contract terug is.</p>
+          <p className="ev-deadline">Deze nachten staan meteen in optie voor jullie. Het verblijf is pas definitief als het getekende contract terug is.</p>
         </div>
       </aside>
     </form>

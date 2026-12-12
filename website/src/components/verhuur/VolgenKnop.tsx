@@ -3,10 +3,10 @@
 import { useId, useState } from 'react'
 
 /**
- * "Mail me als ze vrijkomt" bij een periode in optie. Rendert een knop (grid-area
- * action) en, na een klik, een paneel over de volle breedte van de periodekaart.
+ * "Mail me als ze vrijkomt" bij nachten in optie. Rendert een knop (grid-area
+ * action) en, na een klik, een paneel over de volle breedte van de kaart.
  */
-export default function VolgenKnop({ periodId }: { periodId: string }) {
+export default function VolgenKnop({ arrival, departure }: { arrival: string; departure: string }) {
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle')
@@ -22,7 +22,7 @@ export default function VolgenKnop({ periodId }: { periodId: string }) {
       const res = await fetch('/api/verhuur/volgen', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ period_id: periodId, email, kriko_hp_verify: hp }),
+        body: JSON.stringify({ arrival, departure, email, kriko_hp_verify: hp }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -52,7 +52,7 @@ export default function VolgenKnop({ periodId }: { periodId: string }) {
         <div id={id} className="vh-watch">
           {state === 'done' ? (
             <p className="vh-watch-done" role="status">
-              <i className="fa-solid fa-circle-check" aria-hidden="true" /> Genoteerd. Komt de periode vrij, dan krijg je één mail,
+              <i className="fa-solid fa-circle-check" aria-hidden="true" /> Genoteerd. Komen deze nachten vrij, dan krijg je één mail,
               op hetzelfde moment als iedereen op de lijst.
             </p>
           ) : (
@@ -76,7 +76,7 @@ export default function VolgenKnop({ periodId }: { periodId: string }) {
                 <input type="text" name="kriko_hp_verify" tabIndex={-1} autoComplete="off" />
               </div>
               {error && <p className="vh-watch-error" role="alert">{error}</p>}
-              <small>We bewaren enkel je mailadres, en wissen het zodra de mail vertrokken is of de periode definitief verhuurd is.</small>
+              <small>We bewaren enkel je mailadres, en wissen het zodra de mail vertrokken is of de nachten definitief verhuurd zijn.</small>
             </form>
           )}
         </div>
