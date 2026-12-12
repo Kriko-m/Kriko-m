@@ -7,6 +7,7 @@ import ConfirmDialog from '../_components/ConfirmDialog'
 import { SaveBar, Tabs } from '../_components/ui'
 import { toLocalDateStr } from '../_components/calendarDates'
 import AanvragenPanel from './AanvragenPanel'
+import KalenderPanel from './KalenderPanel'
 import {
   FORFAIT_PER_LABEL,
   LIMITS,
@@ -21,10 +22,11 @@ import {
   type RentalSettings,
 } from '@/lib/verhuur'
 
-export type VerhuurTab = 'aanvragen' | 'tarieven'
+export type VerhuurTab = 'aanvragen' | 'kalender' | 'tarieven'
 
 interface Props {
   initialRequests: RentalRequest[]
+  initialOpenNights: string[]
   initialSettings: RentalSettings
   initialTab: VerhuurTab
   siteUrl: string
@@ -43,7 +45,7 @@ function editablePart(s: RentalSettings): RentalEditableSettings {
   return rest
 }
 
-export default function VerhuurClient({ initialRequests, initialSettings, initialTab, siteUrl, setupError }: Props) {
+export default function VerhuurClient({ initialRequests, initialOpenNights, initialSettings, initialTab, siteUrl, setupError }: Props) {
   const router = useRouter()
   const [tab, setTab] = useState<VerhuurTab>(initialTab)
   const [requests, setRequests] = useState<RentalRequest[]>(initialRequests)
@@ -53,6 +55,12 @@ export default function VerhuurClient({ initialRequests, initialSettings, initia
   if (initialRequests !== prevRequests) {
     setPrevRequests(initialRequests)
     setRequests(initialRequests)
+  }
+  const [openNights, setOpenNights] = useState<string[]>(initialOpenNights)
+  const [prevNights, setPrevNights] = useState(initialOpenNights)
+  if (initialOpenNights !== prevNights) {
+    setPrevNights(initialOpenNights)
+    setOpenNights(initialOpenNights)
   }
   const [toast, setToast] = useState<ToastState | null>(null)
 
@@ -76,6 +84,11 @@ export default function VerhuurClient({ initialRequests, initialSettings, initia
       setRequests(list => list.map(r => (r.id === updated.id ? updated : r)))
       router.refresh()
     }
+  }
+
+  function onRequestCreated(request: RentalRequest) {
+    setRequests(list => [request, ...list])
+    router.refresh()
   }
 
   // ── Tarieven en instellingen ───────────────────────────────────────────
@@ -344,6 +357,7 @@ export default function VerhuurClient({ initialRequests, initialSettings, initia
         onChange={setTab}
         tabs={[
           { id: 'aanvragen', label: 'Aanvragen', icon: 'fa-solid fa-inbox', count: openRequests },
+          { id: 'kalender', label: 'Kalender', icon: 'fa-regular fa-calendar-days' },
           { id: 'tarieven', label: 'Tarieven en info', icon: 'fa-solid fa-sliders' },
         ]}
       />
@@ -357,6 +371,17 @@ export default function VerhuurClient({ initialRequests, initialSettings, initia
           siteUrl={siteUrl}
           today={today}
           onChange={onRequestChange}
+          onToast={setToast}
+        />
+      )}
+      {tab === 'kalender' && (
+        <KalenderPanel
+          openNights={openNights}
+          requests={requests}
+          today={today}
+          onOpenNights={setOpenNights}
+          onRequestCreated={onRequestCreated}
+          onShowRequests={() => setTab('aanvragen')}
           onToast={setToast}
         />
       )}

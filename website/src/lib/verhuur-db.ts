@@ -4,6 +4,7 @@ import { sendPeriodFreed } from './verhuur-email'
 import { todayInBrussels } from './evenementen'
 import {
   ACTIVE_REQUEST_STATUSES,
+  OPTION_REQUEST_STATUSES,
   RENTAL_REQUEST_COLUMNS,
   addDays,
   nightsOf,
@@ -24,7 +25,6 @@ export interface PublicVerhuur extends PublicAvailability {
 }
 
 /** Aanvragen die nog niet bevestigd zijn: hun nachten staan publiek "in optie". */
-const OPTION_STATUSES = ['nieuw', 'goedgekeurd', 'contract_verstuurd']
 
 /**
  * Publieke verhuurdata: tarieven, de vrije nachten en de nachten in optie (zonder
@@ -60,7 +60,7 @@ export const getPublicVerhuur = unstable_cache(
       for (const row of requestsRes.data ?? []) {
         const range = { arrival: String(row.arrival).slice(0, 10), departure: String(row.departure).slice(0, 10) }
         for (const n of nightsOf(range.arrival, range.departure)) held.add(n)
-        if (OPTION_STATUSES.includes(String(row.status))) options.push(range)
+        if ((OPTION_REQUEST_STATUSES as string[]).includes(String(row.status))) options.push(range)
       }
       options.sort((a, b) => a.arrival.localeCompare(b.arrival))
       const free_nights = (nightsRes.data ?? []).map(r => String(r.night).slice(0, 10)).filter(n => !held.has(n))

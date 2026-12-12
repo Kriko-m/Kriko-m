@@ -189,7 +189,8 @@ The API guard must match this table; hiding a button in the UI is not enough.
   input sanitizing);
   reads: `lib/verhuur-db.ts`; mails: `lib/verhuur-email.ts`. **Mail dry-run:** in development (localhost) verhuur
   mails are only logged, never sent; `VERHUUR_MAIL_DRYRUN=1|0` forces it. Portaal: `/portaal/verhuur` (tabs
-  Aanvragen / Tarieven en info, `?tab=`). Writes: `api/admin/verhuur/nachten`, `api/admin/verhuur/aanvragen[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
+  Aanvragen / Kalender / Tarieven en info, `?tab=`). Kalender (`KalenderPanel.tsx`): month grid per night, click or
+  drag (shift-click extends) → Openzetten / Sluiten / Boeking toevoegen; "Reeks" opens or closes from/to + weekdays. Writes: `api/admin/verhuur/nachten`, `api/admin/verhuur/aanvragen[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
   `revalidateTag('verhuur', { expire: 0 })`. Public writes: `api/verhuur/aanvragen` (honeypot, timing, rate limit
   `verhuur`), `api/verhuur/aanvraag/[token]` (intrekken), `api/verhuur/volgen` (rate limit `verhuurVolgen`).
 - Public `/verhuur`: availability per month (free stretches with Aanvragen, "Mail me als ze vrijkomt" on stays in

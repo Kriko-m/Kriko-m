@@ -81,13 +81,13 @@ function closeMessage(r: RentalRequest, kind: CloseKind, siteUrl: string): strin
   const period = formatPeriod(r.arrival, r.departure)
   const body = kind === 'geweigerd'
     ? `Bedankt voor jullie aanvraag ${r.reference} om ons lokaal te huren van ${period}. Helaas kunnen we deze aanvraag niet goedkeuren.`
-    : `We hebben het getekende contract voor aanvraag ${r.reference} (${period}) niet ontvangen. Daarom hebben we de aanvraag ingetrokken en staat de periode terug vrij voor andere groepen.`
+    : `We hebben het getekende contract voor aanvraag ${r.reference} (${period}) niet ontvangen. Daarom hebben we de aanvraag ingetrokken en staan die nachten terug vrij voor andere groepen.`
   return [
     `Dag ${r.contact_first},`,
     '',
     body,
     '',
-    `Bekijk gerust de andere vrije periodes op ${siteUrl}/verhuur.`,
+    `Bekijk gerust de andere vrije data op ${siteUrl}/verhuur.`,
     '',
     'Vriendelijke groeten,',
     'De verhuurverantwoordelijke van Scouts Kriko-M',
@@ -144,7 +144,8 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
   }
 
   function startClose(r: RentalRequest, kind: CloseKind) {
-    setClosing({ request: r, kind, sendMail: true, message: closeMessage(r, kind, siteUrl) })
+    // Een manuele boeking heeft geen mailadres: dan gaat er nooit een mail.
+    setClosing({ request: r, kind, sendMail: !r.manual && !!r.contact_email, message: closeMessage(r, kind, siteUrl) })
   }
 
   async function confirmClose() {
@@ -153,7 +154,7 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
     const ok = await patch(
       request,
       { status: kind, send_mail: sendMail, mail_message: message },
-      `${request.reference}: ${REQUEST_STATUS_LABEL[kind]}. De periode staat terug vrij.`,
+      `${request.reference}: ${REQUEST_STATUS_LABEL[kind]}. De nachten staan terug vrij.`,
     )
     if (ok) setClosing(null)
   }
@@ -250,7 +251,7 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
       ['E-mail', r.contact_email],
       ['Gsm', r.contact_phone],
       ['Groep', [r.group_name, r.group_type, r.group_city].filter(Boolean).join(', ')],
-      ['Periode', `${formatPeriod(r.arrival, r.departure)} (${nightsLabel(nights)})`],
+      ['Verblijf', `${formatPeriod(r.arrival, r.departure)} (${nightsLabel(nights)})`],
       ['Aantal', `${r.members + r.leaders} personen (${r.members} leden, ${r.leaders} leiding)`],
     ]
     if (r.price.price_pp_night > 0) {
@@ -318,11 +319,14 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
               <span className="p-muted vhp-req-ref">{r.reference}</span>
             </span>
             <span className="vhp-req-meta">
-              {formatPeriod(r.arrival, r.departure)} · {nightsLabel(nights)} · {r.members + r.leaders} pers.
+              {formatPeriod(r.arrival, r.departure)} · {nightsLabel(nights)}
+              {r.members + r.leaders > 0 && ` · ${r.members + r.leaders} pers.`}
               {r.price.total > 0 && ` · ${formatEuro(r.price.total)}`}
             </span>
             <span className="p-muted vhp-req-meta">
-              {r.group_type}{r.group_city && `, ${r.group_city}`} · aangevraagd {formatDateTime(r.created_at)}
+              {r.manual
+                ? <><i className="fa-solid fa-pen-to-square" aria-hidden="true" /> Manueel toegevoegd {formatDateTime(r.created_at)}</>
+                : <>{r.group_type}{r.group_city && `, ${r.group_city}`} · aangevraagd {formatDateTime(r.created_at)}</>}
             </span>
           </div>
           <div className="vhp-req-side">
@@ -400,9 +404,9 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
         {(r.status === 'bevestigd' || r.status === 'afgehandeld') && renderSettlementSummary(r, stayed, busy)}
 
         <details className="p-details vhp-req-details">
-          <summary>Gegevens en contract</summary>
+          <summary>{r.manual ? 'Notitie' : 'Gegevens en contract'}</summary>
           <div className="vhp-req-body">
-            {renderContract(r)}
+            {!r.manual && renderContract(r)}
             <label className="p-field">
               <span className="p-field-label">Interne notitie</span>
               <textarea
@@ -457,7 +461,7 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
               <i className="fa-solid fa-file-pdf" /> PDF
             </a>
           )}
-          {stayed && st.complete && started && (
+          {stayed && st.complete && started && r.contact_email && (
             <button type="button" className="p-btn p-btn--ghost p-btn--sm" disabled={busy} onClick={() => mailSettlement(r)}>
               <i className="fa-regular fa-envelope" /> {r.settlement_sent_at ? 'Opnieuw mailen' : 'Mail naar de groep'}
             </button>
@@ -595,10 +599,12 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
             {formatPeriod(request.arrival, request.departure)} komt meteen terug vrij op de website. Wie gevraagd heeft om
             verwittigd te worden, krijgt een mail. Dit kan je niet ongedaan maken.
           </p>
-          <label className="p-check">
-            <input type="checkbox" checked={closing.sendMail} onChange={e => set({ sendMail: e.target.checked })} />
-            <span>Mail sturen naar {request.contact_email}</span>
-          </label>
+          {request.contact_email && !request.manual && (
+            <label className="p-check">
+              <input type="checkbox" checked={closing.sendMail} onChange={e => set({ sendMail: e.target.checked })} />
+              <span>Mail sturen naar {request.contact_email}</span>
+            </label>
+          )}
           {closing.sendMail && (
             <label className="p-field">
               <span className="p-field-label">Bericht</span>
@@ -626,7 +632,7 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
         <EmptyState
           icon="fa-solid fa-inbox"
           title="Nog geen aanvragen"
-          text="Groepen vragen een vrije periode aan via de knop Aanvragen op de verhuurpagina. Hier volg je ze op."
+          text="Groepen vragen vrije nachten aan op de verhuurpagina. Hier volg je ze op. Boekingen via Kampas of mail voeg je toe in de Kalender."
         />
       ) : (
         <>

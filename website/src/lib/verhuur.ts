@@ -367,6 +367,8 @@ export const REQUEST_STATUSES: RequestStatus[] = ['nieuw', 'goedgekeurd', 'contr
 
 /** Lopend = houdt de nachten vast. */
 export const ACTIVE_REQUEST_STATUSES: RequestStatus[] = ['nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld']
+/** Lopend maar nog niet definitief: de nachten staan "in optie". */
+export const OPTION_REQUEST_STATUSES: RequestStatus[] = ['nieuw', 'goedgekeurd', 'contract_verstuurd']
 export const CLOSED_REQUEST_STATUSES: RequestStatus[] = ['geweigerd', 'ingetrokken']
 
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {

@@ -1913,51 +1913,123 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 .p-ev-option .p-input { width: 130px; }
 
 /* --- Verhuur (/portaal/verhuur) ------------------------------------------- */
-/* Periodes per maand als compacte kaarten: data links, status en menu rechts. */
-.vhp-counts { margin: 4px 0 4px; }
-.vhp-month-title {
-  margin: 18px 0 8px;
-  font-size: 0.75rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--p-muted);
-}
 .vhp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.vhp-period {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-}
-.vhp-period-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.vhp-period-dates { font-size: 0.98rem; color: var(--p-text, #162544); }
-.vhp-period-meta { font-size: 0.85rem; }
-.vhp-period-extra { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem; margin-top: 2px; }
-.vhp-period-extra i { margin-right: 4px; }
-.vhp-period-side { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.vhp-period-side .p-badge--btn i { font-size: 0.65rem; margin-left: 4px; }
 .vhp-past { margin-top: 20px; }
 .vhp-past > .vhp-list { padding: 4px 14px 16px; }
 
-/* Periode die bij een lopende aanvraag hoort: link naar het tabblad Aanvragen. */
-.vhp-period-req {
-  align-self: flex-start;
-  margin-top: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--p-line);
-  border-radius: 999px;
-  background: var(--p-surface-2);
-  color: var(--p-navy-2);
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
+/* Kalender: elke dag = de nacht die dan begint. Dicht = rood, open = groen,
+   in optie = oranje, bezet = navy. Slepen selecteert, dus geen tekstselectie. */
+.vhk-month { margin-bottom: 12px; }
+.vhk-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  user-select: none;
+  -webkit-user-select: none;
 }
-.vhp-period-req:hover { border-color: var(--p-navy-2); }
-.vhp-period-req i { margin-right: 4px; }
+.vhk-cell {
+  position: relative;
+  height: 84px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  border-right: 1px solid #FFFFFF;
+  border-bottom: 1px solid #FFFFFF;
+  box-sizing: border-box;
+  cursor: pointer;
+  background: var(--vhk-bg);
+  box-shadow: inset 0 -4px 0 var(--vhk-bar);
+}
+.vhk-cell:nth-child(7n) { border-right: none; }
+.vhk-cell.is-dicht { --vhk-bg: #FBEFF1; --vhk-bar: #E9B9C1; }
+.vhk-cell.is-vrij { --vhk-bg: #E3F4E8; --vhk-bar: var(--p-success); }
+.vhk-cell.is-in_optie { --vhk-bg: #FDEBD3; --vhk-bar: #E07B1A; }
+.vhk-cell.is-bezet { --vhk-bg: #DCE3F0; --vhk-bar: var(--p-navy-2); }
+.vhk-cell:hover { filter: brightness(0.97); }
+.vhk-cell:focus-visible { outline: 2px solid var(--p-navy); outline-offset: -2px; }
+.vhk-cell.is-out { opacity: 0.55; }
+.vhk-cell.is-past { cursor: default; opacity: 0.45; filter: grayscale(0.6); }
+.vhk-cell.is-past:hover { filter: grayscale(0.6); }
+.vhk-cell.is-selected { box-shadow: inset 0 0 0 3px var(--p-navy), inset 0 -4px 0 var(--vhk-bar); }
+.vhk-cell.is-selected::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(36, 59, 107, 0.12);
+  pointer-events: none;
+}
+.vhk-daynum {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--p-text);
+  flex-shrink: 0;
+}
+.vhk-cell.is-today .vhk-daynum { background: var(--p-navy-2); color: #FFFFFF; }
+.vhk-name,
+.vhk-state {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--p-text);
+}
+.vhk-state { font-weight: 600; color: var(--p-success); }
+.vhk-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--p-line);
+  font-size: 0.82rem;
+}
+.vhk-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; margin: 0; padding: 0; }
+.vhk-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.vhk-swatch { width: 14px; height: 14px; border-radius: 3px; background: var(--vhk-bg); box-shadow: inset 0 -3px 0 var(--vhk-bar); }
+.vhk-swatch.is-dicht { --vhk-bg: #FBEFF1; --vhk-bar: #E9B9C1; }
+.vhk-swatch.is-vrij { --vhk-bg: #E3F4E8; --vhk-bar: var(--p-success); }
+.vhk-swatch.is-in_optie { --vhk-bg: #FDEBD3; --vhk-bar: #E07B1A; }
+.vhk-swatch.is-bezet { --vhk-bg: #DCE3F0; --vhk-bar: var(--p-navy-2); }
+.vhk-help { margin: 0 0 16px; font-size: 0.85rem; }
+
+/* Selectie: balk onderaan het scherm met de acties. */
+.vhk-bar {
+  position: sticky;
+  bottom: calc(var(--p-bottombar-h) + 12px);
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--p-navy-2);
+  box-shadow: 0 8px 24px rgba(22, 37, 68, 0.18);
+}
+.vhk-bar-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 0.9rem; }
+.vhk-bar-text .p-muted { font-size: 0.82rem; }
+.vhk-bar-actions { gap: 6px; flex-wrap: wrap; }
+.vhk-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.vhk-days .p-chip { min-width: 44px; justify-content: center; }
+.vhk-presets { gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+@media (max-width: 767px) {
+  .vhk-cell { height: 64px; padding: 4px; }
+  .vhk-daynum { width: 22px; height: 22px; font-size: 0.78rem; }
+  .vhk-name, .vhk-state { font-size: 0.66rem; }
+  .vhk-state { display: none; }
+}
 
 /* Aanvragen: kaart met kop, volgende stap, betaalvinkjes en uitklapbare gegevens. */
 .vhp-req { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
