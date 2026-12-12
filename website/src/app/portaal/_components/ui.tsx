@@ -5,7 +5,7 @@
  * Elke pagina gebruikt dezelfde knoppen, vensters, tabs, opslagbalk en lege toestand.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useScrollLock } from '@/lib/useScrollLock'
 
@@ -92,6 +92,24 @@ export function PortaalModal({ title, onClose, children, footer, size = 'md', cl
     </div>,
     document.body,
   )
+}
+
+/* ─── Titel in de bovenbalk (kruimelpad) ───────────────────────────────── */
+
+export interface Crumb { label: string; href?: string }
+
+/** Door PortaalLayoutClient voorzien: een pagina kan de titel in de bovenbalk vervangen door een kruimelpad. */
+export const TopbarCrumbsContext = createContext<(crumbs: Crumb[] | null) => void>(() => {})
+
+/** Vervangt de paginatitel in de bovenbalk, bv. "Evenementen › BBQ 2027" (de eerste stappen zijn links). */
+export function TopbarCrumbs({ crumbs }: { crumbs: Crumb[] }) {
+  const setCrumbs = useContext(TopbarCrumbsContext)
+  const key = JSON.stringify(crumbs)
+  useEffect(() => {
+    setCrumbs(JSON.parse(key) as Crumb[])
+    return () => setCrumbs(null)
+  }, [key, setCrumbs])
+  return null
 }
 
 /* ─── Acties in de bovenbalk ───────────────────────────────────────────── */

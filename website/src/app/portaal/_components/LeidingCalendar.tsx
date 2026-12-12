@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { CalendarEvent, AudienceTag } from '@/lib/types'
 import { AUDIENCE_TAGS, AUDIENCE_NAMEN, PORTAAL_AUDIENCE_KLEUREN } from '@/lib/constants'
@@ -466,6 +467,11 @@ function ActivityDetail({ event, onClose, onEdit }: { event: CalendarEvent; onCl
       onClose={onClose}
       footer={
         <>
+          {onEdit && event.is_evenement && (
+            <Link href={`/portaal/evenementen/${event.id}`} className="p-btn p-btn--ghost">
+              <i className="fa-solid fa-star" /> Open in Evenementen
+            </Link>
+          )}
           <span className="p-modal-foot-spacer" />
           <button type="button" className="p-btn p-btn--secondary" onClick={onClose}>Sluiten</button>
           {onEdit && (

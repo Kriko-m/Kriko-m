@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { CalendarEvent, AudienceTag } from '@/lib/types'
 import { AUDIENCE_TAGS, AUDIENCE_NAMEN, PORTAAL_AUDIENCE_KLEUREN } from '@/lib/constants'
 import { PRESET_EVENT_ICONS } from '@/lib/calendar'
@@ -76,12 +77,15 @@ export default function KalenderActiviteitModal({
   const [documentOpen, setDocumentOpen] = useState(!!editEvent?.document_url)
   const [isMeerdaags, setIsMeerdaags] = useState(!!editEvent?.datum_tot)
   const [confirmAction, setConfirmAction] = useState<'delete' | 'discard' | null>(null)
-  const hasOptions = !!(editEvent && (editEvent.icon || editEvent.is_evenement || editEvent.external_link_url || editEvent.document_url || editEvent.facebook_event_url || editEvent.facebook_post_url || editEvent.banner_image))
+  const hasOptions = !!(editEvent && (editEvent.icon || editEvent.external_link_url || editEvent.document_url || editEvent.facebook_event_url || editEvent.facebook_post_url || editEvent.banner_image))
 
   // Momentopname bij openen: zo weten we of er niet-opgeslagen wijzigingen zijn.
   const snapshot = JSON.stringify({ form, isMeerdaags, facebookLinkOpen, externalLinkOpen, documentOpen })
   const [initialSnapshot] = useState(snapshot)
   const isDirty = snapshot !== initialSnapshot
+
+  // Een evenement is altijd publiek (enkel tag 'groep'); aanvinken kan enkel wie mag publiceren.
+  const isEvent = evenementMode || form.is_evenement
 
   const selectableTags: AudienceTag[] = canPublish ? [...AUDIENCE_TAGS] : AUDIENCE_TAGS.filter(t => t !== 'groep' && t !== 'grl')
 
@@ -117,7 +121,7 @@ export default function KalenderActiviteitModal({
     if (!form.title.trim()) next.add('title')
     if (!form.date) next.add('date')
     if (!form.timeStart && !form.timeEnd) next.add('time')
-    if (form.audience.length === 0) next.add('audience')
+    if (!isEvent && form.audience.length === 0) next.add('audience')
     if (isMeerdaags && form.date && form.datum_tot && form.datum_tot < form.date) next.add('datum_tot')
     setErrors(next)
     if (next.size > 0) return
@@ -128,8 +132,8 @@ export default function KalenderActiviteitModal({
       title: form.title.trim(), date: form.date, datum_tot: isMeerdaags && form.datum_tot ? form.datum_tot : null,
       time: [form.timeStart, form.timeEnd].filter(Boolean).join(' - '),
       location: form.location.trim(), description: form.description.trim(),
-      audience: evenementMode ? ['groep'] : form.audience,
-      is_evenement: evenementMode ? true : form.is_evenement,
+      audience: isEvent ? ['groep'] : form.audience,
+      is_evenement: isEvent,
       banner_image: form.banner_image || '',
       icon: form.icon || null,
       // Een uitgevinkte optie wist de link (anders bleef de oude waarde bewaard).
@@ -196,14 +200,14 @@ export default function KalenderActiviteitModal({
     errors.has(f) ? { borderColor: 'var(--p-danger)', background: 'var(--p-danger-bg)' } : undefined
 
   const errorText = [
-    [...errors].some(f => f !== 'datum_tot') && 'Vul de verplichte velden in (titel, datum, tijdstip en voor wie).',
+    [...errors].some(f => f !== 'datum_tot') && (isEvent ? 'Vul titel, datum en tijdstip in.' : 'Vul titel, datum, tijdstip en voor wie in.'),
     errors.has('datum_tot') && 'De einddatum mag niet vóór de startdatum liggen.',
   ].filter(Boolean).join(' ')
 
   return (
     <>
       <PortaalModal
-        title={evenementMode ? (editEvent ? 'Evenement bewerken' : 'Nieuw evenement') : (editEvent ? 'Activiteit bewerken' : 'Nieuwe activiteit')}
+        title={isEvent ? (editEvent ? 'Evenement bewerken' : 'Nieuw evenement') : (editEvent ? 'Activiteit bewerken' : 'Nieuwe activiteit')}
         onClose={requestClose}
         size="lg"
         footer={
@@ -212,6 +216,11 @@ export default function KalenderActiviteitModal({
               <button type="button" className="p-btn p-btn--danger-ghost" onClick={() => setConfirmAction('delete')} disabled={loading}>
                 <i className="fa-solid fa-trash-can" /> Verwijderen
               </button>
+            )}
+            {!evenementMode && editEvent?.is_evenement && (
+              <Link href={`/portaal/evenementen/${editEvent.id}`} className="p-btn p-btn--ghost">
+                <i className="fa-solid fa-star" /> Open in Evenementen
+              </Link>
             )}
             <span className="p-modal-foot-spacer" />
             <button type="button" className="p-btn p-btn--ghost" onClick={requestClose}>Annuleren</button>
@@ -229,7 +238,27 @@ export default function KalenderActiviteitModal({
         )}
 
         <form id={FORM_ID} onSubmit={handleSubmit} className="p-form">
-          {!evenementMode && <div className="p-field">
+          {!evenementMode && canPublish && (
+            <div className="p-switch-row p-evt-switch">
+              <span className="p-switch-icon"><i className="fa-solid fa-star" /></span>
+              <div className="p-switch-text">
+                <strong>Evenement maken</strong>
+                <span className="p-muted">Publiek, verschijnt ook bij Evenementen</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.is_evenement}
+                aria-label="Evenement maken"
+                className="p-switch"
+                onClick={() => setForm(p => ({ ...p, is_evenement: !p.is_evenement, audience: !p.is_evenement ? ['groep'] : p.audience }))}
+              >
+                <span />
+              </button>
+            </div>
+          )}
+
+          {!isEvent && <div className="p-field">
             <span className="p-field-label">Voor wie? *</span>
             <div className="p-chips" style={errors.has('audience') ? { outline: '2px solid var(--p-danger)', outlineOffset: 4, borderRadius: 8 } : undefined}>
               {selectableTags.map(tag => {
@@ -246,7 +275,7 @@ export default function KalenderActiviteitModal({
 
           <label className="p-field">
             <span className="p-field-label">Titel *</span>
-            <input className="p-input" style={errStyle('title')} value={form.title} onChange={e => set('title', e.target.value)} placeholder="bv. Vergadering of Groeps-BBQ" />
+            <input className="p-input" style={errStyle('title')} value={form.title} onChange={e => set('title', e.target.value)} />
           </label>
 
           <div className="p-form-row">
@@ -286,15 +315,15 @@ export default function KalenderActiviteitModal({
 
           <label className="p-field">
             <span className="p-field-label">Locatie</span>
-            <input className="p-input" value={form.location} onChange={e => set('location', e.target.value)} placeholder="bv. Scoutslokalen Kriko-M" />
+            <input className="p-input" value={form.location} onChange={e => set('location', e.target.value)} placeholder="bv. Scoutslokaal" />
           </label>
 
           <label className="p-field">
-            <span className="p-field-label">Omschrijving en praktische info</span>
-            <textarea className="p-input" rows={3} value={form.description} onChange={e => set('description', e.target.value)} placeholder="Korte tekst met praktische informatie…" />
+            <span className="p-field-label">Omschrijving</span>
+            <textarea className="p-input" rows={3} value={form.description} onChange={e => set('description', e.target.value)} placeholder="Korte tekst voor de kalender" />
           </label>
 
-          {evenementMode && renderBanner('Banner (wordt bovenaan de inschrijfpagina en in de kalender getoond)')}
+          {isEvent && renderBanner('Banner')}
 
           <details className="p-details" open={hasOptions}>
             <summary>Opties en links</summary>
@@ -314,14 +343,7 @@ export default function KalenderActiviteitModal({
                 </div>
               </div>
 
-              {!evenementMode && (
-                <label className="p-check">
-                  <input type="checkbox" checked={form.is_evenement} onChange={e => set('is_evenement', e.target.checked)} />
-                  Belangrijk evenement
-                </label>
-              )}
-
-              {(!evenementMode || externalLinkOpen) && (
+              {(!isEvent || externalLinkOpen) && (
                 <label className="p-check">
                   <input type="checkbox" checked={externalLinkOpen} onChange={e => setExternalLinkOpen(e.target.checked)} />
                   Inschrijflink (extern)
@@ -364,7 +386,7 @@ export default function KalenderActiviteitModal({
                 </div>
               )}
 
-              {!evenementMode && canPublish && form.audience.includes('groep') && renderBanner('Coverfoto voor de publieke kalender (optioneel)')}
+              {!isEvent && canPublish && form.audience.includes('groep') && renderBanner('Coverfoto voor de publieke kalender')}
             </div>
           </details>
         </form>

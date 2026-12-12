@@ -8,7 +8,7 @@ import { EmptyState, IconLabel, TopbarActions } from '../_components/ui'
 import { toLocalDateStr } from '../_components/calendarDates'
 import FormStatusBadge from './_components/FormStatusBadge'
 import type { CalendarEvent } from '@/lib/types'
-import { formatDayLong, type EventForm } from '@/lib/evenementen'
+import { formatDateShort, type EventForm } from '@/lib/evenementen'
 
 interface Props {
   initialEvents: CalendarEvent[]
@@ -17,10 +17,14 @@ interface Props {
   setupError: string
 }
 
-/** Overzicht: één kaart per evenement; klikken opent de pagina van het evenement. */
+/**
+ * Evenementen: bovenaan het komende evenement groot (carrousel als er meer zijn),
+ * daaronder de voorbije als kaartjes met enkel banner, naam en datum.
+ */
 export default function EvenementenClient({ initialEvents, forms, counts, setupError }: Props) {
   const router = useRouter()
   const [creating, setCreating] = useState(false)
+  const [slide, setSlide] = useState(0)
 
   const today = toLocalDateStr(new Date())
   const formsByEvent = useMemo(() => {
@@ -31,42 +35,50 @@ export default function EvenementenClient({ initialEvents, forms, counts, setupE
 
   const upcoming = initialEvents.filter(e => (e.datum_tot || e.date) >= today)
   const past = initialEvents.filter(e => (e.datum_tot || e.date) < today).reverse()
+  const current = upcoming[Math.min(slide, upcoming.length - 1)]
 
-  function renderEvent(ev: CalendarEvent) {
-    const evForms = formsByEvent.get(ev.id) ?? []
-    const total = evForms.reduce((s, f) => s + (counts[f.id] ?? 0), 0)
+  function renderBanner(ev: CalendarEvent, className: string) {
     return (
-      <Link key={ev.id} href={`/portaal/evenementen/${ev.id}`} className="p-card p-ev-card p-ev-card--link">
-        <div className="p-ev-head">
-          <div className="p-ev-thumb" aria-hidden="true">
-            {ev.banner_image
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={ev.banner_image} alt="" />
-              : <i className="fa-solid fa-champagne-glasses" />}
-          </div>
-          <div className="p-ev-info">
-            <h3 className="p-ev-title">{ev.title}</h3>
-            <p className="p-ev-meta">
-              <span><i className="fa-regular fa-calendar" /> {formatDayLong(ev.date)}{ev.time ? `, ${ev.time}` : ''}</span>
-              {ev.location && <span><i className="fa-solid fa-location-dot" /> {ev.location}</span>}
-            </p>
-          </div>
-          <i className="fa-solid fa-chevron-right p-ev-chevron" aria-hidden="true" />
-        </div>
-        <div className="p-ev-summary">
-          {evForms.length === 0 ? (
-            <span className="p-muted">Nog geen inschrijfformulier</span>
-          ) : (
-            <>
+      <div className={className} aria-hidden="true">
+        {ev.banner_image
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={ev.banner_image} alt="" />
+          : <i className="fa-solid fa-champagne-glasses" />}
+      </div>
+    )
+  }
+
+  function renderUpcoming(ev: CalendarEvent) {
+    const evForms = formsByEvent.get(ev.id) ?? []
+    return (
+      <Link href={`/portaal/evenementen/${ev.id}`} className="p-card p-evh">
+        {renderBanner(ev, 'p-evh-banner')}
+        <div className="p-evh-body">
+          <h2 className="p-evh-title">{ev.title}</h2>
+          <p className="p-evh-date">{formatDateShort(ev.date, ev.datum_tot)}</p>
+          {evForms.length > 0 && (
+            <ul className="p-evh-forms">
               {evForms.map(f => (
-                <span key={f.id} className="p-ev-summary-form">
+                <li key={f.id}>
                   <span className="p-truncate">{f.title}</span>
                   <FormStatusBadge form={f} />
-                </span>
+                  <span className="p-evh-count"><strong>{counts[f.id] ?? 0}</strong> {(counts[f.id] ?? 0) === 1 ? 'inschrijving' : 'inschrijvingen'}</span>
+                </li>
               ))}
-              <span className="p-ev-summary-count"><strong>{total}</strong> {total === 1 ? 'inschrijving' : 'inschrijvingen'}</span>
-            </>
+            </ul>
           )}
+        </div>
+      </Link>
+    )
+  }
+
+  function renderPast(ev: CalendarEvent) {
+    return (
+      <Link key={ev.id} href={`/portaal/evenementen/${ev.id}`} className="p-card p-evp">
+        {renderBanner(ev, 'p-evp-banner')}
+        <div className="p-evp-body">
+          <h3 className="p-evp-title">{ev.title}</h3>
+          <p className="p-evp-date">{formatDateShort(ev.date, ev.datum_tot)}</p>
         </div>
       </Link>
     )
@@ -87,29 +99,42 @@ export default function EvenementenClient({ initialEvents, forms, counts, setupE
         </div>
       )}
 
-      <section className="p-section">
-        <div className="p-section-head">
-          <div>
-            <h2 className="p-section-title">Komende evenementen</h2>
-            <p className="p-section-sub">Klik op een evenement om de info, het inschrijfformulier en de inschrijvingen te beheren.</p>
-          </div>
-        </div>
-        {upcoming.length === 0 ? (
-          <EmptyState
-            icon="fa-solid fa-champagne-glasses"
-            title="Geen komende evenementen"
-            text="Maak een evenement aan met de juiste datum, info en banner."
-            action={<button type="button" className="p-btn p-btn--primary" onClick={() => setCreating(true)}><i className="fa-solid fa-plus" /> Nieuw evenement</button>}
-          />
-        ) : (
-          <div className="p-ev-list">{upcoming.map(renderEvent)}</div>
-        )}
-      </section>
+      {current ? (
+        <section className="p-evh-wrap" aria-label="Komend evenement">
+          {renderUpcoming(current)}
+          {upcoming.length > 1 && (
+            <div className="p-evh-nav">
+              <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" aria-label="Vorige" disabled={slide === 0} onClick={() => setSlide(s => Math.max(0, s - 1))}>
+                <i className="fa-solid fa-chevron-left" />
+              </button>
+              {upcoming.map((ev, i) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  className={`p-evh-dot${i === slide ? ' is-active' : ''}`}
+                  aria-label={ev.title}
+                  aria-current={i === slide ? 'true' : undefined}
+                  onClick={() => setSlide(i)}
+                />
+              ))}
+              <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" aria-label="Volgende" disabled={slide >= upcoming.length - 1} onClick={() => setSlide(s => Math.min(upcoming.length - 1, s + 1))}>
+                <i className="fa-solid fa-chevron-right" />
+              </button>
+            </div>
+          )}
+        </section>
+      ) : (
+        <EmptyState
+          icon="fa-solid fa-champagne-glasses"
+          title="Geen komend evenement"
+          action={<button type="button" className="p-btn p-btn--primary" onClick={() => setCreating(true)}><i className="fa-solid fa-plus" /> Nieuw evenement</button>}
+        />
+      )}
 
       {past.length > 0 && (
-        <section className="p-section p-section--done">
+        <section className="p-section">
           <h2 className="p-section-title">Voorbij <span className="p-section-count">{past.length}</span></h2>
-          <div className="p-ev-list">{past.map(renderEvent)}</div>
+          <div className="p-evp-grid">{past.map(renderPast)}</div>
         </section>
       )}
 
@@ -118,7 +143,7 @@ export default function EvenementenClient({ initialEvents, forms, counts, setupE
           evenementMode
           canPublish
           onClose={() => setCreating(false)}
-          onSaved={ev => router.push(`/portaal/evenementen/${ev.id}?tab=formulier`)}
+          onSaved={ev => router.push(`/portaal/evenementen/${ev.id}`)}
         />
       )}
     </div>

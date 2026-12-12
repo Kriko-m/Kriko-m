@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
 import { SaveBar } from '../../_components/ui'
 import type { CalendarEvent } from '@/lib/types'
+import { PRESET_EVENT_ICONS } from '@/lib/calendar'
 
 interface Props {
   event: CalendarEvent
@@ -22,6 +23,8 @@ interface Draft {
   description: string
   banner_image: string
   facebook_event_url: string
+  icon: string
+  document_url: string
 }
 
 function draftOf(e: CalendarEvent): Draft {
@@ -30,12 +33,13 @@ function draftOf(e: CalendarEvent): Draft {
     title: e.title, date: e.date, multiDay: Boolean(e.datum_tot), datum_tot: e.datum_tot ?? '',
     timeStart: timeStart.trim(), timeEnd: timeEnd.trim(), location: e.location ?? '', description: e.description ?? '',
     banner_image: e.banner_image ?? '', facebook_event_url: e.facebook_event_url ?? '',
+    icon: e.icon ?? '', document_url: e.document_url ?? '',
   }
 }
 
 /**
  * Tab Info: de agenda-rij van het evenement rechtstreeks bewerken (dezelfde rij als in de Agenda).
- * De korte tekst staat op de kalender; de lange uitleg hoort in het formulier.
+ * Links de gegevens, rechts de banner. De korte tekst staat op de kalender; de lange uitleg hoort in het formulier.
  */
 export default function EventDetailsEditor({ event, onDirtyChange, onSaved }: Props) {
   const [saved, setSaved] = useState(() => draftOf(event))
@@ -52,7 +56,7 @@ export default function EventDetailsEditor({ event, onDirtyChange, onSaved }: Pr
     setDraft(d => ({ ...d, [key]: value }))
   }
 
-  async function uploadBanner(e: React.ChangeEvent<HTMLInputElement>) {
+  async function upload(e: React.ChangeEvent<HTMLInputElement>, type: 'evenement-banner' | 'evenement-document') {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
@@ -60,11 +64,11 @@ export default function EventDetailsEditor({ event, onDirtyChange, onSaved }: Pr
     try {
       const fd = new FormData()
       fd.append('file', file)
-      fd.append('type', 'evenement-banner')
+      fd.append('type', type)
       const res = await fetch('/api/admin/upload', { method: 'POST', body: fd })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.url) { setToast({ type: 'error', text: data.error || 'Uploaden mislukt.' }); return }
-      set('banner_image', data.url as string)
+      set(type === 'evenement-banner' ? 'banner_image' : 'document_url', data.url as string)
     } finally {
       setUploading(false)
     }
@@ -88,6 +92,8 @@ export default function EventDetailsEditor({ event, onDirtyChange, onSaved }: Pr
           description: draft.description.trim(),
           banner_image: draft.banner_image,
           facebook_event_url: draft.facebook_event_url.trim(),
+          icon: draft.icon || null,
+          document_url: draft.document_url,
           // "Voor wie" blijft ongemoeid; voor de evenementen-rol dwingt de API 'groep' + is_evenement af.
         }),
       })
@@ -109,19 +115,15 @@ export default function EventDetailsEditor({ event, onDirtyChange, onSaved }: Pr
     return (
       <div className="p-evi-grid">
         <section className="p-card p-section">
-          <div>
-            <h2 className="p-section-title"><i className="fa-regular fa-calendar" /> Wanneer en waar</h2>
-            <p className="p-section-sub">Hetzelfde item als in de Agenda en op de publieke kalender: wat je hier aanpast, staat ook daar.</p>
-          </div>
           {error && <div className="p-alert p-alert--danger" role="alert"><i className="fa-solid fa-circle-exclamation" /><span>{error}</span></div>}
           <div className="p-form">
             <label className="p-field">
-              <span className="p-field-label">Naam van het evenement *</span>
+              <span className="p-field-label">Naam *</span>
               <input className="p-input" value={draft.title} maxLength={120} onChange={e => set('title', e.target.value)} />
             </label>
             <div className="p-form-row">
               <label className="p-field">
-                <span className="p-field-label">Datum *</span>
+                <span className="p-field-label">{draft.multiDay ? 'Van *' : 'Datum *'}</span>
                 <input className="p-input" type="date" value={draft.date} onChange={e => set('date', e.target.value)} />
               </label>
               {draft.multiDay && (
@@ -130,58 +132,85 @@ export default function EventDetailsEditor({ event, onDirtyChange, onSaved }: Pr
                   <input className="p-input" type="date" value={draft.datum_tot} min={draft.date} onChange={e => set('datum_tot', e.target.value)} />
                 </label>
               )}
-              <label className="p-field">
-                <span className="p-field-label">Van</span>
-                <input className="p-input" type="time" value={draft.timeStart} onChange={e => set('timeStart', e.target.value)} />
-              </label>
-              <label className="p-field">
-                <span className="p-field-label">Tot</span>
-                <input className="p-input" type="time" value={draft.timeEnd} onChange={e => set('timeEnd', e.target.value)} />
-              </label>
             </div>
             <label className="p-check">
               <input type="checkbox" checked={draft.multiDay} onChange={e => set('multiDay', e.target.checked)} />
               Meerdere dagen
             </label>
+            <div className="p-form-row">
+              <label className="p-field">
+                <span className="p-field-label">Van (uur)</span>
+                <input className="p-input" type="time" value={draft.timeStart} onChange={e => set('timeStart', e.target.value)} />
+              </label>
+              <label className="p-field">
+                <span className="p-field-label">Tot (uur)</span>
+                <input className="p-input" type="time" value={draft.timeEnd} onChange={e => set('timeEnd', e.target.value)} />
+              </label>
+            </div>
             <label className="p-field">
               <span className="p-field-label">Locatie</span>
-              <input className="p-input" value={draft.location} maxLength={200} onChange={e => set('location', e.target.value)} placeholder="bv. VP-Plein" />
+              <input className="p-input" value={draft.location} maxLength={200} onChange={e => set('location', e.target.value)} placeholder="bv. Scoutslokaal" />
             </label>
             <label className="p-field">
-              <span className="p-field-label">Korte tekst voor de kalender</span>
-              <textarea className="p-input" rows={4} maxLength={4000} value={draft.description} onChange={e => set('description', e.target.value)} placeholder="bv. Onze jaarlijkse BBQ met Kubb-toernooi en DJ's. Iedereen welkom!" />
-              <span className="p-field-hint">
-                <i className="fa-regular fa-calendar" /> Staat bij het evenement op de kalender. Hou het kort: een paar zinnen.
-                Het menu, de planning en het thema schrijf je bij <strong>Formulier → Uitleg op de inschrijfpagina</strong>.
-              </span>
+              <span className="p-field-label">Omschrijving</span>
+              <textarea className="p-input" rows={4} maxLength={4000} value={draft.description} onChange={e => set('description', e.target.value)} placeholder="Korte tekst voor de kalender (het menu en de planning horen in het formulier)" />
             </label>
-            <label className="p-field">
-              <span className="p-field-label">Facebook-evenement (optioneel)</span>
-              <input className="p-input" type="url" value={draft.facebook_event_url} onChange={e => set('facebook_event_url', e.target.value)} placeholder="https://www.facebook.com/events/…" />
-            </label>
+            <div className="p-field">
+              <span className="p-field-label">Icoon</span>
+              <div className="p-icon-picker">
+                {PRESET_EVENT_ICONS.map(ic => {
+                  const on = draft.icon === ic.id
+                  return (
+                    <button key={ic.id} type="button" title={ic.label} aria-label={ic.label} aria-pressed={on}
+                      className={on ? 'is-active' : ''} onClick={() => set('icon', on ? '' : ic.id)}>
+                      <i className={`fa-solid ${ic.id}`} />
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="p-form-row">
+              <label className="p-field">
+                <span className="p-field-label">Facebook-evenement</span>
+                <input className="p-input" type="url" value={draft.facebook_event_url} onChange={e => set('facebook_event_url', e.target.value)} placeholder="https://www.facebook.com/events/…" />
+              </label>
+              <div className="p-field">
+                <span className="p-field-label">Uitnodiging (PDF of foto)</span>
+                <div className="p-row">
+                  {draft.document_url && (
+                    <a href={draft.document_url} target="_blank" rel="noopener noreferrer" className="p-btn p-btn--ghost p-btn--sm"><i className="fa-solid fa-file-lines" /> Bekijken</a>
+                  )}
+                  <label className={`p-btn p-btn--secondary p-btn--sm${uploading ? ' is-disabled' : ''}`}>
+                    <i className="fa-solid fa-upload" /> {draft.document_url ? 'Vervangen' : 'Kiezen'}
+                    <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden onChange={e => upload(e, 'evenement-document')} disabled={uploading} />
+                  </label>
+                  {draft.document_url && (
+                    <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" onClick={() => set('document_url', '')}>Weghalen</button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
-        <section className="p-card p-section">
-          <div>
-            <h2 className="p-section-title"><i className="fa-regular fa-image" /> Banner</h2>
-            <p className="p-section-sub">Bovenaan de inschrijfpagina en bij het evenement op de kalender. Liefst liggend (bv. 1600 × 600).</p>
-          </div>
-          <div className="p-evd-banner">
+        <section className="p-card p-section p-evi-banner">
+          <h2 className="p-section-title">Banner</h2>
+          <label className={`p-evd-banner p-evi-drop${uploading ? ' is-disabled' : ''}`}>
             {draft.banner_image
               // eslint-disable-next-line @next/next/no-img-element
               ? <img src={draft.banner_image} alt="" />
-              : <span className="p-muted"><i className="fa-regular fa-image" /> Nog geen banner</span>}
-          </div>
-          <div className="p-row">
-            <label className={`p-btn p-btn--secondary p-btn--sm${uploading ? ' is-disabled' : ''}`}>
-              <i className={uploading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-upload'} /> {draft.banner_image ? 'Andere banner' : 'Banner kiezen'}
-              <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={uploadBanner} disabled={uploading} />
-            </label>
-            {draft.banner_image && (
+              : <span className="p-muted"><i className={uploading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-upload'} /> Banner kiezen (liggend)</span>}
+            <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => upload(e, 'evenement-banner')} disabled={uploading} />
+          </label>
+          {draft.banner_image && (
+            <div className="p-row">
+              <label className={`p-btn p-btn--secondary p-btn--sm${uploading ? ' is-disabled' : ''}`}>
+                <i className={uploading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-upload'} /> Andere banner
+                <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => upload(e, 'evenement-banner')} disabled={uploading} />
+              </label>
               <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" onClick={() => set('banner_image', '')}>Weghalen</button>
-            )}
-          </div>
+            </div>
+          )}
         </section>
       </div>
     )

@@ -1,26 +1,23 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, PopoverMenu, PortaalModal, Tabs, TopbarActions } from '../../_components/ui'
+import { EmptyState, PopoverMenu, PortaalModal, Tabs, TopbarActions, TopbarCrumbs } from '../../_components/ui'
 import EventDetailsEditor from '../_components/EventDetailsEditor'
-import EventOverview from '../_components/EventOverview'
 import FormBuilder from '../_components/FormBuilder'
 import RegistrationsPanel from '../_components/RegistrationsPanel'
 import type { CalendarEvent } from '@/lib/types'
-import { STATUS_LABEL, formatDayLong, isFormOpen, type EventForm, type EventRegistration, type FormStats } from '@/lib/evenementen'
+import { isFormOpen, type EventForm, type EventRegistration } from '@/lib/evenementen'
 
-export type EvenementTab = 'overzicht' | 'formulier' | 'inschrijvingen' | 'info'
+export type EvenementTab = 'info' | 'formulier' | 'inschrijvingen'
 
 interface Props {
   event: CalendarEvent
   forms: EventForm[]
   copySources: { id: string; title: string }[]
   counts: Record<string, number>
-  stats: Record<string, FormStats>
   selectedFormId: string | null
   registrations: EventRegistration[]
   sheetToken: string
@@ -36,22 +33,19 @@ function dotOf(f: EventForm): Dot {
   return f.status
 }
 
-function dotLabel(f: EventForm): string {
-  const d = dotOf(f)
-  return d === 'deadline' ? 'deadline voorbij' : STATUS_LABEL[f.status].toLowerCase()
-}
+/** Tab-id van een formulier in de tabbalk. */
+const formTab = (id: string) => `f:${id}`
 
 /**
- * Eén pagina per evenement met tabs Overzicht / Formulier / Inschrijvingen / Info.
- * Een evenement kan meerdere formulieren hebben (bv. BBQ + Kubb-toernooi): bij meer dan één
- * staat de keuze boven Formulier en Inschrijvingen en zit ze in de URL (?formulier=…).
+ * Eén pagina per evenement. Tabbalk: Info · elk formulier apart · + · Inschrijvingen.
+ * Welk formulier gekozen is, zit in de URL (?formulier=…).
  */
 export default function EvenementClient({
-  event: initialEvent, forms, copySources, counts, stats, selectedFormId, registrations, sheetToken, initialTab, siteUrl, setupError,
+  event: initialEvent, forms, copySources, counts, selectedFormId, registrations, sheetToken, initialTab, siteUrl, setupError,
 }: Props) {
   const router = useRouter()
   const [event, setEvent] = useState(initialEvent)
-  const [tab, setTab] = useState<EvenementTab>(initialTab)
+  const [tab, setTab] = useState<EvenementTab>(forms.length === 0 && initialTab !== 'info' ? 'info' : initialTab)
   const [dirty, setDirty] = useState(false)
   const [pending, setPending] = useState<(() => void) | null>(null)
   const [newFormOpen, setNewFormOpen] = useState(false)
@@ -63,7 +57,7 @@ export default function EvenementClient({
   const selected = forms.find(f => f.id === selectedFormId) ?? null
 
   function urlFor(t: EvenementTab, formId: string | null) {
-    return `/portaal/evenementen/${event.id}?tab=${t}${formId ? `&formulier=${formId}` : ''}`
+    return `/portaal/evenementen/${event.id}?tab=${t}${formId && t !== 'info' ? `&formulier=${formId}` : ''}`
   }
 
   /** Niet-opgeslagen wijzigingen? Eerst vragen, dan pas wisselen. */
@@ -87,6 +81,12 @@ export default function EvenementClient({
       if (formId === selectedFormId) window.history.replaceState(null, '', urlFor(t, formId))
       else router.push(urlFor(t, formId), { scroll: false })
     })
+  }
+
+  function onTabChange(id: string) {
+    if (id === 'new') startNewForm()
+    else if (id.startsWith('f:')) openForm(id.slice(2), 'formulier')
+    else selectTab(id as EvenementTab)
   }
 
   async function createForm() {
@@ -121,53 +121,37 @@ export default function EvenementClient({
   }
 
   function startNewForm() {
+    if (setupError) return
     guard(() => { setCopyFrom(''); setNewFormOpen(true) })
   }
 
-  /** Enkel bij meer dan één formulier: kiezen welk formulier je bewerkt of bekijkt. */
+  /** Inschrijvingen bij meer dan één formulier: kiezen van welk formulier je de antwoorden ziet. */
   function renderFormPicker() {
     if (forms.length < 2) return null
     return (
-      <div className="p-evd-forms" role="group" aria-label="Formulier kiezen">
-        <span className="p-label">Formulier</span>
-        <div className="p-chips">
-          {forms.map(f => (
-            <button
-              key={f.id}
-              type="button"
-              className={`p-chip${f.id === selectedFormId ? ' is-active' : ''}`}
-              aria-pressed={f.id === selectedFormId}
-              onClick={() => f.id !== selectedFormId && openForm(f.id, tab)}
-            >
-              <span className={`p-evd-dot p-evd-dot--${dotOf(f)}`} aria-hidden="true" />
-              {f.title}
-              {tab === 'inschrijvingen' && <span className="p-chip-count">{counts[f.id] ?? 0}</span>}
-            </button>
-          ))}
-        </div>
+      <div className="p-chips p-evd-picker" role="group" aria-label="Formulier kiezen">
+        {forms.map(f => (
+          <button
+            key={f.id}
+            type="button"
+            className={`p-chip${f.id === selectedFormId ? ' is-active' : ''}`}
+            aria-pressed={f.id === selectedFormId}
+            onClick={() => f.id !== selectedFormId && openForm(f.id, tab)}
+          >
+            {f.title}
+            <span className="p-chip-count">{counts[f.id] ?? 0}</span>
+          </button>
+        ))}
       </div>
     )
   }
 
-  function renderNoForm() {
-    return (
-      <EmptyState
-        icon="fa-solid fa-file-pen"
-        title="Nog geen inschrijfformulier"
-        text="Maak een formulier voor dit evenement: leeg, of als kopie van een vorig jaar."
-        action={<button type="button" className="p-btn p-btn--primary" onClick={startNewForm} disabled={Boolean(setupError)}><i className="fa-solid fa-plus" /> Inschrijfformulier maken</button>}
-      />
-    )
-  }
-
-  const when = [formatDayLong(event.date), event.time].filter(Boolean).join(', ')
-  const liveForms = forms.filter(f => f.status !== 'concept')
+  const totalCount = forms.reduce((s, f) => s + (counts[f.id] ?? 0), 0)
+  const tabValue = tab === 'formulier' && selected ? formTab(selected.id) : tab
 
   return (
     <div className="p-page">
-      <div className="p-toolbar">
-        <Link href="/portaal/evenementen" className="p-btn p-btn--ghost p-btn--sm"><i className="fa-solid fa-arrow-left" /> Evenementen</Link>
-      </div>
+      <TopbarCrumbs crumbs={[{ label: 'Evenementen', href: '/portaal/evenementen' }, { label: event.title }]} />
 
       <TopbarActions>
         <PopoverMenu label="Meer acties voor dit evenement">
@@ -186,41 +170,6 @@ export default function EvenementClient({
         </PopoverMenu>
       </TopbarActions>
 
-      <header className="p-card p-evd-head">
-        <div className="p-ev-thumb p-evd-thumb" aria-hidden="true">
-          {event.banner_image
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={event.banner_image} alt="" />
-            : <i className="fa-solid fa-champagne-glasses" />}
-        </div>
-        <div className="p-ev-info">
-          <h1 className="p-evd-title">{event.title}</h1>
-          <p className="p-ev-meta">
-            <span><i className="fa-regular fa-calendar" /> {when}</span>
-            {event.location && <span><i className="fa-solid fa-location-dot" /> {event.location}</span>}
-          </p>
-          {forms.length > 0 && (
-            <ul className="p-evd-status">
-              {forms.map(f => (
-                <li key={f.id}>
-                  <span className={`p-evd-dot p-evd-dot--${dotOf(f)}`} aria-hidden="true" />
-                  {f.title}: <strong>{dotLabel(f)}</strong>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        {liveForms.length > 0 && (
-          <div className="p-evd-head-actions">
-            {liveForms.map(f => (
-              <a key={f.id} className="p-btn p-btn--ghost p-btn--sm" href={`${siteUrl}/evenementen/${f.slug}`} target="_blank" rel="noopener noreferrer">
-                {liveForms.length > 1 ? f.title : 'Publieke pagina'} <i className="fa-solid fa-arrow-up-right-from-square" />
-              </a>
-            ))}
-          </div>
-        )}
-      </header>
-
       {setupError && (
         <div className="p-alert p-alert--warning" role="alert">
           <i className="fa-solid fa-triangle-exclamation" />
@@ -228,63 +177,22 @@ export default function EvenementClient({
         </div>
       )}
 
-      <Tabs<EvenementTab>
-        value={tab}
-        onChange={selectTab}
-        label="Onderdelen van het evenement"
-        tabs={[
-          { id: 'overzicht', label: 'Overzicht', icon: 'fa-solid fa-gauge' },
-          { id: 'formulier', label: 'Formulier', icon: 'fa-solid fa-file-pen' },
-          { id: 'inschrijvingen', label: 'Inschrijvingen', icon: 'fa-solid fa-list-check', count: selected ? (counts[selected.id] ?? 0) : undefined },
-          { id: 'info', label: 'Info', icon: 'fa-solid fa-circle-info' },
-        ]}
-      />
-
-      {tab === 'overzicht' && (
-        <EventOverview
-          event={event}
-          forms={forms}
-          stats={stats}
-          siteUrl={siteUrl}
-          canAddForm={!setupError}
-          onOpenForm={openForm}
-          onAddForm={startNewForm}
-          onOpenInfo={() => selectTab('info')}
-          onChanged={() => router.refresh()}
+      <div className="p-evd-tabs">
+        <Tabs<string>
+          value={tabValue}
+          onChange={onTabChange}
+          label="Onderdelen van het evenement"
+          tabs={[
+            { id: 'info', label: 'Info', icon: 'fa-solid fa-circle-info' },
+            ...forms.map(f => ({
+              id: formTab(f.id),
+              label: <><span className={`p-evd-dot p-evd-dot--${dotOf(f)}`} aria-hidden="true" />{forms.length > 1 ? f.title : 'Formulier'}</>,
+            })),
+            { id: 'new', label: forms.length === 0 ? 'Formulier' : <span className="p-sr-only">Nieuw formulier</span>, icon: 'fa-solid fa-plus' },
+            ...(forms.length > 0 ? [{ id: 'inschrijvingen', label: 'Inschrijvingen', icon: 'fa-solid fa-list-check', count: totalCount }] : []),
+          ]}
         />
-      )}
-
-      {tab === 'formulier' && (
-        <>
-          {renderFormPicker()}
-          {selected
-            ? <FormBuilder
-                key={selected.id}
-                initialForm={selected}
-                event={event}
-                registrationCount={counts[selected.id] ?? 0}
-                siteUrl={siteUrl}
-                onDirtyChange={setDirty}
-                onDeleted={() => { setDirty(false); router.replace(urlFor('overzicht', null), { scroll: false }); setTab('overzicht'); router.refresh() }}
-              />
-            : renderNoForm()}
-        </>
-      )}
-
-      {tab === 'inschrijvingen' && (
-        <>
-          {renderFormPicker()}
-          {selected
-            ? <RegistrationsPanel
-                key={selected.id}
-                form={selected}
-                initialRegistrations={registrations}
-                initialSheetToken={sheetToken}
-                siteUrl={siteUrl}
-              />
-            : renderNoForm()}
-        </>
-      )}
+      </div>
 
       {tab === 'info' && (
         <EventDetailsEditor
@@ -294,9 +202,44 @@ export default function EvenementClient({
         />
       )}
 
+      {tab === 'formulier' && selected && (
+        <FormBuilder
+          key={selected.id}
+          initialForm={selected}
+          event={event}
+          registrationCount={counts[selected.id] ?? 0}
+          siteUrl={siteUrl}
+          onDirtyChange={setDirty}
+          onDeleted={() => { setDirty(false); router.replace(urlFor('info', null), { scroll: false }); setTab('info'); router.refresh() }}
+        />
+      )}
+
+      {tab === 'inschrijvingen' && (
+        <>
+          {renderFormPicker()}
+          {selected && (
+            <RegistrationsPanel
+              key={selected.id}
+              form={selected}
+              initialRegistrations={registrations}
+              initialSheetToken={sheetToken}
+              siteUrl={siteUrl}
+            />
+          )}
+        </>
+      )}
+
+      {tab !== 'info' && !selected && (
+        <EmptyState
+          icon="fa-solid fa-file-pen"
+          title="Nog geen formulier"
+          action={<button type="button" className="p-btn p-btn--primary" onClick={startNewForm} disabled={Boolean(setupError)}><i className="fa-solid fa-plus" /> Formulier maken</button>}
+        />
+      )}
+
       {newFormOpen && (
         <PortaalModal
-          title="Inschrijfformulier maken"
+          title="Nieuw formulier"
           size="sm"
           onClose={() => setNewFormOpen(false)}
           footer={
@@ -309,20 +252,13 @@ export default function EvenementClient({
             </>
           }
         >
-          <div className="p-form">
-            <p className="p-section-sub">
-              Voor <strong>{event.title}</strong>. Het formulier start als concept: niemand ziet het tot je het op &quot;Open&quot; zet.
-              {forms.length > 0 && ' Een tweede formulier (bv. een Kubb-toernooi) krijgt een eigen link en een eigen lijst.'}
-            </p>
-            <label className="p-field">
-              <span className="p-field-label">Beginnen van</span>
-              <select className="p-input" value={copyFrom} onChange={e => setCopyFrom(e.target.value)}>
-                <option value="">Een leeg formulier</option>
-                {copySources.map(f => <option key={f.id} value={f.id}>Kopie van: {f.title}</option>)}
-              </select>
-              <span className="p-field-hint">Een kopie neemt rubrieken, artikelen, prijzen, vragen en teksten over. Pas daarna aan wat dit jaar anders is.</span>
-            </label>
-          </div>
+          <label className="p-field">
+            <span className="p-field-label">Beginnen van</span>
+            <select className="p-input" value={copyFrom} onChange={e => setCopyFrom(e.target.value)}>
+              <option value="">Leeg formulier</option>
+              {copySources.map(f => <option key={f.id} value={f.id}>Kopie van: {f.title}</option>)}
+            </select>
+          </label>
         </PortaalModal>
       )}
 

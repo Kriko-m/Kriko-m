@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import PortaalSidebar from './_components/PortaalSidebar'
 import { bottomNavFor, isActive, pageTitle } from './_components/portaalNav'
+import { TopbarCrumbsContext, type Crumb } from './_components/ui'
 
 interface Props {
   children: React.ReactNode
@@ -30,6 +31,7 @@ export default function PortaalLayoutClient({ children, naam, role = '', openOrd
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [crumbs, setCrumbs] = useState<Crumb[] | null>(null)
 
   const handleCloseMobile = useCallback(() => setMobileSidebarOpen(false), [])
 
@@ -115,13 +117,24 @@ export default function PortaalLayoutClient({ children, naam, role = '', openOrd
             >
               <i className="fa-solid fa-bars" />
             </button>
-            <h1 className="p-topbar-title">{pageTitle(pathname)}</h1>
+            {crumbs && crumbs.length > 0 ? (
+              <h1 className="p-topbar-title p-crumbs">
+                {crumbs.map((c, i) => (
+                  <span key={i} className="p-crumb">
+                    {i > 0 && <i className="fa-solid fa-chevron-right p-crumb-sep" aria-hidden="true" />}
+                    {c.href ? <Link href={c.href} className="p-crumb-link">{c.label}</Link> : <span className="p-truncate">{c.label}</span>}
+                  </span>
+                ))}
+              </h1>
+            ) : (
+              <h1 className="p-topbar-title">{pageTitle(pathname)}</h1>
+            )}
             <div id="portaal-topbar-actions" className="p-topbar-actions" />
           </div>
         </header>
 
         <main className="p-main">
-          {children}
+          <TopbarCrumbsContext.Provider value={setCrumbs}>{children}</TopbarCrumbsContext.Provider>
           {isPending && <PortaalLoadingOverlay />}
         </main>
       </div>

@@ -445,3 +445,17 @@ export function formatDayLong(dateStr: string | null | undefined): string {
   if (!y || !m || !d) return dateStr
   return new Date(y, m - 1, d).toLocaleDateString('nl-BE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 }
+
+const MONTHS = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december']
+
+/** Datum als "19 september 2026", of "19 – 20 september 2026" over meerdere dagen (YYYY-MM-DD, lokale dag). */
+export function formatDateShort(dateStr: string | null | undefined, untilStr?: string | null): string {
+  if (!dateStr) return ''
+  const [y, m, d] = dateStr.split('-').map(Number)
+  if (!y || !m || !d) return dateStr
+  const [y2, m2, d2] = (untilStr ?? '').split('-').map(Number)
+  if (!y2 || !m2 || !d2 || untilStr === dateStr) return `${d} ${MONTHS[m - 1]} ${y}`
+  if (y2 === y && m2 === m) return `${d} – ${d2} ${MONTHS[m - 1]} ${y}`
+  if (y2 === y) return `${d} ${MONTHS[m - 1]} – ${d2} ${MONTHS[m2 - 1]} ${y}`
+  return `${d} ${MONTHS[m - 1]} ${y} – ${d2} ${MONTHS[m2 - 1]} ${y2}`
+}

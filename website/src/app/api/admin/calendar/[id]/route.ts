@@ -43,6 +43,8 @@ export async function PATCH(
     body.audience = ['groep']
     body.is_evenement = true
   }
+  // Een evenement is altijd publiek en enkel voor de groep (tag 'groep').
+  if (body.is_evenement === true) body.audience = ['groep']
 
   const resultingAudience: string[] = 'audience' in body
     ? (Array.isArray(body.audience) ? body.audience.filter((a: string) => VALID_AUDIENCE.has(a)) : [])

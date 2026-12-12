@@ -222,7 +222,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
           </div>
         )}
         {saved.status === 'concept' && form.status === 'concept' && (
-          <p className="p-field-hint p-evf-bar-alert">Concept: de link werkt pas als het formulier open staat. Zet het open hier of in het Overzicht.</p>
+          <p className="p-field-hint p-evf-bar-alert">Concept: de link werkt pas als het formulier open staat.</p>
         )}
       </section>
     )

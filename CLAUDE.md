@@ -133,9 +133,12 @@ The API guard must match this table; hiding a button in the UI is not enough.
 - An evenement **is** a `calendar` row (`is_evenement`, audience `['groep']`); `event_forms.calendar_id` links a
   form to it (one event can have several forms, e.g. BBQ + Kubb). Editing the event in Agenda or Evenementen is
   the same record. The calendar row can't be deleted while a form references it.
-- Portaal: `/portaal/evenementen` lists the events; `/portaal/evenementen/<calendar id>?tab=overzicht|formulier|
-  inschrijvingen|info&formulier=<form id>` is one page per event (components in `portaal/evenementen/_components/`).
-  Overzicht = a card per form (status, open/close, link, stats); Info = the calendar row. Two texts, kept apart:
+- An evenement is always public with only the tag `groep`: the calendar API forces `audience = ['groep']` whenever
+  `is_evenement` is set (Agenda switch "Evenement maken", groepsleiding only).
+- Portaal: `/portaal/evenementen` = the upcoming event large (carousel if several) + past events as small cards;
+  `/portaal/evenementen/<calendar id>?tab=info|formulier|inschrijvingen&formulier=<form id>` is one page per event
+  (components in `portaal/evenementen/_components/`), opening on Info (the calendar row + banner). The tab bar shows
+  each form as its own tab, `+` for a new form; the topbar shows a breadcrumb (`TopbarCrumbs`). Two texts, kept apart:
   the event `description` is the **short teaser for the kalender** (Info), the form `intro` is the **long uitleg on
   the inschrijfpagina** (menu, planning, thema). Switching tab or form with unsaved changes asks first.
 - Form = rubrieken (`aantal`: a quantity per item, `keuze`: pick one, e.g. sponsorpakket, `vast`: always 1×, e.g.

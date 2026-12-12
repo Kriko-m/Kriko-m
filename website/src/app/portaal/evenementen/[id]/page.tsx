@@ -1,15 +1,15 @@
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase'
 import { requirePortalPage } from '@/lib/auth'
-import { fetchAllEventForms, fetchRegistrationCounts, fetchRegistrationStats, fetchRegistrations, fetchSheetToken } from '@/lib/evenementen-db'
+import { fetchAllEventForms, fetchRegistrationCounts, fetchRegistrations, fetchSheetToken } from '@/lib/evenementen-db'
 import type { CalendarEvent } from '@/lib/types'
-import type { EventForm, EventRegistration, FormStats } from '@/lib/evenementen'
+import type { EventForm, EventRegistration } from '@/lib/evenementen'
 import EvenementClient, { type EvenementTab } from './EvenementClient'
 
 export const metadata = { title: 'Evenement' }
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.kriko-m.be'
-const TABS: EvenementTab[] = ['overzicht', 'formulier', 'inschrijvingen', 'info']
+const TABS: EvenementTab[] = ['info', 'formulier', 'inschrijvingen']
 
 type Props = {
   params: Promise<{ id: string }>
@@ -42,15 +42,13 @@ export default async function EvenementPage({ params, searchParams }: Props) {
   const selected = forms.find(f => f.id === sp.formulier) ?? forms[0] ?? null
   let registrations: EventRegistration[] = []
   let sheetToken = ''
-  let stats: Record<string, FormStats> = {}
-  ;[stats, registrations, sheetToken] = await Promise.all([
-    fetchRegistrationStats(forms.map(f => f.id)),
+  ;[registrations, sheetToken] = await Promise.all([
     selected ? fetchRegistrations(selected.id) : Promise.resolve([] as EventRegistration[]),
     selected ? fetchSheetToken(selected.id) : Promise.resolve(''),
   ])
 
-  // Oude links (?tab=algemeen) komen op het Overzicht terecht.
-  const tab = TABS.includes(sp.tab as EvenementTab) ? (sp.tab as EvenementTab) : 'overzicht'
+  // Standaard (en voor oude links zoals ?tab=overzicht): Info.
+  const tab = TABS.includes(sp.tab as EvenementTab) ? (sp.tab as EvenementTab) : 'info'
 
   return (
     <EvenementClient
@@ -58,7 +56,6 @@ export default async function EvenementPage({ params, searchParams }: Props) {
       forms={forms}
       copySources={allForms.map(f => ({ id: f.id, title: f.title }))}
       counts={counts}
-      stats={stats}
       selectedFormId={selected?.id ?? null}
       registrations={registrations}
       sheetToken={sheetToken}

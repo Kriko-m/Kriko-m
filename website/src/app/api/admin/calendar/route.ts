@@ -27,6 +27,8 @@ export async function POST(req: NextRequest) {
   if (!user && !evenementenOnly) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
 
   const body = await req.json()
+  // Een evenement is altijd publiek en enkel voor de groep (tag 'groep'): dus ook enkel groepsleiding.
+  if (body.is_evenement) body.audience = ['groep']
   const wantsPublic = Array.isArray(body.audience) && body.audience.includes('groep')
   const wantsGrl = Array.isArray(body.audience) && body.audience.includes('grl')
 
