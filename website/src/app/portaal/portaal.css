@@ -72,6 +72,7 @@ body.portaal :is(button, input, select, textarea) {
 }
 .p-topbar-inner {
   max-width: calc(var(--p-page-w) + 2 * var(--p-gutter));
+  margin: 0 auto;
   height: 100%;
   padding: 0 var(--p-gutter);
   display: flex;
@@ -386,9 +387,10 @@ body.portaal :is(button, input, select, textarea) {
 }
 
 /* --- Pagina ------------------------------------------------------------ */
-/* Een breedte en een linkerrand voor elke pagina, gelijk met de titel in de bovenbalk. */
+/* Elke pagina even breed (max. 1280px) en gecentreerd, gelijk met de titel in de bovenbalk. */
 .p-page {
   max-width: calc(var(--p-page-w) + 2 * var(--p-gutter));
+  margin: 0 auto;
   padding: 24px var(--p-gutter) 96px;
   box-sizing: border-box;
   display: flex;
@@ -397,7 +399,6 @@ body.portaal :is(button, input, select, textarea) {
   color: var(--p-text);
 }
 .p-page > * { min-width: 0; }
-.p-page--narrow > * { max-width: 760px; }
 /* Oudere pagina's (Echo, Documenten) met eigen opmaak: zelfde breedte en rand, geen flex. */
 .p-page--legacy { display: block; }
 
@@ -766,6 +767,7 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
 }
 .p-savebar-inner {
   max-width: calc(var(--p-page-w) + 2 * var(--p-gutter));
+  margin: 0 auto;
   padding: 12px var(--p-gutter);
   box-sizing: border-box;
   display: flex;
@@ -1416,7 +1418,6 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 @media (min-width: 768px) { .p-form--2 .p-field--wide { grid-column: 1 / -1; } }
 
 /* Instellingen: zelfde breedte als de andere pagina's, kaarten met kop. */
-.p-set { max-width: calc(1040px + 2 * var(--p-gutter)); }
 .p-set > .p-tabs { align-self: flex-start; }
 .p-set-card { display: flex; flex-direction: column; gap: 16px; }
 .p-set-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

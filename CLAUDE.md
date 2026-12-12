@@ -150,7 +150,7 @@ New portaal UI uses the `--p-*` tokens and `p-*` classes from `src/app/portaal/p
 5. **CSS files are ASCII:** use hex escapes in `content` (e.g. `content: '\269C'`), no literal emoji or special
    characters in `.css` (they turn into mojibake).
 6. **Portaal UI:** build pages from `portaal.css` + `portaal/_components/ui.tsx`, not inline styles:
-   `.p-page` (left-aligned, max 1280 px), `.p-card`, `.p-section`, `.p-btn--*`, `.p-input`, `.p-chip`, `.p-badge--*`,
+   `.p-page` (centered, max 1280 px), `.p-card`, `.p-section`, `.p-btn--*`, `.p-input`, `.p-chip`, `.p-badge--*`,
    `Tabs`, `PortaalModal` (portal on `<body>`, z 2000, Escape closes only the top layer), `PopoverMenu` (⋮ menus,
    z 2100), `SaveBar` (one sticky save bar per page for unsaved changes), `TopbarActions` (page buttons in the
    topbar), `EmptyState`. Breakpoints: phone < 768, compact 768–1279, wide ≥ 1280; sidebar fixed from 1024 px,
