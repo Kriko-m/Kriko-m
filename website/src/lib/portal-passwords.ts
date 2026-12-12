@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase'
 
 // ALLEEN server-side.
 //
-// De 4 gedeelde portaalaccounts (leiding / groepsleiding / webshop / evenementen) hebben elk
+// De 5 gedeelde portaalaccounts (leiding / groepsleiding / webshop / evenementen / verhuur) hebben elk
 // één wachtwoord dat groepsleiding moet kunnen BEKIJKEN en wijzigen. Supabase
 // Auth bewaart enkel een hash, dus houden we daarnaast een versleutelde kopie bij:
 //
@@ -16,7 +16,7 @@ import { createAdminClient } from '@/lib/supabase'
 // - Ontsleutelen gebeurt enkel op expliciete vraag van groepsleiding
 //   (POST /api/admin/accounts/password).
 
-export const PORTAL_ACCOUNT_ROLES = ['leiding', 'groepsleiding', 'webshop', 'evenementen'] as const
+export const PORTAL_ACCOUNT_ROLES = ['leiding', 'groepsleiding', 'webshop', 'evenementen', 'verhuur'] as const
 export type PortalAccountRole = (typeof PORTAL_ACCOUNT_ROLES)[number]
 
 export function isPortalAccountRole(value: unknown): value is PortalAccountRole {

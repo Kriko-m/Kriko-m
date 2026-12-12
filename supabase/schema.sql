@@ -284,7 +284,7 @@ CREATE TABLE public.portal_resources (
 
 
 -- ============================================================================
---  8. PORTAL_ACCOUNT_SECRETS: portaalwachtwoorden van de 4 gedeelde accounts,
+--  8. PORTAL_ACCOUNT_SECRETS: portaalwachtwoorden van de 5 gedeelde accounts,
 --     AES-256-GCM-versleuteld met PORTAL_PASSWORD_KEY (env-variabele in
 --     Vercel, NIET in de database). Enkel de server kan erbij.
 -- ============================================================================
@@ -293,7 +293,7 @@ CREATE TABLE public.portal_account_secrets (
   password_enc  text        NOT NULL,
   updated_at    timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT portal_account_secrets_pkey PRIMARY KEY (role),
-  CONSTRAINT portal_account_secrets_role_check CHECK (role IN ('leiding', 'groepsleiding', 'webshop', 'evenementen'))
+  CONSTRAINT portal_account_secrets_role_check CHECK (role IN ('leiding', 'groepsleiding', 'webshop', 'evenementen', 'verhuur'))
 );
 
 
@@ -430,6 +430,53 @@ GRANT EXECUTE ON FUNCTION public.next_event_registration_number(text) TO service
 
 
 -- ============================================================================
+--  VERHUUR (migrations/20261212b_verhuur.sql)
+--  rental_periods: periodes die de verhuurverantwoordelijke te huur zet.
+--  Aankomst = eerste nacht, vertrek = dag van vertrek (geen nacht meer).
+--  Periodes kunnen elkaar nooit overlappen (exclusion constraint).
+-- ============================================================================
+CREATE TABLE public.rental_periods (
+  id          text         NOT NULL DEFAULT ('rp_' || gen_random_uuid()),
+  arrival     date         NOT NULL,
+  departure   date         NOT NULL,
+  whole_only  boolean      NOT NULL DEFAULT true,      -- false = huurder kiest data binnen de periode
+  min_nights  integer      NOT NULL DEFAULT 1,
+  status      text         NOT NULL DEFAULT 'te_huur', -- concept | te_huur | in_optie | bezet
+  group_name  text         NOT NULL DEFAULT '',        -- intern: wie huurt
+  note        text         NOT NULL DEFAULT '',        -- interne notitie
+  created_at  timestamptz  NOT NULL DEFAULT now(),
+  updated_at  timestamptz  NOT NULL DEFAULT now(),
+  CONSTRAINT rental_periods_pkey PRIMARY KEY (id),
+  CONSTRAINT rental_periods_dates_check CHECK (departure > arrival),
+  CONSTRAINT rental_periods_min_nights_check CHECK (min_nights >= 1),
+  CONSTRAINT rental_periods_status_check CHECK (status IN ('concept', 'te_huur', 'in_optie', 'bezet')),
+  CONSTRAINT rental_periods_no_overlap EXCLUDE USING gist (daterange(arrival, departure, '[)') WITH &&)
+);
+
+CREATE INDEX rental_periods_arrival_idx ON public.rental_periods USING btree (arrival);
+
+-- Eén rij met tarieven en instellingen van de verhuur.
+CREATE TABLE public.rental_settings (
+  id                 integer        NOT NULL DEFAULT 1,
+  price_pp_night     numeric(8,2)   NOT NULL DEFAULT 0,
+  min_persons        integer        NOT NULL DEFAULT 0,
+  max_persons        integer        NOT NULL DEFAULT 100,
+  forfaits           jsonb          NOT NULL DEFAULT '[]'::jsonb,  -- [{id, label, amount, per: 'verblijf'|'nacht'}]
+  deposit            numeric(8,2)   NOT NULL DEFAULT 0,            -- waarborg
+  egw_rates          jsonb          NOT NULL DEFAULT '[]'::jsonb,  -- [{id, label, unit, price}]
+  bank_iban          text           NOT NULL DEFAULT 'BE28 7370 2296 7320',
+  reglement_url      text           NOT NULL DEFAULT '',
+  public_note        text           NOT NULL DEFAULT '',
+  ics_token          text           NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''), -- geheim: /api/verhuur/ics/[token]
+  updated_at         timestamptz    NOT NULL DEFAULT now(),
+  CONSTRAINT rental_settings_pkey PRIMARY KEY (id),
+  CONSTRAINT rental_settings_single_row CHECK (id = 1)
+);
+
+INSERT INTO public.rental_settings (id) VALUES (1);
+
+
+-- ============================================================================
 --  ROW LEVEL SECURITY & RECHTEN
 --  RLS staat op elke tabel aan en er bestaan GEEN policies: anon en
 --  authenticated kunnen niets lezen of schrijven. Daarbovenop hebben ze geen
@@ -447,6 +494,8 @@ ALTER TABLE public.portal_account_secrets  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_limits             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_forms             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_registrations     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rental_periods          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rental_settings         ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 

@@ -27,6 +27,7 @@ const WEBSITE: NavItem = { href: '/?edit=true', label: 'Website bewerken', icon:
 const BESTELLINGEN: NavItem = { href: '/portaal/webshop/bestellingen', label: 'Bestellingen', icon: 'fa-solid fa-receipt', match: ['/portaal/webshop/bestellingen'], badge: 'openOrders' }
 const PRODUCTEN: NavItem = { href: '/portaal/webshop/artikelen', label: 'Producten', icon: 'fa-solid fa-shirt', match: ['/portaal/webshop/artikelen', '/portaal/webshop/stock'] }
 const EVENEMENTEN: NavItem = { href: '/portaal/evenementen', label: 'Evenementen', icon: 'fa-solid fa-champagne-glasses', match: ['/portaal/evenementen'] }
+const VERHUUR: NavItem = { href: '/portaal/verhuur', label: 'Verhuur', icon: 'fa-solid fa-house-flag', match: ['/portaal/verhuur'] }
 const INSTELLINGEN: NavItem = { href: '/portaal/instellingen', label: 'Instellingen', icon: 'fa-solid fa-gear', match: ['/portaal/instellingen', '/portaal/webshop/instellingen'] }
 
 export function navFor(role: string): NavSection[] {
@@ -36,10 +37,13 @@ export function navFor(role: string): NavSection[] {
   if (role === 'evenementen') {
     return [{ items: [EVENEMENTEN] }]
   }
+  if (role === 'verhuur') {
+    return [{ items: [VERHUUR] }]
+  }
   if (role === 'groepsleiding' || role === 'admin') {
     return [
       { items: [AGENDA, ECHO, DOCUMENTEN] },
-      { title: 'Groepsleiding', items: [LEIDING, WEBSITE, EVENEMENTEN] },
+      { title: 'Groepsleiding', items: [LEIDING, WEBSITE, EVENEMENTEN, VERHUUR] },
       { title: 'Webshop', items: [BESTELLINGEN, PRODUCTEN] },
     ]
   }
@@ -57,6 +61,7 @@ export function settingsFor(role: string): NavItem | null {
 export function bottomNavFor(role: string): NavItem[] {
   if (role === 'webshop') return [BESTELLINGEN, PRODUCTEN, INSTELLINGEN]
   if (role === 'evenementen') return [EVENEMENTEN]
+  if (role === 'verhuur') return [VERHUUR]
   return [OVERZICHT, AGENDA, ECHO, DOCUMENTEN]
 }
 
@@ -64,6 +69,7 @@ export function bottomNavFor(role: string): NavItem[] {
 export function homeFor(role: string): string {
   if (role === 'webshop') return '/portaal/webshop/bestellingen'
   if (role === 'evenementen') return '/portaal/evenementen'
+  if (role === 'verhuur') return '/portaal/verhuur'
   return '/portaal/home'
 }
 
@@ -80,6 +86,7 @@ export function pageTitle(pathname: string): string {
   if (pathname.startsWith('/portaal/instellingen')) return 'Instellingen'
   if (pathname.startsWith('/portaal/webshop/instellingen')) return 'Instellingen'
   if (pathname.startsWith('/portaal/evenementen')) return 'Evenementen'
+  if (pathname.startsWith('/portaal/verhuur')) return 'Verhuur'
   if (pathname.startsWith('/portaal/webshop/artikelen') || pathname.startsWith('/portaal/webshop/stock')) return 'Producten'
   if (pathname.startsWith('/portaal/webshop')) return 'Bestellingen'
   return 'Leidingsportaal'
@@ -88,6 +95,7 @@ export function pageTitle(pathname: string): string {
 export function roleLabel(role: string): string {
   if (role === 'webshop') return 'Webshop'
   if (role === 'evenementen') return 'Evenementen'
+  if (role === 'verhuur') return 'Verhuur'
   if (role === 'groepsleiding' || role === 'admin') return 'Groepsleiding'
   return 'Leiding'
 }

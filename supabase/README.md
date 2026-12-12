@@ -39,7 +39,9 @@
 | `portal_resources` | documenten en snelkoppelingen in het portaal |
 | `event_forms` | inschrijfformulieren voor groepsevenementen (BBQ, Bidong, Kubb); hangt aan een `calendar`-rij, rubrieken/artikelen/vragen in JSONB, status `concept` → `open` → `gesloten` |
 | `event_registrations` | inschrijvingen per formulier (gekozen artikelen als JSONB-snapshot, mededeling `PREFIX-001`, status `open`/`betaald`/`geannuleerd`) |
-| `portal_account_secrets` | versleutelde wachtwoorden van de 4 portaalaccounts (sleutel `PORTAL_PASSWORD_KEY` staat in Vercel, niet in de database) |
+| `rental_periods` | verhuurperiodes van het lokaal (aankomst → vertrek), status `concept` / `te_huur` / `in_optie` / `bezet`; overlappen kan niet (exclusion constraint) |
+| `rental_settings` | één rij (`id = 1`): verhuurtarieven, forfaits en EGW-tarieven (JSONB), waarborg, rekeningnummer, reglement, geheim token van de verhuur-feed |
+| `portal_account_secrets` | versleutelde wachtwoorden van de 5 portaalaccounts (sleutel `PORTAL_PASSWORD_KEY` staat in Vercel, niet in de database) |
 | `rate_limits` | tellers voor de limiet op bestellingen, contactberichten en evenement-inschrijvingen (via functie `hit_rate_limit`) |
 
 Storage-buckets: `echos`, `kamp-fotos` (alle foto's), `kamp-bestanden` (overige bestanden). De `kamp-`namen zijn historisch maar blijven zo: hernoemen betekent alle bestanden verplaatsen en alle opgeslagen URL's aanpassen.

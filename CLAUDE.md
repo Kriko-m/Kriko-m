@@ -18,7 +18,9 @@ group's communication channels.
 3. Inschrijven: guide new/existing members to the S&G Groepsadmin form + lidgeld payment instructions.
 4. Webwinkel: accountless ordering of scoutskledij (t-shirt, trui, das, kentekens), confirmation mail via Resend,
    pickup at the uniformverantwoordelijke.
-5. Verhuur: info about renting the lokaal; requests currently go via Kampas.be / verhuur@kriko-m.be.
+5. Verhuur: info about renting the lokaal + availability of the periods the verhuurverantwoordelijke puts up for
+   rent in the portaal (§7c). Kampas.be stays only as a listing that points to kriko-m.be. Contracts and signing
+   happen by mail, outside the site.
 6. Portaal: leiding manage kalender, Kriko Echo, documenten, webshop (products, stock, orders) and site content.
 7. Evenementen: in-house inschrijvingen for the group's own events (BBQ, Bidongfeesten, Kubb-toernooi), built per
    event in the portaal (form builder, list, Excel export, live Google Sheet via `IMPORTDATA`).
@@ -35,8 +37,9 @@ group's communication channels.
   - Evenementen: transfer to the IBAN set per form (in practice `BE28 7370 2296 7320`) with free reference
     `PREFIX-001` (e.g. `BBQ27-042`), or cash/Payconiq at the kassa on the day.
 
-**Planned, not built:** in-house verhuur in the portaal (availability + requests), with Kampas.be kept only as a
-listing that points to kriko-m.be. Don't block this work because older docs said "redirect to Kampas".
+**In progress (see `PLAN_VERHUUR.md`):** in-house verhuur. Fase 1 (periods + public availability + prices) is
+built; fase 2 (request form, "mail me als het vrijkomt") and fase 3 (waarborg afrekening with EGW meter readings)
+are planned. Don't block this work because older docs said "redirect to Kampas".
 
 ## 2. Organisation facts
 
@@ -58,29 +61,31 @@ listing that points to kriko-m.be. Don't block this work because older docs said
   `settings` rows to client components.
 - **Tables:** `settings` (one row: site facts, takken/leiding JSONB, ICS tokens, …), `site_content` (live-edited
   texts/photos), `calendar`, `echos`, `shop_products`, `orders`, `portal_resources`, `event_forms`,
-  `event_registrations`. Exact schema: `supabase/schema.sql`.
+  `event_registrations`, `rental_periods`, `rental_settings`. Exact schema: `supabase/schema.sql`.
 - **Live bewerken:** groepsleiding edits texts/photos on the public site itself (`?edit=true`,
   `components/editing/*`, stored in `site_content`).
 - **Mail** (`lib/email.ts`): order confirmation to the customer, notifications to webshop/financial, contact form.
 
 ## 4. Accounts & roles
 
-Four **shared** portaal accounts — leiding@, groepsleiding@, webshop@ and evenementen@kriko-m.be — each with one
-password. The role is `app_metadata.role` (`leiding` | `groepsleiding` | `webshop` | `evenementen`; `admin` = same
-rights as groepsleiding, never assigned). Guards in `src/lib/auth.ts`: `requireLeiding()` (leiding, groepsleiding,
-webshop, admin — **not** evenementen), `requireWebshop()` (webshop, groepsleiding, admin), `requireEvenementen()`
-(evenementen, groepsleiding, admin), `requireGroepsleiding()` (groepsleiding, admin). Always derive the role from
+Five **shared** portaal accounts — leiding@, groepsleiding@, webshop@, evenementen@ and verhuur@kriko-m.be — each
+with one password. The role is `app_metadata.role` (`leiding` | `groepsleiding` | `webshop` | `evenementen` |
+`verhuur`; `admin` = same rights as groepsleiding, never assigned). Guards in `src/lib/auth.ts`: `requireLeiding()`
+(leiding, groepsleiding, webshop, admin — **not** evenementen or verhuur), `requireWebshop()` (webshop,
+groepsleiding, admin), `requireEvenementen()` (evenementen, groepsleiding, admin), `requireVerhuur()` (verhuur,
+groepsleiding, admin), `requireGroepsleiding()` (groepsleiding, admin). Always derive the role from
 `getUser()`, never from `getSession()`.
 
-| Feature | leiding | webshop | evenementen | groepsleiding |
-|---|:-:|:-:|:-:|:-:|
-| Portaal home, Agenda (leiding events), Documenten (read) | ✓ | ✓ | | ✓ |
-| Kriko Echo upload | ✓ | ✓ | | ✓ |
-| Kriko Echo approve / **delete** | | | | ✓ |
-| Agenda events tagged `groep` / `grl`, GRL agenda | | | | ✓ |
-| Documenten manage, Live bewerken, Leidingbeheer, Portaalinstellingen, accounts | | | | ✓ |
-| Webshop: orders, **products & prices**, stock, webshop settings | | ✓ | | ✓ |
-| Evenementen: public evenementen (calendar rows `is_evenement` + only `groep`), forms, inschrijvingen | | | ✓ | ✓ |
+| Feature | leiding | webshop | evenementen | verhuur | groepsleiding |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Portaal home, Agenda (leiding events), Documenten (read) | ✓ | ✓ | | | ✓ |
+| Kriko Echo upload | ✓ | ✓ | | | ✓ |
+| Kriko Echo approve / **delete** | | | | | ✓ |
+| Agenda events tagged `groep` / `grl`, GRL agenda | | | | | ✓ |
+| Documenten manage, Live bewerken, Leidingbeheer, Portaalinstellingen, accounts | | | | | ✓ |
+| Webshop: orders, **products & prices**, stock, webshop settings | | ✓ | | | ✓ |
+| Evenementen: public evenementen (calendar rows `is_evenement` + only `groep`), forms, inschrijvingen | | | ✓ | | ✓ |
+| Verhuur: periodes, tarieven, reglement, private verhuur-feed | | | | ✓ | ✓ |
 
 The evenementen account sees only Evenementen; through `api/admin/calendar` it may only create/edit/delete
 public evenementen (the API forces `audience = ['groep']`, `is_evenement = true`).
@@ -91,7 +96,7 @@ The API guard must match this table; hiding a button in the UI is not enough.
 
 - Public pages: `export const revalidate = 86400` in `(public)/layout.tsx` (ISR 24 h).
 - Reads in `lib/db.ts` are wrapped in `unstable_cache` with tags `settings`, `calendar`, `echos`,
-  `shop-products`, `site-content`; evenementen reads (`lib/evenementen-db.ts`) use `event-forms`. Every write in `api/admin/*` must call `revalidateTag(<tag>, …)` for what it
+  `shop-products`, `site-content`; evenementen reads (`lib/evenementen-db.ts`) use `event-forms`; verhuur reads (`lib/verhuur-db.ts`) use `verhuur`. Every write in `api/admin/*` must call `revalidateTag(<tag>, …)` for what it
   changed. Note: in Next 16 `revalidateTag(tag, 'max')` is stale-while-revalidate (the next visitor still gets
   the old page once); use `{ expire: 0 }` when the change must show immediately.
 - A new public data source = a new cached getter in `lib/db.ts` with its own tag.
@@ -140,6 +145,23 @@ The API guard must match this table; hiding a button in the UI is not enough.
 - Exports: `.xlsx` from the portaal (`lib/xlsx.ts`, no dependency) and a read-only CSV feed
   `api/evenementen/sheet/<sheet_token>` for Google Sheets `IMPORTDATA`. The token is a secret per form
   (regenerable), never in public pages.
+
+## 7c. Verhuur (lokaal)
+
+- `rental_periods`: periods the verhuurverantwoordelijke puts up for rent. Arrival = first night, departure = day
+  of leaving (no night); nights = departure − arrival. Status `concept` (portaal only) | `te_huur` (public: vrij) |
+  `in_optie` | `bezet`. `whole_only = false` lets the renter pick dates inside the period (min `min_nights`).
+  Periods can never overlap: DB exclusion constraint `rental_periods_no_overlap` (error code `23P01`).
+- `rental_settings` (one row): price per person per night, minimum persons, forfaits (JSONB), waarborg, EGW rates
+  (JSONB, per unit), vzw IBAN (`BE28 7370 2296 7320`, not the groepskas), reglement PDF, public note, and the secret
+  `ics_token` for `api/verhuur/ics/<token>`. Never send `ics_token` to public pages (`getPublicVerhuur()` strips it).
+- Pure logic and types: `lib/verhuur.ts` (`estimatePrice`, `seriesPeriods`, input sanitizing); reads:
+  `lib/verhuur-db.ts`. Portaal: `/portaal/verhuur` (tabs Periodes / Tarieven en info). Writes:
+  `api/admin/verhuur/periodes[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
+  `revalidateTag('verhuur', { expire: 0 })`.
+- Public `/verhuur`: availability per month, prices + calculator, FAQ (Live bewerken). If the tables don't exist the
+  page falls back to the Kampas button.
+- The site never makes, sends or stores contracts, invoices or annulations: contracts go by mail.
 
 ## 8. Design system
 

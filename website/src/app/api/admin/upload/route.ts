@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import sharp from 'sharp'
 import { createAdminClient } from '@/lib/supabase'
-import { requireEvenementen, requireGroepsleiding, requireLeiding, requireWebshop } from '@/lib/auth'
+import { requireEvenementen, requireGroepsleiding, requireLeiding, requireVerhuur, requireWebshop } from '@/lib/auth'
 
 const MAX_BYTES = 10 * 1024 * 1024 // 10 MB
 // Toegestane MIME-types → extensie. Extensie wordt afgeleid van het
@@ -79,7 +79,8 @@ async function optimizeImageBuffer(
 }
 
 // 'agenda' = elke leiding of het account evenementen (banner/uitnodiging bij een activiteit).
-type UploadRole = 'leiding' | 'groepsleiding' | 'webshop' | 'agenda'
+// 'verhuur' = het account verhuur of groepsleiding (huishoudelijk reglement).
+type UploadRole = 'leiding' | 'groepsleiding' | 'webshop' | 'agenda' | 'verhuur'
 
 interface UploadRule {
   role: UploadRole
@@ -120,6 +121,10 @@ function uploadRuleFor(uploadType: string): UploadRule | null {
   if (uploadType === 'home-leiding-foto' || uploadType === 'portal-login-foto') {
     return { role: 'groepsleiding', bucket: 'kamp-fotos', imageOnly: true, filename: ext => `${uploadType}-${now}.${ext}` }
   }
+  // Verhuur: huishoudelijk reglement (PDF), verhuur + groepsleiding.
+  if (uploadType === 'verhuur-reglement') {
+    return { role: 'verhuur', bucket: 'kamp-bestanden', imageOnly: false, filename: ext => `verhuur-reglement-${now}.${ext}` }
+  }
   // Live bewerken van de publieke site: groepsleiding.
   if (['site-content', 'home-hero-foto', 'verhuur', 'tak-banner', 'general-photo'].includes(uploadType)) {
     return { role: 'groepsleiding', bucket: 'kamp-fotos', imageOnly: true, filename: ext => `site-${uploadType}-${now}.${ext}` }
@@ -131,6 +136,7 @@ async function hasRole(role: UploadRole) {
   if (role === 'groepsleiding') return Boolean(await requireGroepsleiding())
   if (role === 'webshop') return Boolean(await requireWebshop())
   if (role === 'agenda') return Boolean((await requireLeiding()) || (await requireEvenementen()))
+  if (role === 'verhuur') return Boolean(await requireVerhuur())
   return Boolean(await requireLeiding())
 }
 
@@ -140,7 +146,7 @@ async function hasRole(role: UploadRole) {
 // het formulier wordt genegeerd.
 export async function POST(req: NextRequest) {
   try {
-    const user = (await requireLeiding()) || (await requireEvenementen())
+    const user = (await requireLeiding()) || (await requireEvenementen()) || (await requireVerhuur())
     if (!user) {
       return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
     }

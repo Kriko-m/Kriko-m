@@ -4,8 +4,8 @@ import type { User } from '@supabase/supabase-js'
 import { createServerSupabaseClient } from '@/lib/supabase'
 
 // Gecentraliseerde rolcontroles voor server-side gebruik (API routes &
-// server components). Het portaal is leiding-only: er zijn 4 gedeelde accounts
-// (leiding / groepsleiding / webshop / evenementen). De rol staat in
+// server components). Het portaal is leiding-only: er zijn 5 gedeelde accounts
+// (leiding / groepsleiding / webshop / evenementen / verhuur). De rol staat in
 // app_metadata.role, dat alleen de service role kan wijzigen.
 //
 // Gebruik ALTIJD getUser() (verifieert de JWT bij Supabase), nooit getSession()
@@ -19,8 +19,11 @@ const WEBSHOP_ROLES = new Set(['admin', 'groepsleiding', 'webshop'])
 // gedeelde account van het team evenementen. Dat account is GEEN leiding: het
 // zit niet in LEIDING_ROLES en ziet dus geen agenda, documenten of Echo.
 const EVENEMENTEN_ROLES = new Set(['admin', 'groepsleiding', 'evenementen'])
+// Verhuur van het lokaal: groepsleiding en het gedeelde account van de
+// verhuurverantwoordelijke. Ook dat account is GEEN leiding.
+const VERHUUR_ROLES = new Set(['admin', 'groepsleiding', 'verhuur'])
 // Iedereen die mag inloggen op het portaal.
-const PORTAL_ROLES = new Set([...LEIDING_ROLES, 'evenementen'])
+const PORTAL_ROLES = new Set([...LEIDING_ROLES, 'evenementen', 'verhuur'])
 
 export function roleOf(user: User | null | undefined): string {
   const role = user?.app_metadata?.role
@@ -43,6 +46,7 @@ export function isEvenementenRole(role: string): boolean {
 export function portalHomeFor(role: string): string {
   if (role === 'webshop') return '/portaal/webshop/bestellingen'
   if (role === 'evenementen') return '/portaal/evenementen'
+  if (role === 'verhuur') return '/portaal/verhuur'
   return '/portaal/home'
 }
 
@@ -83,7 +87,14 @@ export async function requireEvenementen(): Promise<User | null> {
   return EVENEMENTEN_ROLES.has(roleOf(user)) ? user : null
 }
 
-export type PortalAccess = 'leiding' | 'groepsleiding' | 'webshop' | 'evenementen'
+// Verhuur beheren (groepsleiding, verhuur of admin). null = geen toegang.
+export async function requireVerhuur(): Promise<User | null> {
+  const user = await getVerifiedUser()
+  if (!user) return null
+  return VERHUUR_ROLES.has(roleOf(user)) ? user : null
+}
+
+export type PortalAccess = 'leiding' | 'groepsleiding' | 'webshop' | 'evenementen' | 'verhuur'
 
 export interface PortalPageUser {
   user: User
@@ -98,6 +109,7 @@ const ACCESS_ROLES: Record<PortalAccess, Set<string>> = {
   groepsleiding: GROEPSLEIDING_ROLES,
   webshop: WEBSHOP_ROLES,
   evenementen: EVENEMENTEN_ROLES,
+  verhuur: VERHUUR_ROLES,
 }
 
 /**
@@ -117,6 +129,7 @@ export async function requirePortalPage(access: PortalAccess): Promise<PortalPag
     ? metaNaam
     : role === 'webshop' ? 'Webshop & uniformen'
     : role === 'evenementen' ? 'Evenementen'
+    : role === 'verhuur' ? 'Verhuur'
     : isGroepsleiding ? 'Groepsleiding' : 'Leiding'
 
   return { user, role, isGroepsleiding, naam }

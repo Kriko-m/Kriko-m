@@ -11,7 +11,7 @@ import {
   storedPasswordRoles,
 } from '@/lib/portal-passwords'
 
-// Beheer van de 4 gedeelde portaalaccounts — enkel groepsleiding.
+// Beheer van de 5 gedeelde portaalaccounts — enkel groepsleiding.
 // Wachtwoorden worden hier NOOIT teruggestuurd; bekijken gaat apart via
 // POST /api/admin/accounts/password (op expliciete klik).
 
@@ -22,12 +22,14 @@ const ACCOUNT_EMAIL: Record<PortalAccountRole, string> = {
   groepsleiding: 'groepsleiding@kriko-m.be',
   webshop: 'webshop@kriko-m.be',
   evenementen: 'evenementen@kriko-m.be',
+  verhuur: 'verhuur@kriko-m.be',
 }
 const DEFAULT_NAAM: Record<PortalAccountRole, string> = {
   leiding: 'Leiding',
   groepsleiding: 'Groepsleiding',
   webshop: 'Webshop & uniformen',
   evenementen: 'Evenementen',
+  verhuur: 'Verhuur',
 }
 
 const MIN_PASSWORD = 8
