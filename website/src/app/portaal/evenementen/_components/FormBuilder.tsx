@@ -186,6 +186,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
                 type="button"
                 role="radio"
                 aria-checked={form.status === o.id}
+                aria-label={`${STATUS_LABEL[o.id]}: ${o.hint.toLowerCase()}`}
                 title={o.hint}
                 className={`p-seg-btn${form.status === o.id ? ' is-active' : ''}`}
                 onClick={() => set('status', o.id)}
@@ -209,7 +210,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
           </div>
         </div>
         <div className="p-evf-bar-end">
-          <FormStatusBadge form={saved} />
+          {saved.status === 'open' && <FormStatusBadge form={saved} />}
           <button type="button" className="p-btn p-btn--secondary" onClick={() => setPreview(true)}>
             <i className="fa-solid fa-eye" /> Voorbeeld
           </button>

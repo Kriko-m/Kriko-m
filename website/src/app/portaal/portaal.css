@@ -1810,7 +1810,7 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 }
 .p-ev-field-row {
   display: grid;
-  grid-template-columns: minmax(160px, 1.5fr) minmax(140px, 1.2fr) 150px auto auto;
+  grid-template-columns: minmax(160px, 1.5fr) minmax(140px, 1.2fr) 180px auto auto;
   gap: 6px 10px;
   align-items: center;
 }

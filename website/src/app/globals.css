@@ -9251,6 +9251,7 @@ textarea.ev-input { resize: vertical; }
     padding: 3px 9px; border-radius: 999px; background: var(--ev-cream); color: var(--ev-primary);
 }
 select.ev-input { cursor: pointer; }
+.ev-item--fixed .ev-fixed-tag { justify-self: start; }
 .ev-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; letter-spacing: 0.03em; }
 .ev-pay { padding: 16px 18px; border-radius: 12px; background: #F0ECE4; border: 1px solid #E2D8CB; display: flex; flex-direction: column; gap: 8px; }
 .ev-pay--site { background: var(--ev-ok-bg); border-color: #C2D9C9; }
