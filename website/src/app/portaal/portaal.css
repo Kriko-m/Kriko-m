@@ -1065,14 +1065,16 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
   flex-wrap: wrap;
   gap: 10px 16px;
   padding: 12px 16px;
-  background: var(--p-navy-soft);
-  border-bottom: 1px solid var(--p-line);
+  background: var(--p-navy-2);
+  border-bottom: 1px solid var(--p-navy-2);
   flex-shrink: 0;
 }
 .p-cal-head-nav { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .p-cal-head .p-cal-filters { flex: 1 1 100%; justify-content: flex-start; }
 .p-cal-head-title i { margin-right: 10px; font-size: 0.95em; opacity: 0.9; }
-/* Navigatieknoppen: ronde pijlen en een pil voor Vandaag. */
+/* Navigatieknoppen: doorschijnend op het blauw, ronde pijlen en een pil voor Vandaag. */
+.p-cal-head .p-btn--secondary { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.35); color: #FFFFFF; }
+.p-cal-head .p-btn--secondary:hover { background: rgba(255, 255, 255, 0.26); border-color: rgba(255, 255, 255, 0.6); }
 .p-cal-head .p-btn--icon { border-radius: 50%; }
 .p-cal-head .p-btn--sm:not(.p-btn--icon) { border-radius: 999px; padding-inline: 16px; }
 .p-cal-head .p-cal-filters { gap: 4px; }
@@ -1087,7 +1089,7 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
   font-family: var(--font-heading, Nunito, sans-serif);
   font-size: 1.2rem;
   font-weight: 900;
-  color: var(--p-navy);
+  color: #FFFFFF;
 }
 .p-cal-weekdays {
   flex-shrink: 0;
