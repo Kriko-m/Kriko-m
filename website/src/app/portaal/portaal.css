@@ -1082,7 +1082,7 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
 .p-cal-head .p-chip-dot { width: 8px; height: 8px; }
 /* Aangeklikte doelgroep: volledig in de eigen kleur. */
 .p-chip--tag.is-active { background: var(--chip-color); border-color: var(--chip-color); color: var(--chip-ink, #FFFFFF); }
-.p-chip--tag.is-active .p-chip-dot { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.p-chip--tag.is-active .p-chip-dot { background: #FFFFFF; box-shadow: none; }
 .p-cal-head-title {
   margin: 0;
   min-width: 8.4em;
