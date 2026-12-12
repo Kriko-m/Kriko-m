@@ -93,7 +93,15 @@ export default function PortaalLayoutClient({ children, naam, role = '', openOrd
   const bottomItems = bottomNavFor(role)
 
   return (
-    <div className="p-shell">
+    <div className={`p-shell${pathname.startsWith('/portaal/home') ? ' is-home' : ''}`}>
+      <button
+        type="button"
+        className="p-btn p-btn--secondary p-btn--icon p-home-menu-btn"
+        onClick={() => setMobileSidebarOpen(true)}
+        aria-label="Menu openen"
+      >
+        <i className="fa-solid fa-bars" />
+      </button>
       <PortaalSidebar
         naam={naam}
         role={role}

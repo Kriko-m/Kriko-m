@@ -931,15 +931,15 @@ export default function WebshopPageClient({
           ) : (
             <>
               <section className="p-section">
-                <h2 className="p-section-title">Actieve bestellingen</h2>
+                <h2 className="p-section-title">Actieve bestellingen<span className="p-section-count">{activeOrders.length}</span></h2>
                 {activeOrders.length === 0 ? (
                   <EmptyState icon="fa-solid fa-check" title="Alles is afgehandeld" />
                 ) : (
                   <ul className="p-orders">{activeOrders.map(renderOrder)}</ul>
                 )}
               </section>
-              <section className="p-section">
-                <h2 className="p-section-title">Afgehaalde bestellingen</h2>
+              <section className="p-section p-section--done">
+                <h2 className="p-section-title"><i className="fa-solid fa-check" style={{ marginRight: 8 }} />Afgehaalde bestellingen<span className="p-section-count">{completedOrders.length}</span></h2>
                 {completedOrders.length === 0 ? (
                   <p className="p-section-sub">Nog geen afgehaalde bestellingen.</p>
                 ) : (

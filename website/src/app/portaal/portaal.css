@@ -845,10 +845,16 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
 
 /* --- Overzicht (landingspagina) ---------------------------------------- */
 .p-page.p-home { max-width: none; padding: 0; gap: 0; }
+/* Startpagina: geen bovenbalk, de foto vult het hele scherm. */
+.p-shell.is-home .p-topbar { display: none; }
+.p-shell.is-home .p-main { padding-top: 0; }
+.p-home-menu-btn { display: none; }
+@media (max-width: 1023px) {
+  .p-shell.is-home .p-home-menu-btn { display: inline-flex; position: fixed; top: 12px; left: 12px; z-index: 100; background: rgba(22, 37, 68, 0.6); color: #FFFFFF; border-color: rgba(255, 255, 255, 0.35); }
+}
 .p-home-hero {
   position: relative;
-  /* Vult de hele pagina onder de topbalk, zonder marges. */
-  height: calc(100dvh - var(--p-topbar-h) - var(--p-bottombar-h));
+  height: calc(100dvh - var(--p-bottombar-h));
   min-height: 360px;
   overflow: hidden;
   background: var(--p-navy);
@@ -865,13 +871,14 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(0deg, rgba(22, 37, 68, 0.9) 0%, rgba(22, 37, 68, 0.45) 38%, rgba(22, 37, 68, 0) 70%);
+  background: linear-gradient(90deg, rgba(22, 37, 68, 0.85) 0%, rgba(22, 37, 68, 0.5) 35%, rgba(22, 37, 68, 0) 70%);
 }
 .p-home-hero-text {
   position: absolute;
   left: 40px;
   right: 40px;
-  bottom: 36px;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 1;
   color: #FFFFFF;
   display: flex;
@@ -910,7 +917,7 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
 .p-home-next i { font-size: 0.8rem; opacity: 0.8; }
 @media (max-width: 767px) {
   .p-home-hero { min-height: 300px; }
-  .p-home-hero-text { left: 18px; right: 18px; bottom: 18px; }
+  .p-home-hero-text { left: 18px; right: 18px; }
   .p-home-hero-text p { font-size: 0.92rem; }
   .p-home-next { flex-wrap: wrap; gap: 2px 10px; }
   .p-home-next strong { white-space: normal; }
@@ -1060,12 +1067,14 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
   border-bottom: 1px solid var(--p-navy);
   flex-shrink: 0;
 }
-.p-cal-head-nav { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.p-cal-head-nav { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .p-cal-head .p-cal-filters { flex: 1 1 100%; justify-content: flex-start; }
-/* Breed genoeg: filters op dezelfde regel als de maand, rechts uitgelijnd. */
-@container (min-width: 900px) {
-  .p-cal-head .p-cal-filters { flex: 1 1 auto; justify-content: flex-end; }
-}
+.p-cal-head-title i { margin-right: 10px; font-size: 0.95em; opacity: 0.9; }
+/* Navigatieknoppen: doorschijnend op het blauw, ronde pijlen en een pil voor Vandaag. */
+.p-cal-head .p-btn--secondary { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.35); color: #FFFFFF; }
+.p-cal-head .p-btn--secondary:hover { background: rgba(255, 255, 255, 0.26); border-color: rgba(255, 255, 255, 0.6); }
+.p-cal-head .p-btn--icon { border-radius: 50%; }
+.p-cal-head .p-btn--sm:not(.p-btn--icon) { border-radius: 999px; padding-inline: 16px; }
 .p-cal-head .p-cal-filters { gap: 4px; }
 .p-cal-head .p-chip { height: 28px; padding: 0 9px; gap: 5px; font-size: 0.76rem; }
 .p-cal-head .p-chip-dot { width: 8px; height: 8px; }
@@ -1171,8 +1180,7 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
 /* Telefoon: bolletjes in plaats van namen. */
 @media (max-width: 767px) {
   .p-cal-cell { height: 52px; padding: 4px 2px; align-items: center; }
-  .p-cal-head-nav { width: 100%; justify-content: space-between; }
-  .p-cal-pills { display: none; }
+    .p-cal-pills { display: none; }
   .p-cal-dots { display: flex; gap: 3px; }
   .p-cal-dots span { width: 6px; height: 6px; border-radius: 50%; }
   .p-cal-head { padding: 10px 12px; }
@@ -1542,6 +1550,13 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
   box-shadow: var(--p-shadow);
   overflow: hidden;
 }
+.p-section--done { padding-top: 12px; margin-top: 8px; border-top: 2px dashed var(--p-line-strong); }
+.p-section--done .p-section-title { color: var(--p-muted); }
+.p-section-count { display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px; background: var(--p-navy-soft); color: var(--p-navy); font-size: 0.8rem; font-weight: 800; vertical-align: middle; }
+.p-section--done .p-section-count { background: var(--p-surface-2); color: var(--p-muted); border: 1px solid var(--p-line); }
+.p-orders:not(.p-orders--grouped) .p-order { border-left: 5px solid var(--p-navy-2); }
+.p-orders--grouped { background: var(--p-surface-2); box-shadow: none; }
+.p-orders--grouped .p-order-ref, .p-orders--grouped .p-order-name strong { color: var(--p-muted); }
 .p-orders--grouped .p-order { background: none; border: none; border-radius: 0; box-shadow: none; }
 .p-orders--grouped .p-order + .p-order { border-top: 1px solid var(--p-line); }
 .p-order {

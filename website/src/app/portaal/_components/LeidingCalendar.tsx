@@ -269,7 +269,7 @@ export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsl
       <section className="p-card p-card--flush p-cal-month">
         <div className="p-cal-head">
           <div className="p-cal-head-nav">
-            <h2 className="p-cal-head-title">{MAANDEN[calMonth]} {calYear}</h2>
+            <h2 className="p-cal-head-title"><i className="fa-regular fa-calendar-days" aria-hidden="true" />{MAANDEN[calMonth]} {calYear}</h2>
             <div className="p-row">
               <button type="button" className="p-btn p-btn--secondary p-btn--sm p-btn--icon" onClick={() => goMonth(-1)} aria-label="Vorige maand">
                 <i className="fa-solid fa-chevron-left" />
