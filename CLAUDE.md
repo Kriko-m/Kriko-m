@@ -50,6 +50,8 @@ afrekening). Not yet pushed/launched. Don't block this work because older docs s
 
 - **Stack:** Next.js 16 (App Router, Turbopack) · React 19 · TypeScript `strict` · Supabase (Postgres, Auth,
   Storage) · Resend (mail) · vanilla CSS (`src/app/globals.css`) · FontAwesome · Vercel (+ Vercel Analytics).
+- **Region:** Supabase runs in `eu-west-1` (Ireland); `website/vercel.json` pins Vercel functions to `dub1` next to
+  it. Keep them together, and run independent Supabase queries in parallel (`Promise.all`), not one after another.
 - **Layout:** the app lives in `website/`; SQL in `supabase/`; CI in `.github/workflows/ci.yml` (lint + build).
 - `src/app/(public)/` public pages · `src/app/portaal/` portaal (sidebar: `_components/PortaalSidebar.tsx`) ·
   `src/app/api/` route handlers (`api/admin/*` = portaal writes, `api/orders`, `api/contact`, ICS feeds).

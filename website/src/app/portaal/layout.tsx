@@ -28,6 +28,9 @@ async function countOpenOrders(): Promise<number> {
 }
 
 export default async function PortaalLayout({ children }: { children: React.ReactNode }) {
+  // De teller tegelijk met de gebruikerscontrole starten (Supabase staat niet naast de
+  // server: elke vraag na elkaar kost een rondreis). Enkel gebruikt bij webshoprechten.
+  const openOrdersPromise = countOpenOrders()
   const user = await getVerifiedUser()
   const role = roleOf(user)
   const isLoggedIn = Boolean(user) && isPortalRole(role)
@@ -37,7 +40,7 @@ export default async function PortaalLayout({ children }: { children: React.Reac
     : ''
 
   const seesWebshop = role === 'webshop' || role === 'groepsleiding' || role === 'admin'
-  const openOrders = isLoggedIn && seesWebshop ? await countOpenOrders() : 0
+  const openOrders = isLoggedIn && seesWebshop ? await openOrdersPromise : 0
 
   return (
     <PortaalLayoutClient naam={naam} role={isLoggedIn ? role : ''} openOrders={openOrders}>

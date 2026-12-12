@@ -15,14 +15,8 @@ interface Props {
 
 export function PortaalLoadingOverlay() {
   return (
-    <div className="p-loading" aria-live="polite" aria-label="Laden">
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/images/logo-finaal.png" alt="" aria-hidden="true" style={{ width: 64, height: 64, objectFit: 'contain', animation: 'portaal-pulse 1.5s infinite ease-in-out' }} />
-        <div style={{ width: 120, height: 4, background: 'rgba(255, 255, 255, 0.25)', borderRadius: 2, overflow: 'hidden', position: 'relative' }}>
-          <div style={{ position: 'absolute', height: '100%', width: '50%', background: '#FFFFFF', borderRadius: 2, animation: 'portaal-loading-bar 1.2s infinite ease-in-out' }} />
-        </div>
-      </div>
+    <div className="p-loading" role="progressbar" aria-label="Laden">
+      <div className="p-loading-bar" />
     </div>
   )
 }

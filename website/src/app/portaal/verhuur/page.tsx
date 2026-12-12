@@ -18,18 +18,23 @@ export default async function VerhuurPortaalPage({ searchParams }: { searchParam
   let requests: RentalRequest[] = []
   let settings: RentalSettings = toRentalSettings(null)
   let setupError = ''
-  try {
-    ;[periods, settings] = await Promise.all([fetchAllPeriods(), fetchRentalSettings()])
-  } catch (err) {
-    console.error('Verhuur laden mislukt:', err)
+  // Alles tegelijk: elke vraag na elkaar kost een rondreis naar Supabase. De privacy-opkuis
+  // loopt vóór het ophalen van de aanvragen, zodat opgekuiste aanvragen niet meer verschijnen.
+  const [baseRes, requestsRes] = await Promise.allSettled([
+    Promise.all([fetchAllPeriods(), fetchRentalSettings()]),
+    cleanupOldRequests(todayInBrussels()).then(fetchAllRequests),
+  ])
+  if (baseRes.status === 'fulfilled') {
+    ;[periods, settings] = baseRes.value
+  } else {
+    console.error('Verhuur laden mislukt:', baseRes.reason)
     setupError = 'De tabellen voor de verhuur bestaan nog niet. Draai eerst de migratie supabase/migrations/20261212b_verhuur.sql in Supabase.'
   }
   if (!setupError) {
-    try {
-      await cleanupOldRequests(todayInBrussels())
-      requests = await fetchAllRequests()
-    } catch (err) {
-      console.error('Verhuuraanvragen laden mislukt:', err)
+    if (requestsRes.status === 'fulfilled') {
+      requests = requestsRes.value
+    } else {
+      console.error('Verhuuraanvragen laden mislukt:', requestsRes.reason)
       setupError = 'De tabel voor de aanvragen bestaat nog niet. Draai eerst de migraties supabase/migrations/20261212c_verhuur_aanvragen.sql en 20261212d_verhuur_afrekening.sql in Supabase.'
     }
   }

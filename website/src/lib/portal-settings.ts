@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase'
 import { normalizeSettings } from '@/lib/db'
 import type { Settings } from '@/lib/types'
@@ -25,6 +26,14 @@ const PORTAL_BACKGROUND_FIELDS = new Set<string>([
   'webshop_enable_team_email',
 ])
 
+// De volledige rij, één keer per request: layout en pagina vragen vaak elk
+// andere velden op, maar delen zo dezelfde databasevraag.
+const readSettingsRow = cache(async (): Promise<Record<string, unknown> | null> => {
+  const { data, error } = await createAdminClient().from('settings').select('*').eq('id', 1).single()
+  if (error || !data) return null
+  return data as Record<string, unknown>
+})
+
 export type SettingsField = Exclude<keyof Settings, 'leiding_ics_token' | 'groepsleiding_ics_token'>
 
 /**
@@ -35,9 +44,8 @@ export async function getSettingsFields<K extends SettingsField>(
   fields: readonly K[]
 ): Promise<Pick<Settings, K> | null> {
   try {
-    const admin = createAdminClient()
-    const { data, error } = await admin.from('settings').select('*').eq('id', 1).single()
-    if (error || !data) return null
+    const data = await readSettingsRow()
+    if (!data) return null
 
     const raw = data as Record<string, unknown>
     const normalized = normalizeSettings(data) as Record<string, unknown>

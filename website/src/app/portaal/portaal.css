@@ -372,17 +372,25 @@ body.portaal :is(button, input, select, textarea) {
   box-sizing: border-box;
 }
 .p-loading {
+  /* Dunne laadbalk onder de bovenbalk: de pagina blijft zichtbaar en bruikbaar. */
   position: fixed;
-  top: 0;
+  top: var(--p-topbar-h);
   left: var(--p-sidebar-w);
   right: 0;
-  bottom: 0;
-  backdrop-filter: blur(8px);
-  background: rgba(22, 37, 68, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  height: 3px;
+  overflow: hidden;
+  background: rgba(36, 59, 107, 0.15);
   z-index: 110;
+  pointer-events: none;
+}
+.p-loading-bar {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: 40%;
+  background: var(--p-navy-2);
+  border-radius: 2px;
+  animation: portaal-loading-bar 1s infinite ease-in-out;
 }
 
 /* --- Pagina ------------------------------------------------------------ */

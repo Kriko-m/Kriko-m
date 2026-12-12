@@ -166,17 +166,20 @@ function monthsBefore(day: string, months: number): string {
 export async function cleanupOldRequests(today: string): Promise<void> {
   try {
     const admin = createAdminClient()
-    await admin
-      .from('rental_requests')
-      .delete()
-      .in('status', ['geweigerd', 'ingetrokken'])
-      .lt('departure', monthsBefore(today, 3))
-    await admin
-      .from('rental_requests')
-      .update({ contact_first: '', contact_last: '', contact_email: '', contact_phone: '', remarks: '', note: '' })
-      .eq('status', 'afgehandeld')
-      .lt('departure', monthsBefore(today, 24))
-      .neq('contact_email', '')
+    // Twee onafhankelijke opkuisstappen (andere statussen): tegelijk uitvoeren.
+    await Promise.all([
+      admin
+        .from('rental_requests')
+        .delete()
+        .in('status', ['geweigerd', 'ingetrokken'])
+        .lt('departure', monthsBefore(today, 3)),
+      admin
+        .from('rental_requests')
+        .update({ contact_first: '', contact_last: '', contact_email: '', contact_phone: '', remarks: '', note: '' })
+        .eq('status', 'afgehandeld')
+        .lt('departure', monthsBefore(today, 24))
+        .neq('contact_email', ''),
+    ])
   } catch (err) {
     console.error('Verhuur privacy-opkuis mislukt:', err)
   }
