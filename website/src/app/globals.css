@@ -4524,8 +4524,8 @@ body.portal-theme .form-control:focus {
 .vh-avail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .vh-period {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "dates status" "meta status";
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "dates status action" "meta status action";
     align-items: center;
     gap: 2px 16px;
     padding: 12px 18px;
@@ -4539,6 +4539,119 @@ body.portal-theme .form-control:focus {
 .vh-period-dates { grid-area: dates; font-weight: 800; color: var(--color-primary-dark); }
 .vh-period-meta { grid-area: meta; font-size: 0.88rem; color: var(--color-text-muted); }
 .vh-period .vh-status { grid-area: status; }
+.vh-period-btn {
+    grid-area: action;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    border: 2px solid var(--color-primary);
+    background-color: var(--color-primary);
+    color: #FFFFFF;
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 800;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.vh-period-btn:hover { background-color: var(--color-primary-dark); border-color: var(--color-primary-dark); color: #FFFFFF; }
+.vh-period-btn--ghost { background-color: transparent; color: var(--color-primary); }
+.vh-period-btn--ghost:hover { background-color: var(--color-accent); color: var(--color-primary-dark); border-color: var(--color-primary); }
+.vh-period-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.vh-watch { grid-column: 1 / -1; margin-top: 10px; padding-top: 12px; border-top: 1px dashed var(--color-border); }
+.vh-watch-form { display: flex; flex-direction: column; gap: 6px; position: relative; }
+.vh-watch-form label { font-weight: 700; font-size: 0.9rem; color: var(--color-primary-dark); }
+.vh-watch-form small { color: var(--color-text-muted); font-size: 0.8rem; }
+.vh-watch-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.vh-watch-row input {
+    flex: 1 1 220px;
+    min-width: 0;
+    padding: 9px 12px;
+    font: inherit;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+}
+.vh-watch-row input:focus { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.vh-watch-row button {
+    padding: 9px 18px;
+    border: none;
+    border-radius: 10px;
+    background-color: var(--color-primary);
+    color: #FFFFFF;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+}
+.vh-watch-row button:disabled { opacity: 0.6; cursor: wait; }
+.vh-watch-error { margin: 0; color: #B42318; font-size: 0.88rem; font-weight: 600; }
+.vh-watch-done { margin: 0; color: #1E6B3A; font-weight: 600; }
+
+/* Aanvraagformulier en statuspagina (bovenop de ev-* formulierstijl) */
+.vh-req-period { font-size: 1.02rem; }
+.vh-req-hint { margin: 10px 0 0; font-size: 0.85rem; color: var(--ev-muted, #6B5C60); clear: both; }
+.vh-req-sum-period { margin: 0; font-weight: 800; color: var(--ev-primary-dark, #3a0710); line-height: 1.4; }
+.vh-req-sum-period small { font-weight: 600; color: var(--ev-muted, #6B5C60); }
+.vh-check { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; margin-top: 12px; font-size: 0.92rem; line-height: 1.45; cursor: pointer; clear: both; }
+.vh-check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--ev-primary, #650B19); }
+.vh-check a { color: var(--ev-primary, #650B19); font-weight: 700; }
+.vh-req-link { text-decoration: none; justify-content: center; }
+.vh-req-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0; counter-reset: vhstep; }
+.vh-req-steps li {
+    position: relative;
+    padding: 0 0 14px 38px;
+    line-height: 1.45;
+    color: #3A2F31;
+    counter-increment: vhstep;
+}
+.vh-req-steps li::before {
+    content: counter(vhstep);
+    position: absolute;
+    left: 0;
+    top: -2px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid var(--ev-line, #E5DCD0);
+    background-color: #FFFFFF;
+    color: var(--ev-muted, #6B5C60);
+    font-size: 0.8rem;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+.vh-req-steps li::after {
+    content: '';
+    position: absolute;
+    left: 12px;
+    top: 26px;
+    bottom: 2px;
+    width: 2px;
+    background-color: var(--ev-line, #E5DCD0);
+}
+.vh-req-steps li:last-child { padding-bottom: 0; }
+.vh-req-steps li:last-child::after { display: none; }
+.vh-req-steps li.is-done::before { content: '\2713'; background-color: var(--ev-ok, #1F7A43); border-color: var(--ev-ok, #1F7A43); color: #FFFFFF; }
+.vh-req-steps li.is-current { font-weight: 700; color: var(--ev-primary-dark, #3a0710); }
+.vh-req-steps li.is-current::before { border-color: var(--ev-primary, #650B19); color: var(--ev-primary, #650B19); }
+.vh-req-steps li.is-closed::before { content: '\2715'; background-color: #B42318; border-color: #B42318; color: #FFFFFF; }
+.vh-req-status-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.vh-req-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; font-size: 0.95rem; }
+.vh-req-facts dt { color: var(--ev-muted, #6B5C60); }
+.vh-req-facts dd { margin: 0; font-weight: 700; color: #1A1A1A; }
+.vh-req-watch { margin-top: 12px; }
+.vh-req-withdraw { align-self: flex-start; background: none; border: none; padding: 0; font: inherit; font-size: 0.9rem; color: #B42318; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.vh-req-withdraw:disabled { opacity: 0.6; cursor: wait; }
+.vh-req-confirm { padding: 14px 16px; border-radius: 12px; background-color: #FDF3F2; border: 1px solid #F3C9C4; display: flex; flex-direction: column; gap: 10px; }
+.vh-req-confirm p { margin: 0; }
+.vh-req-confirm-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.vh-req-confirm-actions button { padding: 8px 16px; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer; border: 2px solid #B42318; }
+.vh-req-confirm-actions .is-danger { background-color: #B42318; color: #FFFFFF; }
+.vh-req-confirm-actions .is-cancel { background-color: #FFFFFF; color: #B42318; }
 
 .vh-avail-empty { text-align: center; color: var(--color-text-muted); max-width: 640px; margin: 0 auto; }
 .vh-avail-request { max-width: 900px; margin: 28px auto 0; }
@@ -4628,8 +4741,9 @@ body.portal-theme .form-control:focus {
     .vh-prices { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
-    .vh-period { grid-template-columns: 1fr; grid-template-areas: "dates" "meta" "status"; }
-    .vh-period .vh-status { justify-self: start; margin-top: 6px; }
+    .vh-period { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "dates dates" "meta meta" "status action"; }
+    .vh-period .vh-status { justify-self: start; margin-top: 8px; }
+    .vh-period-btn { margin-top: 8px; justify-self: end; }
 }
 
 /* ==========================================================================

@@ -1925,6 +1925,71 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 .vhp-past { margin-top: 20px; }
 .vhp-past > .vhp-list { padding: 4px 14px 16px; }
 
+/* Periode die bij een lopende aanvraag hoort: link naar het tabblad Aanvragen. */
+.vhp-period-req {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--p-line);
+  border-radius: 999px;
+  background: var(--p-surface-2);
+  color: var(--p-navy-2);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.vhp-period-req:hover { border-color: var(--p-navy-2); }
+.vhp-period-req i { margin-right: 4px; }
+
+/* Aanvragen: kaart met kop, volgende stap, betaalvinkjes en uitklapbare gegevens. */
+.vhp-req { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.vhp-req.is-late { border-left: 4px solid var(--p-warning); }
+.vhp-req-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.vhp-req-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.vhp-req-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 1rem; color: var(--p-text, #162544); }
+.vhp-req-ref { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; font-weight: 700; }
+.vhp-req-meta { font-size: 0.86rem; }
+.vhp-req-side { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.vhp-req-actions { gap: 8px; flex-wrap: wrap; }
+.vhp-req-pay { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.vhp-req-details > summary { font-size: 0.85rem; }
+.vhp-req-body { display: flex; flex-direction: column; gap: 14px; padding: 4px 14px 16px; }
+.vhp-req-stamps { margin: 0; font-size: 0.8rem; }
+
+/* Blok "Contract sturen naar": alle gegevens met een kopieerknop per veld. */
+.vhp-contract { border: 1px solid var(--p-line); border-radius: var(--p-r); background: #FFFFFF; }
+.vhp-contract-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--p-line);
+}
+.vhp-contract-title { margin: 0; font-size: 0.9rem; font-weight: 800; color: var(--p-text, #162544); }
+.vhp-contract-title i { margin-right: 6px; color: var(--p-navy-2); }
+.vhp-kv { margin: 0; padding: 4px 12px 8px; }
+.vhp-kv-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--p-surface-2);
+  font-size: 0.88rem;
+}
+.vhp-kv-row:last-child { border-bottom: none; }
+.vhp-kv-row dt { color: var(--p-muted); }
+.vhp-kv-row dd { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; min-width: 0; }
+.vhp-kv-row dd span { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .vhp-kv-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .vhp-req-head { flex-direction: column; }
+  .vhp-req-side { align-self: stretch; justify-content: space-between; }
+}
+
 /* Forfaits en EGW-tarieven: omschrijving, bedrag, eenheid/per, verwijderen. */
 .vhp-rows { display: flex; flex-direction: column; gap: 8px; }
 .vhp-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 150px auto; gap: 8px; align-items: center; }

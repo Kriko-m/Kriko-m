@@ -6,11 +6,14 @@ import PortaalToast, { type ToastState } from '../_components/PortaalToast'
 import ConfirmDialog from '../_components/ConfirmDialog'
 import { EmptyState, IconLabel, PopoverMenu, PortaalModal, SaveBar, Tabs, TopbarActions } from '../_components/ui'
 import { toLocalDateStr } from '../_components/calendarDates'
+import AanvragenPanel from './AanvragenPanel'
 import {
+  ACTIVE_REQUEST_STATUSES,
   FORFAIT_PER_LABEL,
   LIMITS,
   PERIOD_STATUSES,
   PERIOD_STATUS_LABEL,
+  REQUEST_STATUS_LABEL,
   WEEKDAY_NAMES,
   addDays,
   estimatePrice,
@@ -25,19 +28,22 @@ import {
   type ForfaitPer,
   type PeriodStatus,
   type RentalForfait,
+  type RentalEditableSettings,
   type RentalPeriod,
-  type RentalPublicSettings,
+  type RentalRequest,
   type RentalSettings,
 } from '@/lib/verhuur'
 
+export type VerhuurTab = 'aanvragen' | 'periodes' | 'tarieven'
+
 interface Props {
   initialPeriods: RentalPeriod[]
+  initialRequests: RentalRequest[]
   initialSettings: RentalSettings
+  initialTab: VerhuurTab
   siteUrl: string
   setupError: string
 }
-
-type Tab = 'periodes' | 'tarieven'
 
 type PeriodDraft = Omit<RentalPeriod, 'id'> & { id?: string }
 
@@ -59,7 +65,7 @@ const STATUS_BADGE: Record<PeriodStatus, string> = {
 const STATUS_HINT: Record<PeriodStatus, string> = {
   concept: 'Niet zichtbaar op de website.',
   te_huur: 'Op de website als vrij.',
-  in_optie: 'Er loopt een aanvraag of het contract is verstuurd.',
+  in_optie: 'Er loopt een aanvraag of het contract is verstuurd. Bezoekers kunnen zich laten verwittigen als ze vrijkomt.',
   bezet: 'Het getekende contract is terug.',
 }
 
@@ -69,7 +75,7 @@ const DEFAULT_EGW: EgwRate[] = [
   { id: 'egw_water', label: 'Water', unit: 'm³', price: 0 },
 ]
 
-function publicPart(s: RentalSettings): RentalPublicSettings {
+function editablePart(s: RentalSettings): RentalEditableSettings {
   const { ics_token: _token, ...rest } = s
   void _token
   return rest
@@ -79,10 +85,24 @@ function overlaps(a: { arrival: string; departure: string }, b: { arrival: strin
   return a.arrival < b.departure && b.arrival < a.departure
 }
 
-export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl, setupError }: Props) {
+export default function VerhuurClient({ initialPeriods, initialRequests, initialSettings, initialTab, siteUrl, setupError }: Props) {
   const router = useRouter()
-  const [tab, setTab] = useState<Tab>('periodes')
+  const [tab, setTab] = useState<VerhuurTab>(initialTab)
   const [periods, setPeriods] = useState<RentalPeriod[]>(initialPeriods)
+  const [requests, setRequests] = useState<RentalRequest[]>(initialRequests)
+
+  // Na router.refresh() komen er verse lijsten van de server (een aanvraag kan een
+  // periode splitsen of samenvoegen): neem ze over. Patroon "state uit props".
+  const [prevPeriods, setPrevPeriods] = useState(initialPeriods)
+  if (initialPeriods !== prevPeriods) {
+    setPrevPeriods(initialPeriods)
+    setPeriods(initialPeriods)
+  }
+  const [prevRequests, setPrevRequests] = useState(initialRequests)
+  if (initialRequests !== prevRequests) {
+    setPrevRequests(initialRequests)
+    setRequests(initialRequests)
+  }
   const [toast, setToast] = useState<ToastState | null>(null)
 
   const [editing, setEditing] = useState<PeriodDraft | null>(null)
@@ -91,13 +111,29 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
   const [busy, setBusy] = useState(false)
 
   const [saved, setSaved] = useState<RentalSettings>(initialSettings)
-  const [draft, setDraft] = useState<RentalPublicSettings>(publicPart(initialSettings))
+  const [draft, setDraft] = useState<RentalEditableSettings>(editablePart(initialSettings))
   const [savingSettings, setSavingSettings] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [confirmNewToken, setConfirmNewToken] = useState(false)
 
   const today = toLocalDateStr(new Date())
-  const settingsDirty = JSON.stringify(draft) !== JSON.stringify(publicPart(saved))
+  const settingsDirty = JSON.stringify(draft) !== JSON.stringify(editablePart(saved))
+
+  // Periode → lopende aanvraag (die periode volgt de aanvraag).
+  const requestByPeriod = useMemo(() => {
+    const map = new Map<string, RentalRequest>()
+    for (const r of requests) if (r.period_id && ACTIVE_REQUEST_STATUSES.includes(r.status)) map.set(r.period_id, r)
+    return map
+  }, [requests])
+  const openRequests = requests.filter(r => ['nieuw', 'goedgekeurd', 'contract_verstuurd'].includes(r.status)).length
+
+  function onRequestChange(updated: RentalRequest | null, removedId?: string) {
+    if (removedId) setRequests(list => list.filter(r => r.id !== removedId))
+    if (updated) {
+      setRequests(list => list.map(r => (r.id === updated.id ? updated : r)))
+      router.refresh()
+    }
+  }
 
   const sorted = useMemo(() => [...periods].sort((a, b) => a.arrival.localeCompare(b.arrival)), [periods])
   const upcoming = sorted.filter(p => p.departure > today)
@@ -219,7 +255,7 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
 
   // ── Tarieven en instellingen ───────────────────────────────────────────
 
-  function setField<K extends keyof RentalPublicSettings>(key: K, value: RentalPublicSettings[K]) {
+  function setField<K extends keyof RentalEditableSettings>(key: K, value: RentalEditableSettings[K]) {
     setDraft(d => ({ ...d, [key]: value }))
   }
 
@@ -246,7 +282,7 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
       }
       const next = data as RentalSettings
       setSaved(next)
-      setDraft(publicPart(next))
+      setDraft(editablePart(next))
       setToast({ type: 'success', text: extra.regenerate_ics_token ? 'Nieuwe agendalink gemaakt.' : 'Instellingen bewaard.' })
     } finally {
       setSavingSettings(false)
@@ -287,6 +323,7 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
 
   function renderPeriod(p: RentalPeriod) {
     const nights = nightsBetween(p.arrival, p.departure)
+    const request = requestByPeriod.get(p.id)
     return (
       <li key={p.id} className="p-card vhp-period">
         <div className="vhp-period-main">
@@ -295,6 +332,11 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
             {nightsLabel(nights)}
             {!p.whole_only && ` · vrij te kiezen, min. ${nightsLabel(p.min_nights)}`}
           </span>
+          {request && (
+            <button type="button" className="vhp-period-req" onClick={() => setTab('aanvragen')}>
+              <i className="fa-solid fa-inbox" aria-hidden="true" /> Aanvraag {request.reference}: {REQUEST_STATUS_LABEL[request.status].toLowerCase()}
+            </button>
+          )}
           {(p.group_name || p.note) && (
             <span className="vhp-period-extra">
               {p.group_name && <span><i className="fa-solid fa-people-group" aria-hidden="true" /> {p.group_name}</span>}
@@ -303,6 +345,9 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
           )}
         </div>
         <div className="vhp-period-side">
+          {request ? (
+            <span className={`p-badge ${STATUS_BADGE[p.status]}`} title="Volgt de aanvraag">{PERIOD_STATUS_LABEL[p.status]}</span>
+          ) : (
           <PopoverMenu
             label="Status wijzigen"
             buttonClassName={`p-badge ${STATUS_BADGE[p.status]} p-badge--btn`}
@@ -318,15 +363,18 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
               </>
             )}
           </PopoverMenu>
+          )}
           <PopoverMenu>
             {close => (
               <>
                 <button type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); setEditing({ ...p }) }}>
-                  <i className="fa-solid fa-pen" /> Bewerken
+                  <i className="fa-solid fa-pen" /> {request ? 'Notitie bewerken' : 'Bewerken'}
                 </button>
-                <button type="button" role="menuitem" className="p-menu-item p-menu-item--danger" onClick={() => { close(); setDeleting(p) }}>
-                  <i className="fa-solid fa-trash" /> Verwijderen
-                </button>
+                {!request && (
+                  <button type="button" role="menuitem" className="p-menu-item p-menu-item--danger" onClick={() => { close(); setDeleting(p) }}>
+                    <i className="fa-solid fa-trash" /> Verwijderen
+                  </button>
+                )}
               </>
             )}
           </PopoverMenu>
@@ -339,6 +387,7 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
     if (!editing) return null
     const nights = nightsBetween(editing.arrival, editing.departure)
     const clash = periods.find(p => p.id !== editing.id && overlaps(p, editing))
+    const locked = Boolean(editing.id && requestByPeriod.has(editing.id))
     const set = (patch: Partial<PeriodDraft>) => setEditing(e => (e ? { ...e, ...patch } : e))
     return (
       <PortaalModal
@@ -355,14 +404,20 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
         }
       >
         <div className="p-form">
+          {locked && (
+            <div className="p-alert p-alert--warning">
+              <i className="fa-solid fa-lock" />
+              <span>Deze periode hoort bij een lopende aanvraag. Data en status volgen de aanvraag; je kan hier enkel de notitie aanpassen.</span>
+            </div>
+          )}
           <div className="p-form-row">
             <label className="p-field">
               <span className="p-field-label">Aankomst</span>
-              <input type="date" className="p-input" value={editing.arrival} onChange={e => set({ arrival: e.target.value })} />
+              <input type="date" className="p-input" disabled={locked} value={editing.arrival} onChange={e => set({ arrival: e.target.value })} />
             </label>
             <label className="p-field">
               <span className="p-field-label">Vertrek</span>
-              <input type="date" className="p-input" value={editing.departure} min={editing.arrival ? addDays(editing.arrival, 1) : undefined} onChange={e => set({ departure: e.target.value })} />
+              <input type="date" className="p-input" disabled={locked} value={editing.departure} min={editing.arrival ? addDays(editing.arrival, 1) : undefined} onChange={e => set({ departure: e.target.value })} />
             </label>
           </div>
           {nights >= 1
@@ -377,14 +432,14 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
 
           <label className="p-field">
             <span className="p-field-label">Status</span>
-            <select className="p-input" value={editing.status} onChange={e => set({ status: e.target.value as PeriodStatus })}>
+            <select className="p-input" disabled={locked} value={editing.status} onChange={e => set({ status: e.target.value as PeriodStatus })}>
               {PERIOD_STATUSES.map(s => <option key={s} value={s}>{PERIOD_STATUS_LABEL[s]}</option>)}
             </select>
             <span className="p-field-hint">{STATUS_HINT[editing.status]}</span>
           </label>
 
           <label className="p-check">
-            <input type="checkbox" checked={!editing.whole_only} onChange={e => set({ whole_only: !e.target.checked })} />
+            <input type="checkbox" disabled={locked} checked={!editing.whole_only} onChange={e => set({ whole_only: !e.target.checked })} />
             <span>
               Huurder kiest zelf data binnen deze periode
               <small>Handig voor een lange zomerperiode. Anders is de periode enkel als geheel te huur.</small>
@@ -393,11 +448,11 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
           {!editing.whole_only && (
             <label className="p-field">
               <span className="p-field-label">Minimum aantal nachten</span>
-              <input type="number" className="p-input" min={1} max={LIMITS.maxNights} value={editing.min_nights} onChange={e => set({ min_nights: Math.max(1, Number(e.target.value) || 1) })} />
+              <input type="number" className="p-input" disabled={locked} min={1} max={LIMITS.maxNights} value={editing.min_nights} onChange={e => set({ min_nights: Math.max(1, Number(e.target.value) || 1) })} />
             </label>
           )}
 
-          {(editing.status === 'in_optie' || editing.status === 'bezet') && (
+          {!locked && (editing.status === 'in_optie' || editing.status === 'bezet') && (
             <label className="p-field">
               <span className="p-field-label">Groep (intern)</span>
               <input className="p-input" value={editing.group_name} maxLength={LIMITS.groupName} placeholder="bv. Chiro Sint-Jan Gent" onChange={e => set({ group_name: e.target.value })} />
@@ -671,6 +726,16 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
                 )}
               </div>
             </div>
+            <label className="p-field">
+              <span className="p-field-label">Meldingen van aanvragen naar</span>
+              <input type="email" className="p-input" value={draft.notify_email} maxLength={LIMITS.email} placeholder="verhuur@kriko-m.be" onChange={e => setField('notify_email', e.target.value)} />
+              <span className="p-field-hint">Leeg = het verhuuradres uit de site-instellingen. Groepen die antwoorden op hun bevestiging, mailen ook naar dit adres.</span>
+            </label>
+            <label className="p-field">
+              <span className="p-field-label">Getekend contract terug binnen (dagen)</span>
+              <input type="number" className="p-input" min={1} max={365} value={draft.contract_days} onChange={e => setField('contract_days', Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+              <span className="p-field-hint">Daarna wordt de aanvraag gemarkeerd. Ze vervalt niet vanzelf.</span>
+            </label>
             <label className="p-field p-field--wide">
               <span className="p-field-label">Melding op de verhuurpagina</span>
               <textarea className="p-input" rows={2} maxLength={LIMITS.publicNote} value={draft.public_note} placeholder="bv. Nieuwe periodes voor najaar 2027 verschijnen half januari." onChange={e => setField('public_note', e.target.value)} />
@@ -721,12 +786,25 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
         value={tab}
         onChange={setTab}
         tabs={[
+          { id: 'aanvragen', label: 'Aanvragen', icon: 'fa-solid fa-inbox', count: openRequests },
           { id: 'periodes', label: 'Periodes', icon: 'fa-solid fa-calendar-days', count: upcoming.length },
           { id: 'tarieven', label: 'Tarieven en info', icon: 'fa-solid fa-sliders' },
         ]}
       />
 
-      {tab === 'periodes' ? renderPeriodes() : renderTarieven()}
+      {tab === 'aanvragen' && (
+        <AanvragenPanel
+          requests={requests}
+          bankIban={saved.bank_iban}
+          contractDays={saved.contract_days}
+          siteUrl={siteUrl}
+          today={today}
+          onChange={onRequestChange}
+          onToast={setToast}
+        />
+      )}
+      {tab === 'periodes' && renderPeriodes()}
+      {tab === 'tarieven' && renderTarieven()}
 
       {renderPeriodModal()}
       {renderSeriesModal()}
@@ -755,7 +833,7 @@ export default function VerhuurClient({ initialPeriods, initialSettings, siteUrl
         visible={tab === 'tarieven' && settingsDirty}
         saving={savingSettings}
         onSave={() => saveSettings()}
-        onCancel={() => setDraft(publicPart(saved))}
+        onCancel={() => setDraft(editablePart(saved))}
       />
 
       <PortaalToast toast={toast} onClose={() => setToast(null)} />

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
 import { requireVerhuur } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase'
+import { activeRequestForPeriod, notifyWatchers } from '@/lib/verhuur-db'
 import { RENTAL_PERIOD_COLUMNS, isOverlapError, nightsBetween, toRentalPeriod, validatePeriodInput, LIMITS } from '@/lib/verhuur'
 
 // Een verhuurperiode aanpassen (data, status, groep, notitie, ...).
@@ -24,6 +25,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   // Wordt maar één van de twee datums aangepast, controleer dan de combinatie.
   const existing = toRentalPeriod(current as Record<string, unknown>)
+
+  // Een periode met een lopende aanvraag volgt die aanvraag: data en status wijzig je via Aanvragen.
+  const locked = ['arrival', 'departure', 'status', 'whole_only', 'min_nights'] as const
+  if (locked.some(k => k in checked.value && checked.value[k] !== existing[k])) {
+    const active = await activeRequestForPeriod(id)
+    if (active) {
+      return NextResponse.json(
+        { error: `Deze periode hoort bij aanvraag ${active.reference}. Wijzig de status via het tabblad Aanvragen.` },
+        { status: 409 }
+      )
+    }
+  }
   const arrival = checked.value.arrival ?? existing.arrival
   const departure = checked.value.departure ?? existing.departure
   const nights = nightsBetween(arrival, departure)
@@ -45,7 +58,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   revalidateTag('verhuur', { expire: 0 })
-  return NextResponse.json(toRentalPeriod(data as Record<string, unknown>))
+  const saved = toRentalPeriod(data as Record<string, unknown>)
+
+  // Met de hand terug vrij gezet: wie wachtte krijgt een mail. Bezet: de lijst vervalt.
+  if (existing.status !== saved.status) {
+    if (saved.status === 'te_huur') await notifyWatchers(saved.id, saved.arrival, saved.departure)
+    else if (saved.status === 'bezet' || saved.status === 'concept') await admin.from('rental_watchers').delete().eq('period_id', saved.id)
+  }
+  return NextResponse.json(saved)
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -53,6 +73,13 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   if (!user) return NextResponse.json({ error: 'Geen toegang' }, { status: 403 })
 
   const { id } = await params
+  const active = await activeRequestForPeriod(id)
+  if (active) {
+    return NextResponse.json(
+      { error: `Deze periode hoort bij aanvraag ${active.reference}. Weiger of trek die aanvraag eerst in.` },
+      { status: 409 }
+    )
+  }
   const { error, count } = await createAdminClient().from('rental_periods').delete({ count: 'exact' }).eq('id', id)
   if (error) {
     console.error('Verhuurperiode verwijderen mislukt:', error)

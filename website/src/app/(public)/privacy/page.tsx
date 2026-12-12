@@ -31,13 +31,18 @@ export default function PrivacyPage() {
       text: 'Onze website maakt uitsluitend gebruik van functionele cookies en lokale opslag (noodzakelijk voor de werking van het winkelmandje en sessiebeheer). Wij gebruiken geen tracking-, marketing- of analytische cookies van derden.'
     },
     {
+      id: 'verhuur',
+      title: '6. Verhuur van ons lokaal',
+      text: 'Vraag je ons lokaal aan via het formulier op de verhuurpagina, dan bewaren we de naam, het soort en de gemeente van je groep, het aantal leden en leiding, en de naam, het e-mailadres en het gsm-nummer van één contactpersoon. We gebruiken die gegevens enkel om je aanvraag op te volgen, het huurcontract op te maken en het verblijf en de waarborg af te rekenen. Alleen de verhuurverantwoordelijke en de groepsleiding zien ze. Vraag je om verwittigd te worden als een periode vrijkomt, dan bewaren we enkel je e-mailadres, sturen we je hoogstens één mail en wissen we het adres daarna meteen. Aanvragen bewaren we niet langer dan nodig voor de opvolging en de boekhouding van de vzw.'
+    },
+    {
       id: 'extern',
-      title: '6. Externe platformen',
-      text: 'Aanvragen voor het huren van onze scoutslokalen verlopen via het externe platform Kampas (Kampas.be). De officiële ledenadministratie verloopt via Groepsadministratie van Scouts & Gidsen Vlaanderen. Bij het gebruik van deze platformen gelden hun respectievelijke privacyvoorwaarden.'
+      title: '7. Externe platformen',
+      text: 'Ons lokaal staat ook op het platform Kampas (Kampas.be), maar aanvragen lopen via onze eigen website. De officiële ledenadministratie verloopt via Groepsadministratie van Scouts & Gidsen Vlaanderen. Bij het gebruik van deze platformen gelden hun respectievelijke privacyvoorwaarden.'
     },
     {
       id: 'rechten',
-      title: '7. Jouw rechten',
+      title: '8. Jouw rechten',
       text: 'Je hebt recht op inzage, correctie, beperking of verwijdering van je persoonsgegevens. Neem hiervoor contact met ons op via ons contactformulier of per mail naar de groepsleiding.'
     }
   ]
@@ -82,7 +87,7 @@ export default function PrivacyPage() {
             blockKey="privacy.main.sub"
             page="privacy"
             section="main"
-            defaultValue="Laatste update: augustus 2026 · KBO: BE0409.040.288"
+            defaultValue="Laatste update: december 2026 · KBO: BE0409.040.288"
             as="p"
             style={{ color: 'var(--color-text-muted)', marginBottom: 24, fontSize: '0.95rem' }}
           />

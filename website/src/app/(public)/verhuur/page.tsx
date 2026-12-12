@@ -4,7 +4,9 @@ import PhotoGallery from '@/components/PhotoGallery'
 import EditableText from '@/components/editing/EditableText'
 import EditableImage from '@/components/editing/EditableImage'
 import CopyButton from '@/components/CopyButton'
+import Link from 'next/link'
 import PrijsRekenhulp from '@/components/verhuur/PrijsRekenhulp'
+import VolgenKnop from '@/components/verhuur/VolgenKnop'
 import { getPublicVerhuur } from '@/lib/verhuur-db'
 import { todayInBrussels } from '@/lib/evenementen'
 import {
@@ -248,7 +250,7 @@ export default async function VerhuurPage() {
             )}
             <ul className="vh-legend" aria-label="Legende">
               <li><span className="vh-status vh-status--te_huur">Vrij</span> te huur, je kan aanvragen</li>
-              <li><span className="vh-status vh-status--in_optie">In optie</span> er loopt een aanvraag</li>
+              <li><span className="vh-status vh-status--in_optie">In optie</span> er loopt een aanvraag, je kan je laten verwittigen als ze vrijkomt</li>
               <li><span className="vh-status vh-status--bezet">Bezet</span> verhuurd</li>
             </ul>
 
@@ -278,6 +280,12 @@ export default async function VerhuurPage() {
                               {p.whole_only ? nightsLabel(nights) : `vrij te kiezen binnen deze periode, min. ${nightsLabel(p.min_nights)}`}
                             </span>
                             <span className={`vh-status vh-status--${p.status}`}>{PUBLIC_STATUS_LABEL[p.status]}</span>
+                            {p.status === 'te_huur' && (
+                              <Link href={`/verhuur/aanvragen/${p.id}`} className="vh-period-btn">
+                                Aanvragen <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+                              </Link>
+                            )}
+                            {p.status === 'in_optie' && <VolgenKnop periodId={p.id} />}
                           </li>
                         )
                       })}
@@ -308,7 +316,7 @@ export default async function VerhuurPage() {
                     page="verhuur"
                     section="avail"
                     field="content"
-                    defaultValue="Mail de periode, de naam van je groep en het aantal personen (leden en leiding) naar "
+                    defaultValue="Klik bij een vrije periode op Aanvragen en vul het formulier in. De periode staat dan meteen in optie voor jouw groep. Na goedkeuring krijg je het contract per mail. Vragen? Mail naar "
                     as="span"
                   />
                   {verhuurEmail && (

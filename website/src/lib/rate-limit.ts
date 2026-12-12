@@ -28,6 +28,11 @@ export const RATE_LIMITS = {
   // Inschrijvingen voor evenementen: een gezin schrijft 1-2 keer in; vlak voor de deadline
   // kan het druk zijn, dus een ruimer globaal plafond.
   evenementen: { perIp: { limit: 6, windowSeconds: 15 * 60 }, global: { limit: 120, windowSeconds: 60 * 60 } },
+  // Verhuuraanvragen: een groep vraagt 1 periode aan. Elke aanvraag zet een periode in optie
+  // en stuurt 2 mails, dus krap per IP. Globaal ruim genoeg voor de drukte als er periodes openkomen.
+  verhuur: { perIp: { limit: 3, windowSeconds: 60 * 60 }, global: { limit: 40, windowSeconds: 60 * 60 } },
+  // "Mail me als het vrijkomt": enkel een mailadres, geen mail bij inschrijven.
+  verhuurVolgen: { perIp: { limit: 10, windowSeconds: 60 * 60 }, global: { limit: 200, windowSeconds: 60 * 60 } },
 } satisfies Record<string, RateLimitRule>
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS

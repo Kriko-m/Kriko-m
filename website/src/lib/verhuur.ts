@@ -68,7 +68,15 @@ export interface RentalPublicSettings {
   public_note: string
 }
 
-export interface RentalSettings extends RentalPublicSettings {
+/** Wat het portaal kan aanpassen: publiek + interne instellingen. */
+export interface RentalEditableSettings extends RentalPublicSettings {
+  /** Krijgt meldingen van nieuwe aanvragen. Leeg = settings.verhuur_email. */
+  notify_email: string
+  /** Binnen hoeveel dagen het getekende contract terug moet zijn (daarna gemarkeerd in het portaal). */
+  contract_days: number
+}
+
+export interface RentalSettings extends RentalEditableSettings {
   ics_token: string
 }
 
@@ -95,6 +103,12 @@ export const LIMITS = {
   maxPersons: 1000,
   /** Een reeks maakt hoogstens zoveel periodes in één keer. */
   maxSeries: 120,
+  email: 160,
+  phone: 40,
+  name: 80,
+  city: 80,
+  remarks: 1500,
+  message: 3000,
   /** Een periode duurt hoogstens zoveel nachten (vangnet tegen tikfouten). */
   maxNights: 120,
 }
@@ -267,8 +281,8 @@ export function sanitizeEgwRates(raw: unknown): EgwRate[] {
 }
 
 /** Instellingen uit een PATCH-body: enkel de velden die erin staan. */
-export function sanitizeSettingsPatch(body: Record<string, unknown>): Partial<RentalPublicSettings> {
-  const out: Partial<RentalPublicSettings> = {}
+export function sanitizeSettingsPatch(body: Record<string, unknown>): Partial<RentalEditableSettings> {
+  const out: Partial<RentalEditableSettings> = {}
   if ('price_pp_night' in body) out.price_pp_night = amount(body.price_pp_night)
   if ('min_persons' in body) out.min_persons = wholeNumber(body.min_persons, LIMITS.maxPersons)
   if ('max_persons' in body) out.max_persons = wholeNumber(body.max_persons, LIMITS.maxPersons)
@@ -281,6 +295,11 @@ export function sanitizeSettingsPatch(body: Record<string, unknown>): Partial<Re
     out.reglement_url = url === '' || /^https:\/\//.test(url) ? url : ''
   }
   if ('public_note' in body) out.public_note = str(body.public_note, LIMITS.publicNote)
+  if ('notify_email' in body) {
+    const email = str(body.notify_email, LIMITS.email).toLowerCase()
+    out.notify_email = email === '' || isValidEmail(email) ? email : ''
+  }
+  if ('contract_days' in body) out.contract_days = Math.max(1, wholeNumber(body.contract_days, 365) || 14)
   return out
 }
 
@@ -297,6 +316,8 @@ export function toRentalSettings(row: Record<string, unknown> | null | undefined
     bank_iban: typeof r.bank_iban === 'string' ? r.bank_iban : '',
     reglement_url: typeof r.reglement_url === 'string' ? r.reglement_url : '',
     public_note: typeof r.public_note === 'string' ? r.public_note : '',
+    notify_email: typeof r.notify_email === 'string' ? r.notify_email : '',
+    contract_days: Number(r.contract_days) > 0 ? Number(r.contract_days) : 14,
     ics_token: typeof r.ics_token === 'string' ? r.ics_token : '',
   }
 }
@@ -356,4 +377,230 @@ export function validatePeriodInput(body: Record<string, unknown>, partial = fal
 /** Postgres-fout voor de overlap-regel van rental_periods. */
 export function isOverlapError(err: { code?: string; message?: string } | null | undefined): boolean {
   return Boolean(err && (err.code === '23P01' || /rental_periods_no_overlap/.test(err.message ?? '')))
+}
+
+
+// ── Aanvragen (fase 2) ─────────────────────────────────────────────────────
+
+export type RequestStatus = 'nieuw' | 'goedgekeurd' | 'contract_verstuurd' | 'bevestigd' | 'afgehandeld' | 'geweigerd' | 'ingetrokken'
+
+export const REQUEST_STATUSES: RequestStatus[] = ['nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld', 'geweigerd', 'ingetrokken']
+
+/** Lopend = houdt de periode vast. */
+export const ACTIVE_REQUEST_STATUSES: RequestStatus[] = ['nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld']
+export const CLOSED_REQUEST_STATUSES: RequestStatus[] = ['geweigerd', 'ingetrokken']
+
+export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
+  nieuw: 'Nieuw',
+  goedgekeurd: 'Goedgekeurd',
+  contract_verstuurd: 'Contract verstuurd',
+  bevestigd: 'Bevestigd',
+  afgehandeld: 'Afgehandeld',
+  geweigerd: 'Geweigerd',
+  ingetrokken: 'Ingetrokken',
+}
+
+/** Soorten groepen in het aanvraagformulier. Enkel jeugdbewegingen huren ons lokaal. */
+export const GROUP_TYPES = [
+  'Scouts en Gidsen Vlaanderen',
+  'FOS Open Scouting',
+  'Chiro',
+  'KSA',
+  'KLJ',
+  'Jeugd Rode Kruis',
+  'Andere jeugdbeweging',
+] as const
+
+export interface RequestPrice {
+  price_pp_night: number
+  min_persons: number
+  nights: number
+  persons: number
+  charged_persons: number
+  rent: number
+  forfaits: { label: string; amount: number }[]
+  total: number
+  deposit: number
+}
+
+export interface RentalRequest {
+  id: string
+  reference: string
+  period_id: string | null
+  arrival: string
+  departure: string
+  status: RequestStatus
+  group_name: string
+  group_type: string
+  group_city: string
+  members: number
+  leaders: number
+  contact_first: string
+  contact_last: string
+  contact_email: string
+  contact_phone: string
+  campfire: boolean
+  remarks: string
+  price: RequestPrice
+  huur_betaald: boolean
+  waarborg_betaald: boolean
+  note: string
+  approved_at: string | null
+  contract_sent_at: string | null
+  confirmed_at: string | null
+  closed_at: string | null
+  created_at: string
+}
+
+/** Kolommen voor het portaal (zonder de geheime statuscode). */
+export const RENTAL_REQUEST_COLUMNS =
+  'id, reference, period_id, arrival, departure, status, group_name, group_type, group_city, members, leaders, ' +
+  'contact_first, contact_last, contact_email, contact_phone, campfire, remarks, price, huur_betaald, waarborg_betaald, ' +
+  'note, approved_at, contract_sent_at, confirmed_at, closed_at, created_at'
+
+function toPrice(raw: unknown): RequestPrice {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0)
+  return {
+    price_pp_night: num(r.price_pp_night),
+    min_persons: num(r.min_persons),
+    nights: num(r.nights),
+    persons: num(r.persons),
+    charged_persons: num(r.charged_persons),
+    rent: num(r.rent),
+    forfaits: Array.isArray(r.forfaits)
+      ? r.forfaits.map(f => ({ label: String((f as Record<string, unknown>)?.label ?? ''), amount: num((f as Record<string, unknown>)?.amount) }))
+      : [],
+    total: num(r.total),
+    deposit: num(r.deposit),
+  }
+}
+
+export function toRentalRequest(row: Record<string, unknown>): RentalRequest {
+  const s = (v: unknown) => (typeof v === 'string' ? v : '')
+  const status = REQUEST_STATUSES.includes(row.status as RequestStatus) ? (row.status as RequestStatus) : 'nieuw'
+  return {
+    id: String(row.id),
+    reference: s(row.reference),
+    period_id: typeof row.period_id === 'string' ? row.period_id : null,
+    arrival: String(row.arrival).slice(0, 10),
+    departure: String(row.departure).slice(0, 10),
+    status,
+    group_name: s(row.group_name),
+    group_type: s(row.group_type),
+    group_city: s(row.group_city),
+    members: Number(row.members) || 0,
+    leaders: Number(row.leaders) || 0,
+    contact_first: s(row.contact_first),
+    contact_last: s(row.contact_last),
+    contact_email: s(row.contact_email),
+    contact_phone: s(row.contact_phone),
+    campfire: row.campfire === true,
+    remarks: s(row.remarks),
+    price: toPrice(row.price),
+    huur_betaald: row.huur_betaald === true,
+    waarborg_betaald: row.waarborg_betaald === true,
+    note: s(row.note),
+    approved_at: typeof row.approved_at === 'string' ? row.approved_at : null,
+    contract_sent_at: typeof row.contract_sent_at === 'string' ? row.contract_sent_at : null,
+    confirmed_at: typeof row.confirmed_at === 'string' ? row.confirmed_at : null,
+    closed_at: typeof row.closed_at === 'string' ? row.closed_at : null,
+    created_at: s(row.created_at),
+  }
+}
+
+export function isValidEmail(email: string): boolean {
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
+}
+
+export interface RequestInput {
+  arrival: string
+  departure: string
+  group_name: string
+  group_type: string
+  group_city: string
+  members: number
+  leaders: number
+  contact_first: string
+  contact_last: string
+  contact_email: string
+  contact_phone: string
+  campfire: boolean
+  remarks: string
+}
+
+/**
+ * Controleert een aanvraag tegen de periode en de instellingen. Zelfde regel in
+ * het formulier (meteen feedback) en in de API (de echte controle).
+ */
+export function validateRequest(
+  body: Record<string, unknown>,
+  period: Pick<RentalPeriod, 'arrival' | 'departure' | 'whole_only' | 'min_nights'>,
+  settings: Pick<RentalPublicSettings, 'max_persons'>,
+): { error: string } | { value: RequestInput } {
+  const arrival = period.whole_only ? period.arrival : body.arrival
+  const departure = period.whole_only ? period.departure : body.departure
+  if (!isDateStr(arrival) || !isDateStr(departure)) return { error: 'Kies je aankomst- en vertrekdatum.' }
+  if (arrival < period.arrival || departure > period.departure) return { error: 'Kies data binnen de vrije periode.' }
+  const nights = nightsBetween(arrival, departure)
+  if (nights < 1) return { error: 'De vertrekdatum moet na de aankomstdatum liggen.' }
+  if (!period.whole_only && nights < period.min_nights) return { error: `Voor deze periode is het minimum ${nightsLabel(period.min_nights)}.` }
+
+  const group_name = str(body.group_name, LIMITS.groupName)
+  if (!group_name) return { error: 'Vul de naam van je groep in.' }
+  const group_type = str(body.group_type, LIMITS.label)
+  if (!(GROUP_TYPES as readonly string[]).includes(group_type)) return { error: 'Kies het soort jeugdbeweging.' }
+  const group_city = str(body.group_city, LIMITS.city)
+  if (!group_city) return { error: 'Vul de gemeente van je groep in.' }
+
+  const members = wholeNumber(body.members, LIMITS.maxPersons)
+  const leaders = wholeNumber(body.leaders, LIMITS.maxPersons)
+  if (members + leaders < 1) return { error: 'Vul het aantal leden en leiding in.' }
+  if (settings.max_persons > 0 && members + leaders > settings.max_persons) {
+    return { error: `Het lokaal is voor maximaal ${settings.max_persons} personen.` }
+  }
+
+  const contact_first = str(body.contact_first, LIMITS.name)
+  const contact_last = str(body.contact_last, LIMITS.name)
+  if (!contact_first || !contact_last) return { error: 'Vul de voornaam en naam van de contactpersoon in.' }
+  const contact_email = str(body.contact_email, LIMITS.email).toLowerCase()
+  if (!isValidEmail(contact_email)) return { error: 'Vul een geldig e-mailadres in.' }
+  const contact_phone = str(body.contact_phone, LIMITS.phone)
+  if (contact_phone.replace(/[^0-9]/g, '').length < 8) return { error: 'Vul een geldig gsm-nummer in.' }
+
+  if (body.accept_reglement !== true) return { error: 'Bevestig dat je het huishoudelijk reglement gelezen hebt.' }
+  if (body.accept_privacy !== true) return { error: 'Bevestig dat je de privacyverklaring gelezen hebt.' }
+
+  return {
+    value: {
+      arrival, departure, group_name, group_type, group_city, members, leaders,
+      contact_first, contact_last, contact_email, contact_phone,
+      campfire: body.campfire === true,
+      remarks: str(body.remarks, LIMITS.remarks),
+    },
+  }
+}
+
+/** Vaste prijskopie voor een aanvraag. */
+export function requestPrice(settings: Pick<RentalPublicSettings, 'price_pp_night' | 'min_persons' | 'forfaits' | 'deposit'>, persons: number, nights: number): RequestPrice {
+  const est = estimatePrice(settings, persons, nights)
+  return {
+    price_pp_night: settings.price_pp_night,
+    min_persons: settings.min_persons,
+    nights: est.nights,
+    persons: est.persons,
+    charged_persons: est.chargedPersons,
+    rent: est.rent,
+    forfaits: est.forfaits,
+    total: est.total,
+    deposit: est.deposit,
+  }
+}
+
+/** "12 maart 2027, 14:05" in Belgische tijd. */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Brussels' })
 }

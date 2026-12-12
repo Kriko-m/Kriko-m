@@ -37,9 +37,10 @@ group's communication channels.
   - Evenementen: transfer to the IBAN set per form (in practice `BE28 7370 2296 7320`) with free reference
     `PREFIX-001` (e.g. `BBQ27-042`), or cash/Payconiq at the kassa on the day.
 
-**In progress (see `PLAN_VERHUUR.md`):** in-house verhuur. Fase 1 (periods + public availability + prices) is
-built; fase 2 (request form, "mail me als het vrijkomt") and fase 3 (waarborg afrekening with EGW meter readings)
-are planned. Don't block this work because older docs said "redirect to Kampas".
+**In progress (see `PLAN_VERHUUR.md`):** in-house verhuur. Fase 1 (periods + public availability + prices) and
+fase 2 (request form, status page, "mail me als het vrijkomt", Aanvragen in the portaal) are built; fase 3
+(waarborg afrekening with EGW meter readings) is planned. Don't block this work because older docs said
+"redirect to Kampas".
 
 ## 2. Organisation facts
 
@@ -61,7 +62,7 @@ are planned. Don't block this work because older docs said "redirect to Kampas".
   `settings` rows to client components.
 - **Tables:** `settings` (one row: site facts, takken/leiding JSONB, ICS tokens, …), `site_content` (live-edited
   texts/photos), `calendar`, `echos`, `shop_products`, `orders`, `portal_resources`, `event_forms`,
-  `event_registrations`, `rental_periods`, `rental_settings`. Exact schema: `supabase/schema.sql`.
+  `event_registrations`, `rental_periods`, `rental_settings`, `rental_requests`, `rental_watchers`. Exact schema: `supabase/schema.sql`.
 - **Live bewerken:** groepsleiding edits texts/photos on the public site itself (`?edit=true`,
   `components/editing/*`, stored in `site_content`).
 - **Mail** (`lib/email.ts`): order confirmation to the customer, notifications to webshop/financial, contact form.
@@ -155,12 +156,25 @@ The API guard must match this table; hiding a button in the UI is not enough.
 - `rental_settings` (one row): price per person per night, minimum persons, forfaits (JSONB), waarborg, EGW rates
   (JSONB, per unit), vzw IBAN (`BE28 7370 2296 7320`, not the groepskas), reglement PDF, public note, and the secret
   `ics_token` for `api/verhuur/ics/<token>`. Never send `ics_token` to public pages (`getPublicVerhuur()` strips it).
-- Pure logic and types: `lib/verhuur.ts` (`estimatePrice`, `seriesPeriods`, input sanitizing); reads:
-  `lib/verhuur-db.ts`. Portaal: `/portaal/verhuur` (tabs Periodes / Tarieven en info). Writes:
-  `api/admin/verhuur/periodes[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
-  `revalidateTag('verhuur', { expire: 0 })`.
-- Public `/verhuur`: availability per month, prices + calculator, FAQ (Live bewerken). If the tables don't exist the
-  page falls back to the Kampas button.
+- `rental_requests`: aanvragen `VH-0001` (status `nieuw` → `goedgekeurd` → `contract_verstuurd` → `bevestigd` →
+  `afgehandeld`, or `geweigerd` / `ingetrokken`, which are final). A request holds its period: change statuses
+  only through the SQL functions `rental_request_create()` (reserves a `te_huur` period, splits a flexible one) and
+  `rental_request_set_status()` (keeps the period `in_optie` / `bezet` / back `te_huur`, merges free pieces). The
+  period API refuses date/status edits and deletes while a request is active. `status_token` = secret link to the
+  public status page `/verhuur/aanvraag/<token>`; never list it in the portaal or other pages.
+- `rental_watchers`: "mail me als het vrijkomt" (period + email only). When a period becomes `te_huur` again
+  (`notifyWatchers()` in `lib/verhuur-db.ts`) everyone gets one mail at the same time and the list is wiped; on
+  `bezet` the list is wiped without mail.
+- Pure logic and types: `lib/verhuur.ts` (`estimatePrice`, `seriesPeriods`, `validateRequest`, input sanitizing);
+  reads: `lib/verhuur-db.ts`; mails: `lib/verhuur-email.ts`. **Mail dry-run:** in development (localhost) verhuur
+  mails are only logged, never sent; `VERHUUR_MAIL_DRYRUN=1|0` forces it. Portaal: `/portaal/verhuur` (tabs
+  Aanvragen / Periodes / Tarieven en info, `?tab=`). Writes: `api/admin/verhuur/periodes[/id]`,
+  `api/admin/verhuur/aanvragen/[id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
+  `revalidateTag('verhuur', { expire: 0 })`. Public writes: `api/verhuur/aanvragen` (honeypot, timing, rate limit
+  `verhuur`), `api/verhuur/aanvraag/[token]` (intrekken), `api/verhuur/volgen` (rate limit `verhuurVolgen`).
+- Public `/verhuur`: availability per month (Aanvragen button on free periods, "Mail me als ze vrijkomt" on periods
+  in optie), prices + calculator, FAQ (Live bewerken); request form `/verhuur/aanvragen/<period id>`. If the tables
+  don't exist the page falls back to the Kampas button.
 - The site never makes, sends or stores contracts, invoices or annulations: contracts go by mail.
 
 ## 8. Design system
