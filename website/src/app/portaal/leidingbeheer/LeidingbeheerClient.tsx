@@ -436,19 +436,19 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
     { id: 'opslag', name: 'Opslag' },
   ]
 
-  /** Takfoto als klein voorbeeld; klikken opent een menu met wijzigen/verwijderen. */
-  function renderPhotoThumb(colId: string, label: string) {
+  /** Fotomenu (wijzigen / bekijken / verwijderen) als knop op een banner of miniatuur. */
+  function renderPhotoMenu(colId: string, label: string, variant: 'banner' | 'thumb') {
     const url = photos[colId]
     const has = Boolean(url && url.trim() !== '')
     const busy = uploadingCol === colId
     return (
       <PopoverMenu
-        align="start"
+        align={variant === 'banner' ? 'end' : 'start'}
         label={`Foto ${label}`}
-        buttonClassName={`p-lb-thumb${has ? '' : ' is-empty'}`}
+        buttonClassName={variant === 'banner' ? 'p-lb-photo-btn' : `p-lb-thumb${has ? '' : ' is-empty'}`}
         trigger={
           busy ? <i className="fa-solid fa-spinner fa-spin" /> :
-          has ? <Image src={url} alt="" fill sizes="96px" style={{ objectFit: 'cover' }} /> :
+          variant === 'thumb' && has ? <Image src={url} alt="" fill sizes="96px" style={{ objectFit: 'cover' }} /> :
           <i className="fa-solid fa-camera" />
         }
       >
@@ -473,10 +473,10 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
     )
   }
 
-  function renderLeaderRow(leader: Leader, col: LeidingbeheerTak, index: number, showPhone = false, grlBadge = true) {
+  /** Een naam (en gsm) per regel; slepen kan enkel binnen takken en opslag. */
+  function renderLeaderRow(leader: Leader, col: LeidingbeheerTak, index: number, opts: { draggable?: boolean; grlBadge?: boolean } = {}) {
+    const { draggable = true, grlBadge = true } = opts
     const isDragging = draggedItem?.leader.id === leader.id
-    // In de groepsleidingsectie niet slepen: de index daar hoort niet bij de tak-kolom.
-    const draggable = !showPhone
     return (
       <li
         key={leader.id || `${col}-${index}`}
@@ -487,23 +487,18 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
         onDragOver={draggable ? e => { e.preventDefault(); e.stopPropagation(); handleDragOverColumn(e, col) } : undefined}
         onDrop={draggable ? e => { e.preventDefault(); e.stopPropagation(); handleDrop(e, col, index) } : undefined}
       >
-        {draggable && <i className="fa-solid fa-grip-vertical p-lb-grip" aria-hidden="true" />}
         <button type="button" className="p-lb-main" onClick={() => openEditLeaderModal(leader, col)} title="Bewerken">
           <span className="p-lb-name">
             <span className="p-truncate">{leader.name}</span>
             {grlBadge && leader.is_groepsleiding && <span className="p-badge p-lb-grl" title="Ook groepsleiding">GRL</span>}
           </span>
-          {(leader.totem || (showPhone && leader.phone)) && (
-            <span className="p-lb-sub">
-              {leader.totem && <span className="p-truncate" style={{ fontStyle: 'italic' }}>{leader.totem}</span>}
-              {showPhone && leader.phone && <span className="p-lb-phone"><i className="fa-solid fa-phone" /> {leader.phone}</span>}
-            </span>
-          )}
+          {leader.phone && <span className="p-lb-phone">{leader.phone}</span>}
         </button>
-        <i className="fa-solid fa-pen p-lb-edit" aria-hidden="true" />
       </li>
     )
   }
+
+  const opslag = columns.opslag || []
 
   return (
     <div className="p-page">
@@ -515,61 +510,57 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
         </button>
       </TopbarActions>
 
-      <p className="p-section-sub p-hide-touch" style={{ margin: 0 }}>
-        Sleep leiding naar een andere tak of naar Opslag, of klik op een naam om te bewerken. Wijzigingen staan pas online na <strong>Opslaan</strong>.
-      </p>
-      <p className="p-section-sub p-show-touch" style={{ margin: 0 }}>
-        Tik op een naam om te bewerken of naar een andere tak te verplaatsen. Wijzigingen staan pas online na <strong>Opslaan</strong>.
-      </p>
-
-      {/* Groepsleiding */}
-      <section className="p-card p-lb-col" style={{ ['--tak' as string]: 'var(--color-primary, #650B19)' }}>
-        <header className="p-lb-head">
-          {renderPhotoThumb('groepsleiding', 'groepsleiding')}
-          <h2 className="p-section-title">Groepsleiding <span className="p-badge p-badge--neutral">{groepsleidingMembers.length}</span></h2>
-          <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => openAddLeaderModal('groepsleiding', true)} title="Groepsleiding toevoegen">
-            <i className="fa-solid fa-plus" /><span className="p-hide-phone">Toevoegen</span>
+      {/* Groepsleiding: strook boven de takken */}
+      <section className="p-card p-lb-strip">
+        <header className="p-lb-strip-head">
+          {renderPhotoMenu('groepsleiding', 'groepsleiding', 'thumb')}
+          <h2 className="p-lb-title">Groepsleiding</h2>
+          <button type="button" className="p-btn p-btn--ghost p-btn--sm p-btn--icon" onClick={() => openAddLeaderModal('groepsleiding', true)} title="Groepsleiding toevoegen" aria-label="Groepsleiding toevoegen">
+            <i className="fa-solid fa-plus" />
           </button>
         </header>
         {groepsleidingMembers.length === 0 ? (
-          <p className="p-section-sub" style={{ padding: '4px 16px 16px' }}>Nog geen groepsleiding ingesteld.</p>
+          <p className="p-lb-empty">Nog geen groepsleiding ingesteld.</p>
         ) : (
           <ul className="p-lb-list p-lb-list--grid">
             {groepsleidingMembers.map(({ leader, branch }, index) => (
-              renderLeaderRow(leader, branch, index, true, false)
+              renderLeaderRow(leader, branch, index, { draggable: false, grlBadge: false })
             ))}
           </ul>
         )}
       </section>
 
-      {/* Takken */}
+      {/* Takken: 2 x 2 kaarten met de takfoto als banner */}
       <div className="p-lb-takken">
         {ACTIVE_COLUMNS.map(col => {
           const list = columns[col.id] || []
           const isTarget = dragOverCol === col.id
+          const url = photos[col.id]
+          const has = Boolean(url && url.trim() !== '')
           return (
             <section
               key={col.id}
-              className={`p-card p-lb-col${isTarget ? ' is-target' : ''}`}
+              className={`p-card p-card--flush p-lb-card${isTarget ? ' is-target' : ''}`}
               style={{ ['--tak' as string]: col.color }}
               onDragOver={e => handleDragOverColumn(e, col.id)}
               onDragLeave={() => handleDragLeaveColumn(col.id)}
               onDrop={e => handleDrop(e, col.id)}
             >
-              <header className="p-lb-head">
-                {renderPhotoThumb(col.id, col.name)}
-                <h2 className="p-section-title">{col.name} <span className="p-badge p-badge--neutral">{list.length}</span></h2>
-                <button type="button" className="p-btn p-btn--ghost p-btn--sm p-btn--icon" onClick={() => openAddLeaderModal(col.id)} title={`Leiding toevoegen aan ${col.name}`} aria-label={`Leiding toevoegen aan ${col.name}`}>
-                  <i className="fa-solid fa-plus" />
-                </button>
+              <header className={`p-lb-banner${has ? '' : ' is-empty'}`}>
+                {has && <Image src={url} alt="" fill sizes="(min-width: 1280px) 600px, 100vw" style={{ objectFit: 'cover' }} />}
+                <h2 className="p-lb-banner-title">{col.name}</h2>
+                <div className="p-lb-banner-actions">
+                  {renderPhotoMenu(col.id, col.name, 'banner')}
+                  <button type="button" className="p-lb-photo-btn" onClick={() => openAddLeaderModal(col.id)} title={`Leiding toevoegen aan ${col.name}`} aria-label={`Leiding toevoegen aan ${col.name}`}>
+                    <i className="fa-solid fa-plus" />
+                  </button>
+                </div>
               </header>
               {list.length === 0 ? (
                 <p className="p-lb-empty">Geen leiding in deze tak</p>
               ) : (
                 <ul className="p-lb-list">
-                  {list.map((leader, index) => (
-                    renderLeaderRow(leader, col.id, index)
-                  ))}
+                  {list.map((leader, index) => renderLeaderRow(leader, col.id, index))}
                 </ul>
               )}
             </section>
@@ -577,25 +568,21 @@ export default function LeidingbeheerClient({ initialSettings }: Props) {
         })}
       </div>
 
-      {/* Opslag */}
+      {/* Opslag: strook onder de takken */}
       <section
-        className={`p-card p-lb-col${dragOverCol === 'opslag' ? ' is-target' : ''}`}
-        style={{ ['--tak' as string]: '#64748B' }}
+        className={`p-card p-lb-strip p-lb-strip--muted${dragOverCol === 'opslag' ? ' is-target' : ''}`}
         onDragOver={e => handleDragOverColumn(e, 'opslag')}
         onDragLeave={() => handleDragLeaveColumn('opslag')}
         onDrop={e => handleDrop(e, 'opslag')}
       >
-        <header className="p-lb-head">
-          <h2 className="p-section-title">Opslag <span className="p-badge p-badge--neutral">{(columns.opslag || []).length}</span></h2>
-          <span className="p-section-sub p-hide-phone" style={{ margin: 0 }}>Leiding die stopt of pauzeert. Niet zichtbaar op de website.</span>
+        <header className="p-lb-strip-head">
+          <h2 className="p-lb-title">Opslag</h2>
         </header>
-        {(columns.opslag || []).length === 0 ? (
+        {opslag.length === 0 ? (
           <p className="p-lb-empty">Niemand in opslag.</p>
         ) : (
           <ul className="p-lb-list p-lb-list--grid">
-            {(columns.opslag || []).map((leader, index) => (
-              renderLeaderRow(leader, 'opslag', index)
-            ))}
+            {opslag.map((leader, index) => renderLeaderRow(leader, 'opslag', index))}
           </ul>
         )}
       </section>
