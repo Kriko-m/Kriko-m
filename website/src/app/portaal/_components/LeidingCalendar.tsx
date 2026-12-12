@@ -35,7 +35,12 @@ function tagColor(tag: string): string {
   return PORTAAL_AUDIENCE_KLEUREN[tag] || '#243B6B'
 }
 
-/** Takkleuren als bolletjes met naam: leesbaar op wit, ook voor geel. */
+/** Tekstkleur op een effen takkleur: donker op geel (kapoenen), anders wit. */
+function tagInk(tag: string): string {
+  return tag === 'kapoenen' ? '#3A2A00' : '#FFFFFF'
+}
+
+/** Doelgroepen als bolletjes met naam (in het detailvenster). */
 function AudienceDots({ tags }: { tags: AudienceTag[] }) {
   return (
     <span className="p-cal-tags">
@@ -49,15 +54,34 @@ function AudienceDots({ tags }: { tags: AudienceTag[] }) {
   )
 }
 
+/** Effen gekleurd datumvakje (kleur van de belangrijkste doelgroep), zoals vroeger. */
 function DateBlock({ ev }: { ev: CalendarEvent }) {
+  const tag = getPrimaryAudienceTag(ev.audience)
   const start = parseLocalDate(ev.date)
   const multi = !!ev.datum_tot && ev.datum_tot !== ev.date
   const end = multi ? parseLocalDate(ev.datum_tot!) : null
+  const sameMonth = !end || (end.getMonth() === start.getMonth() && end.getFullYear() === start.getFullYear())
+  const style = { ['--tak' as string]: tagColor(tag), ['--tak-ink' as string]: tagInk(tag) }
+  if (!end) {
+    return (
+      <span className="p-cal-date" style={style}>
+        <strong>{String(start.getDate()).padStart(2, '0')}</strong>
+        <small>{MAANDEN_KORT[start.getMonth()]}</small>
+      </span>
+    )
+  }
+  if (sameMonth) {
+    return (
+      <span className="p-cal-date" style={style}>
+        <strong className="is-range">{start.getDate()}–{end.getDate()}</strong>
+        <small>{MAANDEN_KORT[start.getMonth()]}</small>
+      </span>
+    )
+  }
   return (
-    <span className="p-cal-date" style={{ ['--tak' as string]: tagColor(getPrimaryAudienceTag(ev.audience)) }}>
-      <small>{WEEKDAGEN_KORT[start.getDay()]}</small>
-      <strong>{start.getDate()}{end && end.getMonth() === start.getMonth() ? `–${end.getDate()}` : ''}</strong>
-      <small>{MAANDEN_KORT[start.getMonth()]}{end && end.getMonth() !== start.getMonth() ? `–${end.getDate()} ${MAANDEN_KORT[end.getMonth()]}` : ''}</small>
+    <span className="p-cal-date p-cal-date--wide" style={style}>
+      <b>{start.getDate()} {MAANDEN_KORT[start.getMonth()]}</b>
+      <b>– {end.getDate()} {MAANDEN_KORT[end.getMonth()]}</b>
     </span>
   )
 }
@@ -181,6 +205,27 @@ export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsl
   const filterNames = [...filter].map(t => AUDIENCE_NAMEN[t] ?? t).join(', ')
   const canEdit = (ev: CalendarEvent) => canPublish || !(ev.audience.includes('groep') || ev.audience.includes('grl'))
 
+  /* ─── Doelgroepfilters ──────────────────────────────────────────────── */
+  function renderFilters(className = '') {
+    return (
+      <div className={`p-chips p-cal-filters ${className}`} role="group" aria-label="Filter op doelgroep">
+        {[...mainTags, ...TAK_TAGS].map(tag => (
+          <button
+            key={tag}
+            type="button"
+            className={`p-chip p-chip--tag${filter.has(tag) ? ' is-active' : ''}`}
+            style={{ ['--chip-color' as string]: tagColor(tag), ['--chip-ink' as string]: tagInk(tag) }}
+            aria-pressed={filter.has(tag)}
+            onClick={() => toggleFilter(tag)}
+          >
+            <span className="p-chip-dot" />
+            {AUDIENCE_NAMEN[tag]}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
   /* ─── Lijst met maandkoppen ─────────────────────────────────────────── */
   function renderEventList(list: CalendarEvent[], emptyText: string) {
     if (list.length === 0) return <EmptyState icon="fa-regular fa-calendar" title={emptyText} />
@@ -208,7 +253,6 @@ export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsl
                     {!multi && ev.time && <span><i className="fa-regular fa-clock" /> {ev.time}</span>}
                     {ev.location && <span className="p-truncate"><i className="fa-solid fa-location-dot" /> {ev.location}</span>}
                   </span>
-                  <AudienceDots tags={ev.audience} />
                 </span>
                 <i className="fa-solid fa-chevron-right p-cal-row-chev" aria-hidden="true" />
               </button>
@@ -224,16 +268,19 @@ export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsl
     return (
       <section className="p-card p-card--flush p-cal-month">
         <div className="p-cal-head">
-          <h2 className="p-cal-head-title">{MAANDEN[calMonth]} {calYear}</h2>
-          <div className="p-row">
-            <button type="button" className="p-btn p-btn--secondary p-btn--sm p-btn--icon" onClick={() => goMonth(-1)} aria-label="Vorige maand">
-              <i className="fa-solid fa-chevron-left" />
-            </button>
-            <button type="button" className="p-btn p-btn--secondary p-btn--sm" onClick={goToday}>Vandaag</button>
-            <button type="button" className="p-btn p-btn--secondary p-btn--sm p-btn--icon" onClick={() => goMonth(1)} aria-label="Volgende maand">
-              <i className="fa-solid fa-chevron-right" />
-            </button>
+          <div className="p-cal-head-nav">
+            <h2 className="p-cal-head-title">{MAANDEN[calMonth]} {calYear}</h2>
+            <div className="p-row">
+              <button type="button" className="p-btn p-btn--secondary p-btn--sm p-btn--icon" onClick={() => goMonth(-1)} aria-label="Vorige maand">
+                <i className="fa-solid fa-chevron-left" />
+              </button>
+              <button type="button" className="p-btn p-btn--secondary p-btn--sm" onClick={goToday}>Vandaag</button>
+              <button type="button" className="p-btn p-btn--secondary p-btn--sm p-btn--icon" onClick={() => goMonth(1)} aria-label="Volgende maand">
+                <i className="fa-solid fa-chevron-right" />
+              </button>
+            </div>
           </div>
+          {renderFilters()}
         </div>
 
         <div className="p-cal-weekdays">
@@ -312,7 +359,7 @@ export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsl
     : ''
 
   return (
-    <div className="p-page">
+    <div className="p-page p-cal-page">
       <TopbarActions>
         <SubscribeCalendarButton
           feedPath={isGroepsleiding ? `/api/groepsleiding/ics/${icsToken}` : `/api/leiding/ics/${icsToken}`}
@@ -325,38 +372,16 @@ export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsl
         </button>
       </TopbarActions>
 
-      <div className="p-toolbar">
-        <div className="p-chips" role="group" aria-label="Filter op doelgroep">
-          {[...mainTags, ...TAK_TAGS].map(tag => (
-            <button
-              key={tag}
-              type="button"
-              className={`p-chip${filter.has(tag) ? ' is-active' : ''}`}
-              aria-pressed={filter.has(tag)}
-              onClick={() => toggleFilter(tag)}
-            >
-              <span className="p-chip-dot" style={{ ['--chip-color' as string]: tagColor(tag) }} />
-              {AUDIENCE_NAMEN[tag]}
-            </button>
-          ))}
-          {filter.size > 0 && (
-            <button type="button" className="p-chip" onClick={() => setFilter(new Set())}>
-              <i className="fa-solid fa-xmark" /> Wis filter
-            </button>
-          )}
-        </div>
-        <div className="p-toolbar-spacer" />
-        <div className="p-cal-viewswitch">
-          <Tabs<View>
-            label="Weergave"
-            value={view}
-            onChange={v => { setView(v); setSelectedDate(null) }}
-            tabs={[
-              { id: 'maand', label: 'Maand', icon: 'fa-regular fa-calendar' },
-              { id: 'lijst', label: 'Lijst', icon: 'fa-solid fa-list' },
-            ]}
-          />
-        </div>
+      <div className="p-cal-viewswitch">
+        <Tabs<View>
+          label="Weergave"
+          value={view}
+          onChange={v => { setView(v); setSelectedDate(null) }}
+          tabs={[
+            { id: 'maand', label: 'Maand', icon: 'fa-regular fa-calendar' },
+            { id: 'lijst', label: 'Lijst', icon: 'fa-solid fa-list' },
+          ]}
+        />
       </div>
 
       <div className="p-cal-layout" data-view={view}>
@@ -365,7 +390,7 @@ export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsl
           {selectedDate && (
             <section className="p-section p-cal-daylist" ref={dayListRef}>
               <div className="p-section-head">
-                <h3 className="p-section-title">Activiteiten op {selectedLabel}</h3>
+                <h3 className="p-section-title">Op {selectedLabel}</h3>
                 <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => setSelectedDate(null)}>
                   <i className="fa-solid fa-xmark" /> Sluiten
                 </button>
@@ -375,13 +400,14 @@ export default function LeidingCalendar({ initialCalendar, canPublish, isGroepsl
           )}
         </div>
 
-        <aside className="p-cal-side">
-          <div className="p-section-head">
-            <h3 className="p-section-title">{selectedDate ? `Op ${selectedLabel}` : 'Komende activiteiten'}</h3>
-            {selectedDate && (
+        <aside className="p-cal-side" aria-label={selectedDate ? `Activiteiten op ${selectedLabel}` : 'Komende activiteiten'}>
+          {renderFilters('p-cal-side-filters')}
+          {selectedDate && (
+            <div className="p-cal-side-day">
+              <span>Op {selectedLabel}</span>
               <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => setSelectedDate(null)}>Alles tonen</button>
-            )}
-          </div>
+            </div>
+          )}
           {renderEventList(
             selectedDate ? dayEntries : upcoming,
             selectedDate ? 'Geen activiteiten op deze dag.' : filter.size > 0 ? `Geen komende activiteiten voor ${filterNames}.` : 'Geen komende activiteiten.',
