@@ -7,6 +7,8 @@ import CopyButton from '@/components/CopyButton'
 import Link from 'next/link'
 import PrijsRekenhulp from '@/components/verhuur/PrijsRekenhulp'
 import VolgenKnop from '@/components/verhuur/VolgenKnop'
+import BeschikbaarheidKalender from '@/components/verhuur/BeschikbaarheidKalender'
+import './verhuur.css'
 import { getPublicVerhuur } from '@/lib/verhuur-db'
 import { todayInBrussels } from '@/lib/evenementen'
 import {
@@ -49,12 +51,12 @@ const FAQ = [
   {
     id: 'kampvuur',
     q: 'Mag er een kampvuur?',
-    a: 'Enkel na aanvraag. Vermeld het als je een periode aanvraagt.',
+    a: 'Enkel na aanvraag. Vink het aan in het aanvraagformulier.',
   },
   {
     id: 'verloop',
     q: 'Hoe verloopt een reservatie?',
-    a: 'Je vraagt een vrije periode aan. Na goedkeuring krijg je per mail het contract met de prijs, de waarborg en de betaaltermijnen. Pas als het getekende contract terug is, is de periode bevestigd. Na het verblijf verrekenen we het verbruik (elektriciteit, gas, water) en eventuele schade met de waarborg.',
+    a: 'Je kiest in de kalender je aankomst en vertrek en vraagt die nachten aan. Na goedkeuring krijg je per mail het contract met de prijs, de waarborg en de betaaltermijnen. Pas als het getekende contract terug is, is je verblijf bevestigd. Na het verblijf verrekenen we het verbruik (elektriciteit, gas, water) en eventuele schade met de waarborg.',
   },
 ]
 
@@ -257,11 +259,6 @@ export default async function VerhuurPage() {
                 <i className="fas fa-circle-info" aria-hidden="true"></i> {rates.public_note}
               </p>
             )}
-            <ul className="vh-legend" aria-label="Legende">
-              <li><span className="vh-status vh-status--te_huur">Vrij</span> te huur: kies je aankomst en vertrek binnen deze data</li>
-              <li><span className="vh-status vh-status--in_optie">In optie</span> er loopt een aanvraag, je kan je laten verwittigen als ze vrijkomt</li>
-            </ul>
-
             {periods.length === 0 ? (
               <p className="vh-avail-empty">
                 <EditableText
@@ -274,6 +271,15 @@ export default async function VerhuurPage() {
                 />
               </p>
             ) : (
+              <>
+              <BeschikbaarheidKalender
+                freeNights={verhuur?.free_nights ?? []}
+                options={verhuur?.options ?? []}
+                minNights={minNights}
+                today={today}
+              />
+              <details className="vh-avail-details">
+                <summary>Alle vrije data als lijst</summary>
               <div className="vh-avail">
                 {groupByMonth(periods).map(g => (
                   <section key={g.key} className="vh-avail-month">
@@ -304,6 +310,8 @@ export default async function VerhuurPage() {
                   </section>
                 ))}
               </div>
+              </details>
+              </>
             )}
 
             <div className="vh-contact-notice vh-avail-request">
@@ -327,7 +335,7 @@ export default async function VerhuurPage() {
                     page="verhuur"
                     section="avail"
                     field="content"
-                    defaultValue="Klik bij vrije data op Aanvragen, kies je aankomst en vertrek en vul het formulier in. Die nachten staan dan meteen in optie voor jouw groep. Na goedkeuring krijg je het contract per mail. Vragen? Mail naar "
+                    defaultValue="Klik in de kalender je aankomstdag en je vertrekdag aan en vul het formulier in. Die nachten staan dan meteen in optie voor jouw groep. Na goedkeuring krijg je het contract per mail. Vragen? Mail naar "
                     as="span"
                   />
                   {verhuurEmail && (

@@ -13,10 +13,12 @@ import {
   formatMonth,
   formatPeriod,
   isDateStr,
+  monthGrid,
   nightsBetween,
   nightsInRange,
   nightsLabel,
   nightsOf,
+  shiftMonth,
   weekdayOf,
   type NightStatus,
   type RentalRequest,
@@ -72,22 +74,6 @@ interface BoekingDraft {
 }
 
 const monthOf = (date: string) => date.slice(0, 7)
-
-function shiftMonth(month: string, delta: number): string {
-  const [y, m] = month.split('-').map(Number)
-  const total = y * 12 + (m - 1) + delta
-  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
-}
-
-/** De dagen van het maandraster: volledige weken van maandag tot zondag. */
-function monthGrid(month: string): string[] {
-  const first = `${month}-01`
-  const start = addDays(first, -((weekdayOf(first) + 6) % 7))
-  const nextMonth = `${shiftMonth(month, 1)}-01`
-  const days: string[] = []
-  for (let d = start; d < nextMonth || days.length % 7 !== 0; d = addDays(d, 1)) days.push(d)
-  return days
-}
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 

@@ -1,0 +1,171 @@
+/* Verhuur: publieke kalender (/verhuur). Alleen ASCII in dit bestand.
+   Elke dag is diagonaal gedeeld: linksboven de nacht ervoor (--vhc-am),
+   rechtsonder de nacht die dan begint (--vhc-pm), zoals op Kampas. */
+.vhc { position: relative; max-width: 900px; margin: 0 auto; }
+.vhc-nav {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 2;
+}
+.vhc-nav-btn {
+    pointer-events: auto;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--color-border);
+    background-color: var(--color-bg-white);
+    color: var(--color-primary);
+    cursor: pointer;
+    font: inherit;
+}
+.vhc-nav-btn:hover:not(:disabled) { background-color: var(--color-accent); }
+.vhc-nav-btn:disabled { opacity: 0.35; cursor: default; }
+.vhc-nav-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.vhc-months { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.vhc-month {
+    padding: 14px 14px 16px;
+    background-color: var(--color-bg-white);
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius-md);
+}
+.vhc-month-title {
+    margin: 6px 0 12px;
+    text-align: center;
+    font-family: var(--font-nunito), Arial, sans-serif;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--color-primary-dark);
+}
+.vhc-weekdays,
+.vhc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.vhc-weekdays span {
+    padding-bottom: 4px;
+    text-align: center;
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+.vhc-day {
+    --vhc-am: #E4E0D9;
+    --vhc-pm: #E4E0D9;
+    position: relative;
+    aspect-ratio: 1 / 1;
+    min-height: 34px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: linear-gradient(135deg, var(--vhc-am) 0 50%, var(--vhc-pm) 50% 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: inherit;
+    cursor: pointer;
+}
+.vhc-day.is-empty { background: none; cursor: default; }
+.vhc-day.am-vrij { --vhc-am: #7CC48F; }
+.vhc-day.pm-vrij { --vhc-pm: #7CC48F; }
+.vhc-day.am-in_optie { --vhc-am: #F3B65E; }
+.vhc-day.pm-in_optie { --vhc-pm: #F3B65E; }
+.vhc-day.am-dicht { --vhc-am: #E8A3AC; }
+.vhc-day.pm-dicht { --vhc-pm: #E8A3AC; }
+.vhc-num {
+    position: relative;
+    z-index: 1;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(255, 255, 255, 0.78);
+    color: #2B1B1E;
+    font-size: 0.84rem;
+    font-weight: 800;
+}
+.vhc-day:disabled { cursor: default; }
+.vhc-day.is-past .vhc-num { background: transparent; color: #9A9088; font-weight: 600; }
+.vhc-day.is-today .vhc-num { box-shadow: inset 0 0 0 2px var(--color-primary-dark); }
+.vhc-day:hover:not(:disabled):not(.is-empty) { filter: brightness(0.94); }
+.vhc-day:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 1px; }
+.vhc-day.is-range::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    background-color: rgba(101, 11, 25, 0.28);
+}
+.vhc-day.is-arrival,
+.vhc-day.is-departure { box-shadow: 0 0 0 3px var(--color-primary); }
+.vhc-day.is-arrival .vhc-num,
+.vhc-day.is-departure .vhc-num { background-color: var(--color-primary); color: #FFFFFF; }
+
+.vhc-legend {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 20px;
+    margin: 16px 0 0;
+    padding: 0;
+    font-size: 0.88rem;
+    color: var(--color-text-muted);
+}
+.vhc-legend li { display: inline-flex; align-items: center; gap: 8px; }
+.vhc-swatch { width: 16px; height: 16px; border-radius: 4px; background-color: #E4E0D9; }
+.vhc-swatch.pm-vrij { background-color: #7CC48F; }
+.vhc-swatch.pm-in_optie { background-color: #F3B65E; }
+.vhc-swatch.pm-dicht { background-color: #E8A3AC; }
+.vhc-swatch--split { background: linear-gradient(135deg, #E8A3AC 0 50%, #7CC48F 50% 100%); }
+
+.vhc-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-top: 18px;
+    padding: 14px 18px;
+    background-color: var(--color-bg-white);
+    border: 1px solid var(--color-border);
+    border-left: 5px solid var(--color-border);
+    border-radius: var(--border-radius-md);
+}
+.vhc-info p { margin: 0; color: var(--color-text-dark); line-height: 1.5; }
+.vhc-info strong { color: var(--color-primary-dark); }
+.vhc-info--ok { border-left-color: #7CC48F; }
+.vhc-info--optie { border-left-color: #F3B65E; }
+.vhc-info--error { border-left-color: #B42318; }
+.vhc-info--error p { color: #B42318; font-weight: 600; }
+.vhc-info-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.vhc-info-actions .vh-watch { flex-basis: 100%; margin-top: 4px; }
+.vhc-link {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--color-primary);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* De vrije data ook als lijst, ingeklapt onder de kalender. */
+.vh-avail-details { max-width: 900px; margin: 22px auto 0; }
+.vh-avail-details > summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--color-primary);
+    margin-bottom: 14px;
+}
+
+@media (max-width: 640px) {
+    .vhc-months { grid-template-columns: minmax(0, 1fr); }
+    .vhc-num { width: 24px; height: 24px; font-size: 0.8rem; }
+}

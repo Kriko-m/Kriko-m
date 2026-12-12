@@ -160,6 +160,23 @@ export function nightsInRange(from: string, to: string, weekdays?: number[]): st
   return out
 }
 
+/** 'YYYY-MM' plus of min een aantal maanden. */
+export function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number)
+  const total = y * 12 + (m - 1) + delta
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
+}
+
+/** De dagen van een maandraster ('YYYY-MM'): volledige weken van maandag tot zondag. */
+export function monthGrid(month: string): string[] {
+  const first = `${month}-01`
+  const start = addDays(first, -((weekdayOf(first) + 6) % 7))
+  const nextMonth = `${shiftMonth(month, 1)}-01`
+  const days: string[] = []
+  for (let d = start; d < nextMonth || days.length % 7 !== 0; d = addDays(d, 1)) days.push(d)
+  return days
+}
+
 /** Aaneengesloten stukken uit een lijst nachten (bv. de vrije nachten als blokken). */
 export function stretchesOf(nights: string[]): DateRange[] {
   const sorted = [...new Set(nights)].sort()

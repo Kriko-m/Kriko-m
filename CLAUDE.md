@@ -193,8 +193,10 @@ The API guard must match this table; hiding a button in the UI is not enough.
   drag (shift-click extends) → Openzetten / Sluiten / Boeking toevoegen; "Reeks" opens or closes from/to + weekdays. Writes: `api/admin/verhuur/nachten`, `api/admin/verhuur/aanvragen[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
   `revalidateTag('verhuur', { expire: 0 })`. Public writes: `api/verhuur/aanvragen` (honeypot, timing, rate limit
   `verhuur`), `api/verhuur/aanvraag/[token]` (intrekken), `api/verhuur/volgen` (rate limit `verhuurVolgen`).
-- Public `/verhuur`: availability per month (free stretches with Aanvragen, "Mail me als ze vrijkomt" on stays in
-  optie), prices + calculator, FAQ (Live bewerken); request form `/verhuur/aanvragen?aankomst=…&vertrek=…` (dates
+- Public `/verhuur`: availability calendar (`components/verhuur/BeschikbaarheidKalender.tsx`, styles in
+  `(public)/verhuur/verhuur.css`): each day split diagonally, top-left = the night before, bottom-right = the night
+  that starts (green vrij, orange in optie, red dicht/bezet). Click arrival then departure → Aanvragen; clicking a
+  night in optie offers "Mail me als ze vrijkomt"; the old list of free stretches is folded below. Prices + calculator, FAQ (Live bewerken); request form `/verhuur/aanvragen?aankomst=…&vertrek=…` (dates
   editable, `checkStay()` shows at once which night is not free). If the tables
   don't exist the page falls back to the Kampas button.
 - The site never makes, sends or stores contracts, invoices or annulations: contracts go by mail.
