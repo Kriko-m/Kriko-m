@@ -443,28 +443,6 @@ CREATE TABLE public.rental_open_nights (
   CONSTRAINT rental_open_nights_pkey PRIMARY KEY (night)
 );
 
--- Verouderd (vóór 20261213): de periodes van de eerste versie. Niet meer gebruikt;
--- een latere migratie verwijdert deze tabel.
-CREATE TABLE public.rental_periods (
-  id          text         NOT NULL DEFAULT ('rp_' || gen_random_uuid()),
-  arrival     date         NOT NULL,
-  departure   date         NOT NULL,
-  whole_only  boolean      NOT NULL DEFAULT true,      -- false = huurder kiest data binnen de periode
-  min_nights  integer      NOT NULL DEFAULT 1,
-  status      text         NOT NULL DEFAULT 'te_huur', -- concept | te_huur | in_optie | bezet
-  group_name  text         NOT NULL DEFAULT '',        -- intern: wie huurt
-  note        text         NOT NULL DEFAULT '',        -- interne notitie
-  created_at  timestamptz  NOT NULL DEFAULT now(),
-  updated_at  timestamptz  NOT NULL DEFAULT now(),
-  CONSTRAINT rental_periods_pkey PRIMARY KEY (id),
-  CONSTRAINT rental_periods_dates_check CHECK (departure > arrival),
-  CONSTRAINT rental_periods_min_nights_check CHECK (min_nights >= 1),
-  CONSTRAINT rental_periods_status_check CHECK (status IN ('concept', 'te_huur', 'in_optie', 'bezet')),
-  CONSTRAINT rental_periods_no_overlap EXCLUDE USING gist (daterange(arrival, departure, '[)') WITH &&)
-);
-
-CREATE INDEX rental_periods_arrival_idx ON public.rental_periods USING btree (arrival);
-
 -- Eén rij met tarieven en instellingen van de verhuur.
 CREATE TABLE public.rental_settings (
   id                 integer        NOT NULL DEFAULT 1,
@@ -499,8 +477,6 @@ CREATE TABLE public.rental_requests (
   reference              text          GENERATED ALWAYS AS (
                            'VH-' || CASE WHEN number < 10000 THEN lpad(number::text, 4, '0') ELSE number::text END
                          ) STORED,
-  -- Verouderd (periodes, vóór 20261213): niet meer gebruikt.
-  period_id              text          REFERENCES public.rental_periods(id) ON DELETE SET NULL,
   arrival                date          NOT NULL,
   departure              date          NOT NULL,
   status                 text          NOT NULL DEFAULT 'nieuw',
@@ -518,8 +494,6 @@ CREATE TABLE public.rental_requests (
   -- Vaste kopie van de prijs bij het aanvragen: {price_pp_night, min_persons, nights,
   -- persons, charged_persons, rent, forfaits: [{label, amount}], total, deposit}
   price                  jsonb         NOT NULL DEFAULT '{}'::jsonb,
-  -- Verouderd (periodes, vóór 20261213): niet meer gebruikt.
-  restore                jsonb         NOT NULL DEFAULT '{}'::jsonb,
   status_token           text          NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''),
   huur_betaald           boolean       NOT NULL DEFAULT false,
   waarborg_betaald       boolean       NOT NULL DEFAULT false,
@@ -733,13 +707,6 @@ GRANT EXECUTE ON FUNCTION public.rental_request_create(date, date, jsonb) TO ser
 GRANT EXECUTE ON FUNCTION public.rental_request_set_status(text, text)   TO service_role;
 GRANT EXECUTE ON FUNCTION public.rental_nights_set(date[], boolean)      TO service_role;
 
-REVOKE ALL ON FUNCTION public.rental_request_create(date, date, jsonb)  FROM public, anon, authenticated;
-REVOKE ALL ON FUNCTION public.rental_request_set_status(text, text)    FROM public, anon, authenticated;
-REVOKE ALL ON FUNCTION public.rental_nights_set(date[], boolean)       FROM public, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.rental_request_create(date, date, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.rental_request_set_status(text, text)   TO service_role;
-GRANT EXECUTE ON FUNCTION public.rental_nights_set(date[], boolean)      TO service_role;
-
 
 -- ============================================================================
 --  ROW LEVEL SECURITY & RECHTEN
@@ -759,7 +726,6 @@ ALTER TABLE public.portal_account_secrets  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_limits             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_forms             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_registrations     ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.rental_periods          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rental_open_nights      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rental_settings         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rental_requests         ENABLE ROW LEVEL SECURITY;

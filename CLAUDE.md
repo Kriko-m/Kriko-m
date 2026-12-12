@@ -62,8 +62,8 @@ afrekening). Not yet pushed/launched. Don't block this work because older docs s
   `settings` rows to client components.
 - **Tables:** `settings` (one row: site facts, takken/leiding JSONB, ICS tokens, …), `site_content` (live-edited
   texts/photos), `calendar`, `echos`, `shop_products`, `orders`, `portal_resources`, `event_forms`,
-  `event_registrations`, `rental_open_nights`, `rental_settings`, `rental_requests`, `rental_watchers`
-  (`rental_periods` is legacy, unused). Exact schema: `supabase/schema.sql`.
+  `event_registrations`, `rental_open_nights`, `rental_settings`, `rental_requests`, `rental_watchers`.
+  Exact schema: `supabase/schema.sql`.
 - **Live bewerken:** groepsleiding edits texts/photos on the public site itself (`?edit=true`,
   `components/editing/*`, stored in `site_content`).
 - **Mail** (`lib/email.ts`): order confirmation to the customer, notifications to webshop/financial, contact form.
@@ -162,7 +162,7 @@ The API guard must match this table; hiding a button in the UI is not enough.
   (public: red) unless it is in `rental_open_nights`. Whether a night is `vrij` / `in_optie` / `bezet` follows from
   the active `rental_requests` on it; publicly `bezet` looks the same as closed. Open/close only through
   `rental_nights_set(nights[], open)` (`api/admin/verhuur/nachten`, explicit list or from/to + weekdays); a night
-  held by an active request does not close (returned in `held`). `rental_periods` (first version) is unused.
+  held by an active request does not close (returned in `held`).
 - `rental_settings` (one row): price per person per night, minimum persons, forfaits (JSONB), waarborg, EGW rates
   (JSONB, per unit), vzw IBAN (`BE28 7370 2296 7320`, not the groepskas), reglement PDF, public note, `min_nights`
   (minimum stay for requests from the site), and the secret

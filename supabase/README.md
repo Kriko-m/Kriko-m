@@ -39,10 +39,10 @@
 | `portal_resources` | documenten en snelkoppelingen in het portaal |
 | `event_forms` | inschrijfformulieren voor groepsevenementen (BBQ, Bidong, Kubb); hangt aan een `calendar`-rij, rubrieken/artikelen/vragen in JSONB, status `concept` → `open` → `gesloten` |
 | `event_registrations` | inschrijvingen per formulier (gekozen artikelen als JSONB-snapshot, mededeling `PREFIX-001`, status `open`/`betaald`/`geannuleerd`) |
-| `rental_periods` | verhuurperiodes van het lokaal (aankomst → vertrek), status `concept` / `te_huur` / `in_optie` / `bezet`; overlappen kan niet (exclusion constraint) |
+| `rental_open_nights` | nachten die open staan voor verhuur (één rij per nacht, genoemd naar de dag waarop ze begint); openzetten en sluiten via `rental_nights_set()` |
 | `rental_settings` | één rij (`id = 1`): verhuurtarieven, forfaits en EGW-tarieven (JSONB), waarborg, rekeningnummer, reglement, meldingsadres, termijn voor het contract, geheim token van de verhuur-feed |
-| `rental_requests` | verhuuraanvragen `VH-0001`: periode, groep, contact, aantallen, vaste prijskopie, status met tijdstempels, betaalvinkjes, geheime code van de statuspagina, afrekening (meterstanden, kosten, waarborg afgerekend). Status wijzigen via `rental_request_set_status()` |
-| `rental_watchers` | "mail me als het vrijkomt": periode + e-mailadres, gewist na de mail of als de periode bezet wordt |
+| `rental_requests` | verhuuraanvragen `VH-0001`: aankomst en vertrek, groep, contact, aantallen, vaste prijskopie, status met tijdstempels, betaalvinkjes, geheime code van de statuspagina, afrekening (meterstanden, kosten, waarborg afgerekend). Aanmaken via `rental_request_create()`, status wijzigen via `rental_request_set_status()`; twee actieve aanvragen delen nooit een nacht. `manual` = boeking ingegeven in het portaal |
+| `rental_watchers` | "mail me als het vrijkomt": aankomst/vertrek + e-mailadres, gewist na de mail of als die nachten bezet worden |
 | `portal_account_secrets` | versleutelde wachtwoorden van de 5 portaalaccounts (sleutel `PORTAL_PASSWORD_KEY` staat in Vercel, niet in de database) |
 | `rate_limits` | tellers voor de limiet op bestellingen, contactberichten en evenement-inschrijvingen (via functie `hit_rate_limit`) |
 
