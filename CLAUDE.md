@@ -127,6 +127,9 @@ The API guard must match this table; hiding a button in the UI is not enough.
 - An evenement **is** a `calendar` row (`is_evenement`, audience `['groep']`); `event_forms.calendar_id` links a
   form to it (one event can have several forms, e.g. BBQ + Kubb). Editing the event in Agenda or Evenementen is
   the same record. The calendar row can't be deleted while a form references it.
+- Portaal: `/portaal/evenementen` lists the events; `/portaal/evenementen/<calendar id>?tab=algemeen|formulier|
+  inschrijvingen&formulier=<form id>` is one page per event (components in `portaal/evenementen/_components/`).
+  Switching tab or form with unsaved changes asks first.
 - Form = rubrieken (`aantal`: a quantity per item, `keuze`: pick one, e.g. sponsorpakket) with items
   (name, price, jetons) + extra vragen. Shared, pure logic in `lib/evenementen.ts` (`buildRegistration` is the
   single price/validation rule, used by the public API and the portaal). Lines are stored as a snapshot.

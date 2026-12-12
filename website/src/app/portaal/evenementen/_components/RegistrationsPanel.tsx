@@ -1,14 +1,11 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import Link from 'next/link'
-import ConfirmDialog from '../../../_components/ConfirmDialog'
-import PortaalToast, { type ToastState } from '../../../_components/PortaalToast'
-import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs, TopbarActions } from '../../../_components/ui'
-import { FormStatusBadge } from '../../EvenementenClient'
+import ConfirmDialog from '../../_components/ConfirmDialog'
+import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs, TopbarActions } from '../../_components/ui'
 import { formatPrice } from '@/lib/utils'
 import { downloadXlsx } from '@/lib/xlsx'
-import type { CalendarEvent } from '@/lib/types'
 import {
   MAX_QTY,
   PAID_VIA_LABEL,
@@ -16,7 +13,6 @@ import {
   REGISTRATION_STATUS_LABEL,
   answersOf,
   buildRegistration,
-  formatDayLong,
   quantitiesOf,
   type EventForm,
   type EventRegistration,
@@ -28,7 +24,6 @@ import { answerOf, byName, fieldColumns, itemColumns, qtyOf, registrationSheet }
 
 interface Props {
   form: EventForm
-  event: CalendarEvent | null
   initialRegistrations: EventRegistration[]
   initialSheetToken: string
   siteUrl: string
@@ -73,7 +68,7 @@ function normalize(s: string) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 }
 
-export default function InschrijvingenClient({ form, event, initialRegistrations, initialSheetToken, siteUrl }: Props) {
+export default function RegistrationsPanel({ form, initialRegistrations, initialSheetToken, siteUrl }: Props) {
   const [regs, setRegs] = useState(initialRegistrations)
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('alle')
@@ -441,7 +436,7 @@ export default function InschrijvingenClient({ form, event, initialRegistrations
   }
 
   return (
-    <div className="p-page">
+    <>
       <TopbarActions>
         <button type="button" className="p-btn p-btn--ghost" onClick={exportXlsx} disabled={visible.length === 0}>
           <IconLabel icon="fa-solid fa-file-excel" label="Exporteren" />
@@ -450,15 +445,6 @@ export default function InschrijvingenClient({ form, event, initialRegistrations
           <IconLabel icon="fa-solid fa-plus" label="Manueel toevoegen" />
         </button>
       </TopbarActions>
-
-      <div className="p-toolbar">
-        <Link href="/portaal/evenementen" className="p-btn p-btn--ghost p-btn--sm"><i className="fa-solid fa-arrow-left" /> Evenementen</Link>
-        <strong className="p-truncate">{form.title}</strong>
-        <FormStatusBadge form={form} />
-        {event && <span className="p-muted">{formatDayLong(event.date)}</span>}
-        <span className="p-toolbar-spacer" />
-        <Link href={`/portaal/evenementen/formulier/${form.id}`} className="p-btn p-btn--ghost p-btn--sm"><i className="fa-solid fa-sliders" /> Formulier</Link>
-      </div>
 
       {renderStats()}
 
@@ -538,6 +524,6 @@ export default function InschrijvingenClient({ form, event, initialRegistrations
       )}
 
       <PortaalToast toast={toast} onClose={() => setToast(null)} />
-    </div>
+    </>
   )
 }

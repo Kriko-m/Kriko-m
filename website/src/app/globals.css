@@ -8674,7 +8674,8 @@ body.portal-theme .portaal-nav {
 /* Portaal Toast Notifications */
 .portaal-toast-notification {
   position: fixed;
-  bottom: 32px;
+  /* Boven de onderste menubalk van het portaal (64px op de gsm, anders 0). */
+  bottom: calc(var(--p-bottombar-h, 0px) + 32px);
   right: 32px;
   z-index: 99999;
   padding: 16px 26px;
@@ -8703,7 +8704,7 @@ body.portal-theme .portaal-nav {
 
 @media (max-width: 640px) {
   .portaal-toast-notification {
-    bottom: 20px;
+    bottom: calc(var(--p-bottombar-h, 0px) + 20px);
     left: 16px;
     right: 16px;
     max-width: calc(100vw - 32px);

@@ -1892,3 +1892,41 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
   overflow: hidden;
 }
 .p-evd-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* --- Verhuur (/portaal/verhuur) ------------------------------------------- */
+/* Periodes per maand als compacte kaarten: data links, status en menu rechts. */
+.vhp-counts { margin: 4px 0 4px; }
+.vhp-month-title {
+  margin: 18px 0 8px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--p-muted);
+}
+.vhp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vhp-period {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+}
+.vhp-period-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vhp-period-dates { font-size: 0.98rem; color: var(--p-text, #162544); }
+.vhp-period-meta { font-size: 0.85rem; }
+.vhp-period-extra { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem; margin-top: 2px; }
+.vhp-period-extra i { margin-right: 4px; }
+.vhp-period-side { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.vhp-period-side .p-badge--btn i { font-size: 0.65rem; margin-left: 4px; }
+.vhp-past { margin-top: 20px; }
+.vhp-past > .vhp-list { padding: 4px 14px 16px; }
+
+/* Forfaits en EGW-tarieven: omschrijving, bedrag, eenheid/per, verwijderen. */
+.vhp-rows { display: flex; flex-direction: column; gap: 8px; }
+.vhp-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 150px auto; gap: 8px; align-items: center; }
+@media (max-width: 640px) {
+  .vhp-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .vhp-row > :first-child { grid-column: 1 / -1; }
+}

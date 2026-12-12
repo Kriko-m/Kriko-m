@@ -1,18 +1,16 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import Link from 'next/link'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import ConfirmDialog from '../../../_components/ConfirmDialog'
-import PortaalToast, { type ToastState } from '../../../_components/PortaalToast'
-import { EmptyState, IconLabel, PopoverMenu, PortaalModal, SaveBar, TopbarActions } from '../../../_components/ui'
+import ConfirmDialog from '../../_components/ConfirmDialog'
+import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal, SaveBar, TopbarActions } from '../../_components/ui'
 import EventRegistrationForm from '@/components/evenementen/EventRegistrationForm'
-import { FormStatusBadge } from '../../EvenementenClient'
+import FormStatusBadge from './FormStatusBadge'
 import type { CalendarEvent } from '@/lib/types'
 import {
   STATUS_LABEL,
   formProblems,
-  formatDayLong,
   formatReference,
   newId,
   slugify,
@@ -28,6 +26,9 @@ interface Props {
   event: CalendarEvent | null
   registrationCount: number
   siteUrl: string
+  onDirtyChange: (dirty: boolean) => void
+  onShowRegistrations: () => void
+  onDeleted: () => void
 }
 
 const QUICK_FIELDS: { label: string; help: string; type: EventFormField['type'] }[] = [
@@ -43,7 +44,7 @@ function move<T>(list: T[], index: number, delta: number): T[] {
   return next
 }
 
-export default function FormulierClient({ initialForm, event, registrationCount, siteUrl }: Props) {
+export default function FormBuilder({ initialForm, event, registrationCount, siteUrl, onDirtyChange, onShowRegistrations, onDeleted }: Props) {
   const router = useRouter()
   const [saved, setSaved] = useState(initialForm)
   const [form, setForm] = useState(initialForm)
@@ -55,6 +56,7 @@ export default function FormulierClient({ initialForm, event, registrationCount,
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved])
   const problems = useMemo(() => formProblems(form), [form])
   const publicUrl = `${siteUrl}/evenementen/${form.slug}`
+  useEffect(() => { onDirtyChange(dirty) }, [dirty, onDirtyChange])
 
   function set<K extends keyof EventForm>(key: K, value: EventForm[K]) {
     setForm(f => ({ ...f, [key]: value }))
@@ -131,7 +133,7 @@ export default function FormulierClient({ initialForm, event, registrationCount,
       setToast({ type: 'error', text: data.error || 'Verwijderen mislukt.' })
       return
     }
-    router.push('/portaal/evenementen')
+    onDeleted()
   }
 
   async function copyLink() {
@@ -376,14 +378,14 @@ export default function FormulierClient({ initialForm, event, registrationCount,
   }
 
   return (
-    <div className="p-page">
+    <>
       <TopbarActions>
         <button type="button" className="p-btn p-btn--ghost" onClick={() => setPreview(true)}>
           <IconLabel icon="fa-solid fa-eye" label="Voorbeeld" />
         </button>
-        <Link href={`/portaal/evenementen/inschrijvingen/${form.id}`} className="p-btn p-btn--secondary">
+        <button type="button" className="p-btn p-btn--secondary" onClick={onShowRegistrations}>
           <IconLabel icon="fa-solid fa-list-check" label={`Inschrijvingen (${registrationCount})`} />
-        </Link>
+        </button>
         <PopoverMenu>
           {close => (
             <button
@@ -399,11 +401,6 @@ export default function FormulierClient({ initialForm, event, registrationCount,
           )}
         </PopoverMenu>
       </TopbarActions>
-
-      <div className="p-toolbar">
-        <Link href="/portaal/evenementen" className="p-btn p-btn--ghost p-btn--sm"><i className="fa-solid fa-arrow-left" /> Evenementen</Link>
-        {event && <span className="p-muted">{event.title} &middot; {formatDayLong(event.date)}</span>}
-      </div>
 
       {renderStatus()}
       {renderSections()}
@@ -434,6 +431,6 @@ export default function FormulierClient({ initialForm, event, registrationCount,
       )}
 
       <PortaalToast toast={toast} onClose={() => setToast(null)} />
-    </div>
+    </>
   )
 }

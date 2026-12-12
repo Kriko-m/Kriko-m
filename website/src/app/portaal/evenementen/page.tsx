@@ -7,8 +7,6 @@ import EvenementenClient from './EvenementenClient'
 
 export const metadata = { title: 'Evenementen' }
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.kriko-m.be'
-
 export default async function EvenementenPage() {
   await requirePortalPage('evenementen')
   const admin = createAdminClient()
@@ -40,7 +38,6 @@ export default async function EvenementenPage() {
       initialEvents={events}
       forms={forms}
       counts={counts}
-      siteUrl={SITE_URL}
       setupError={setupError}
     />
   )
