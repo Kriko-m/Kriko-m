@@ -106,7 +106,7 @@ The API guard must match this table; hiding a button in the UI is not enough.
 - Accountless checkout (`api/orders`): order number `KM-0001` doubles as the payment reference.
 - Order statuses: `niet_betaald` → `betaald` → `afgehaald` (older status values in `types.ts` are legacy).
 - Stock: one key rule in `lib/shop-stock.ts` (product without sizes = key `'default'`), used by portaal and API.
-  Stock is only written from the Voorraad tab (delta-merged) and by order status changes — never from the
+  Stock is only written from the stock editor on Producten (delta-merged) and by order status changes — never from the
   article editor. New products start `active: false`.
 - Prices and product names always come from the database, never from the client's cart.
 
@@ -124,8 +124,9 @@ The API guard must match this table; hiding a button in the UI is not enough.
 
 **Colors — portaal (navy)**: `--portaal-header-bg` `#162544`, `--portaal-header-accent` / `--portaal-btn-primary`
 `#243B6B`, `--portaal-bg` `#D9D9D9`, `--portaal-btn-secondary` `#EBF0F9`, `--portaal-text-dark` `#162544`.
-Use the `--portaal-*` tokens for new portaal UI. `body.portal-theme` still remaps `--color-*` to legacy values
-(green `#1A3D2A`, gold `#C9963A`); gold survives only there — don't build new UI on it.
+New portaal UI uses the `--p-*` tokens and `p-*` classes from `src/app/portaal/portaal.css` (navy `--p-navy`
+`#162544` / `--p-navy-2` `#243B6B`, plus success/warning/danger). `body.portal-theme` remaps the legacy
+`--color-*` variables to the same navy palette, so older inline styles no longer show green/gold.
 
 **Fonts** (self-hosted via `next/font` in `src/app/layout.tsx`)
 - Display (hero/page titles): **Rubik Dirt**, CSS variable `--font-londrina` (old name, kept on purpose).
@@ -148,10 +149,19 @@ Use the `--portaal-*` tokens for new portaal UI. `body.portal-theme` still remap
    addresses in `https://www.google.com/maps/search/?api=1&query=…`.
 5. **CSS files are ASCII:** use hex escapes in `content` (e.g. `content: '\269C'`), no literal emoji or special
    characters in `.css` (they turn into mojibake).
-6. **Portaal UI:** `PortaalToast` owns its timer (callers only set/clear the toast, no own `setTimeout`);
-   `ConfirmDialog` renders in a portal on `<body>` at z-index 4000 (above portaal modals 2000–3700, below the
-   toast). Don't keep client state in `localStorage` that hides server data. Documenten categories exist only as
-   `portal_resources.category` values; "Algemeen" and "Groeps" are reserved.
+6. **Portaal UI:** build pages from `portaal.css` + `portaal/_components/ui.tsx`, not inline styles:
+   `.p-page` (centered, max 1280 px), `.p-card`, `.p-section`, `.p-btn--*`, `.p-input`, `.p-chip`, `.p-badge--*`,
+   `Tabs`, `PortaalModal` (portal on `<body>`, z 2000, Escape closes only the top layer), `PopoverMenu` (⋮ menus,
+   z 2100), `SaveBar` (one sticky save bar per page for unsaved changes), `TopbarActions` (page buttons in the
+   topbar), `EmptyState`. Breakpoints: phone < 768, compact 768–1279, wide ≥ 1280; sidebar fixed from 1024 px,
+   drawer + bottom bar below. Nav items live in `_components/portaalNav.ts`; the Overzicht has no nav item (the
+   logo links to it) and Instellingen is the gear in the sidebar footer. Webshop settings are the Webshop tab of
+   `/portaal/instellingen` (the webshop account sees only that tab; `/portaal/webshop/instellingen` redirects). Never define a component inside
+   another component (it remounts every render and breaks drag and focus): use a `renderX()` function.
+   `PortaalToast` owns its timer (callers only set/clear the toast, no own `setTimeout`); `ConfirmDialog` sits at
+   z-index 4000 (above modals, below the toast). Don't keep client state in `localStorage` that hides server data.
+   Documenten categories exist only as `portal_resources.category` values; "Algemeen" and "Groeps" are reserved
+   ("Groeps" is shown as "Groepsleiding"; categories differing only in case are shown as one).
 7. **Language:** all UI text in Dutch (Flemish); code comments may be Dutch or English.
 
 ## 10. Database workflow (Supabase)

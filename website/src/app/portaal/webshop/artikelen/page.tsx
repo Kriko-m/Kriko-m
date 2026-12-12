@@ -4,7 +4,7 @@ import { getSettingsFields, WEBSHOP_SETTINGS_FIELDS } from '@/lib/portal-setting
 import WebshopPageClient from '../WebshopPageClient'
 import type { Settings } from '@/lib/types'
 
-export const metadata = { title: 'Artikelen' }
+export const metadata = { title: 'Producten' }
 
 export default async function WebshopArtikelenPage() {
   const { role } = await requirePortalPage('webshop')

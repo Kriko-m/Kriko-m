@@ -637,7 +637,7 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
   }
 
   return (
-    <div style={{ maxWidth: 1240, margin: '0 auto', width: '100%', padding: '32px 24px 60px' }}>
+    <div className="p-page p-page--legacy">
       
       <style>{`
         @media (max-width: 640px) {
