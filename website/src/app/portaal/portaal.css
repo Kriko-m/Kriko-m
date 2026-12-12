@@ -189,7 +189,7 @@ body.portaal :is(button, input, select, textarea) {
   flex-shrink: 0;
 }
 .p-sidebar-brand-logo { display: flex; flex-shrink: 0; }
-.p-sidebar-brand-logo img { width: 52px; height: auto; object-fit: contain; }
+.p-sidebar-brand-logo img { width: 44px; height: auto; object-fit: contain; }
 .p-sidebar-brand a {
   display: flex;
   align-items: center;
@@ -201,7 +201,7 @@ body.portaal :is(button, input, select, textarea) {
 }
 .p-sidebar-brand-text {
   font-family: var(--font-heading, Nunito, sans-serif);
-  font-size: 1.2rem;
+  font-size: 1.45rem;
   font-weight: 900;
   line-height: 1.1;
 }
