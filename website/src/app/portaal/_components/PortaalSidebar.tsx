@@ -77,6 +77,10 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
             title="Naar het overzicht"
             aria-current={pathname === '/portaal/home' ? 'page' : undefined}
           >
+            <span className="p-sidebar-brand-logo">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/images/logo-finaal.png" alt="" width={38} height={32} />
+            </span>
             <span className="p-sidebar-brand-text">Kriko-M</span>
           </Link>
           <button type="button" className="p-sidebar-close" onClick={onCloseMobile} aria-label="Menu sluiten">
