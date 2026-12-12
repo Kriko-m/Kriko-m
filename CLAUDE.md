@@ -154,7 +154,9 @@ New portaal UI uses the `--p-*` tokens and `p-*` classes from `src/app/portaal/p
    `Tabs`, `PortaalModal` (portal on `<body>`, z 2000, Escape closes only the top layer), `PopoverMenu` (⋮ menus,
    z 2100), `SaveBar` (one sticky save bar per page for unsaved changes), `TopbarActions` (page buttons in the
    topbar), `EmptyState`. Breakpoints: phone < 768, compact 768–1279, wide ≥ 1280; sidebar fixed from 1024 px,
-   drawer + bottom bar below. Nav items live in `_components/portaalNav.ts`. Never define a component inside
+   drawer + bottom bar below. Nav items live in `_components/portaalNav.ts`; the Overzicht has no nav item (the
+   logo links to it) and Instellingen is the gear in the sidebar footer. Webshop settings are the Webshop tab of
+   `/portaal/instellingen` (the webshop account sees only that tab; `/portaal/webshop/instellingen` redirects). Never define a component inside
    another component (it remounts every render and breaks drag and focus): use a `renderX()` function.
    `PortaalToast` owns its timer (callers only set/clear the toast, no own `setTimeout`); `ConfirmDialog` sits at
    z-index 4000 (above modals, below the toast). Don't keep client state in `localStorage` that hides server data.
