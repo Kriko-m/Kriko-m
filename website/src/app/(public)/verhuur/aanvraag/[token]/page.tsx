@@ -9,6 +9,7 @@ import {
   ACTIVE_REQUEST_STATUSES,
   RENTAL_REQUEST_COLUMNS,
   REQUEST_STATUS_LABEL,
+  computeSettlement,
   formatEuro,
   formatPeriod,
   nightsBetween,
@@ -96,6 +97,21 @@ export default async function AanvraagStatusPage({ params }: Params) {
                 {r.campfire && <><dt>Kampvuur</dt><dd>aangevraagd</dd></>}
                 {r.price.total > 0 && <><dt>Geschatte prijs</dt><dd>{formatEuro(r.price.total)}</dd></>}
                 {r.price.deposit > 0 && <><dt>Waarborg</dt><dd>{formatEuro(r.price.deposit)}</dd></>}
+                {r.settlement_sent_at && (() => {
+                  const st = computeSettlement(r)
+                  return (
+                    <>
+                      <dt>Afrekening</dt>
+                      <dd>
+                        {st.balance >= 0
+                          ? `${formatEuro(st.balance)} ${r.deposit_settled ? 'teruggestort' : 'terug te storten aan jullie'}`
+                          : r.deposit_settled
+                            ? `${formatEuro(-st.balance)} bijbetaald, ontvangen`
+                            : `nog ${formatEuro(-st.balance)} te betalen`}
+                      </dd>
+                    </>
+                  )
+                })()}
               </dl>
               {r.price.total > 0 && !closed && (
                 <p className="vh-req-hint">De definitieve prijs en de betaaltermijnen staan in het huurcontract. Het verbruik (elektriciteit, gas, water) rekenen we na het verblijf af met de waarborg.</p>

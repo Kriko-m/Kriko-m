@@ -2083,6 +2083,49 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
   .vhp-req-side { align-self: stretch; justify-content: space-between; }
 }
 
+/* Afrekening van de waarborg: samenvatting op de kaart en het afrekenvenster. */
+.vhp-settle {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--p-line);
+  border-radius: var(--p-r);
+  background: var(--p-surface-2);
+}
+.vhp-settle-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 0.88rem; }
+.vhp-settle-head > strong i { margin-right: 6px; color: var(--p-navy-2); }
+.vhp-settle-sum { font-size: 0.88rem; }
+.vhp-settle-title { margin: 6px 0 0; font-size: 0.9rem; font-weight: 800; color: var(--p-text, #162544); }
+.vhp-settle-costs-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.vhp-meters { display: flex; flex-direction: column; gap: 10px; }
+.vhp-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--p-surface-2);
+}
+.vhp-meter-label { display: flex; flex-direction: column; gap: 2px; font-size: 0.88rem; align-self: center; }
+.vhp-meter-label .p-muted { font-size: 0.8rem; }
+.vhp-meter-result { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 0.85rem; padding-bottom: 8px; }
+.vhp-row.vhp-row--cost { grid-template-columns: minmax(0, 1fr) 120px auto; }
+.vhp-settle-total { margin: 8px 0 0; border-top: 2px solid var(--p-line); padding-top: 8px; }
+.vhp-settle-total > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 0.9rem; }
+.vhp-settle-total dt { color: var(--p-muted); }
+.vhp-settle-total dd { margin: 0; font-weight: 700; white-space: nowrap; }
+.vhp-settle-total .is-total { font-size: 1.02rem; padding-top: 6px; }
+.vhp-settle-total .is-total dt, .vhp-settle-total .is-total dd { color: var(--p-text, #162544); font-weight: 800; }
+.vhp-year { width: auto; min-width: 90px; }
+@media (max-width: 640px) {
+  .vhp-meter { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .vhp-meter-label { grid-column: 1 / -1; }
+  .vhp-meter-result { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; padding-bottom: 0; }
+  .vhp-row.vhp-row--cost { grid-template-columns: minmax(0, 1fr) 100px auto; }
+  .vhp-row.vhp-row--cost > :first-child { grid-column: auto; }
+}
+
 /* Forfaits en EGW-tarieven: omschrijving, bedrag, eenheid/per, verwijderen. */
 .vhp-rows { display: flex; flex-direction: column; gap: 8px; }
 .vhp-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 150px auto; gap: 8px; align-items: center; }

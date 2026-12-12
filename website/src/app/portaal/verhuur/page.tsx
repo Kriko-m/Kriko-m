@@ -1,5 +1,6 @@
 import { requirePortalPage } from '@/lib/auth'
-import { fetchAllPeriods, fetchAllRequests, fetchRentalSettings } from '@/lib/verhuur-db'
+import { cleanupOldRequests, fetchAllPeriods, fetchAllRequests, fetchRentalSettings } from '@/lib/verhuur-db'
+import { todayInBrussels } from '@/lib/evenementen'
 import { toRentalSettings, type RentalPeriod, type RentalRequest, type RentalSettings } from '@/lib/verhuur'
 import VerhuurClient, { type VerhuurTab } from './VerhuurClient'
 
@@ -25,10 +26,11 @@ export default async function VerhuurPortaalPage({ searchParams }: { searchParam
   }
   if (!setupError) {
     try {
+      await cleanupOldRequests(todayInBrussels())
       requests = await fetchAllRequests()
     } catch (err) {
       console.error('Verhuuraanvragen laden mislukt:', err)
-      setupError = 'De tabel voor de aanvragen bestaat nog niet. Draai eerst de migratie supabase/migrations/20261212c_verhuur_aanvragen.sql in Supabase.'
+      setupError = 'De tabel voor de aanvragen bestaat nog niet. Draai eerst de migraties supabase/migrations/20261212c_verhuur_aanvragen.sql en 20261212d_verhuur_afrekening.sql in Supabase.'
     }
   }
   // Standaard: Aanvragen als er iets op te volgen is, anders Periodes.

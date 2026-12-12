@@ -1,5 +1,6 @@
 import { Resend } from 'resend'
 import {
+  computeSettlement,
   formatEuro,
   formatPeriod,
   nightsLabel,
@@ -29,6 +30,7 @@ interface Mail {
   html: string
   text: string
   replyTo?: string
+  attachments?: { filename: string; content: Buffer }[]
 }
 
 const esc = (s: string) =>
@@ -49,7 +51,10 @@ async function send(mails: Mail[], what: string): Promise<boolean> {
   const resend = new Resend(key)
   try {
     const payload = mails.map(m => ({ from: FROM, to: m.to, subject: m.subject, html: m.html, text: m.text, replyTo: m.replyTo }))
-    const res = payload.length === 1 ? await resend.emails.send(payload[0]) : await resend.batch.send(payload)
+    // Bijlagen kunnen niet in een batch: mails met een bijlage gaan altijd één voor één.
+    const res = mails.length === 1
+      ? await resend.emails.send({ ...payload[0], ...(mails[0].attachments ? { attachments: mails[0].attachments } : {}) })
+      : await resend.batch.send(payload)
     if (res.error) {
       console.error(`Resend fout bij verhuurmail (${what}):`, res.error)
       return false
@@ -202,4 +207,46 @@ export async function sendPeriodFreed(emails: string[], arrival: string, departu
   let ok = true
   for (let i = 0; i < mails.length; i += 100) ok = (await send(mails.slice(i, i + 100), 'periode vrijgekomen')) && ok
   return ok
+}
+
+/** Afrekening van de waarborg naar de groep, met de PDF als bijlage. */
+export async function sendSettlement(r: RentalRequest, pdf: Buffer, bankIban: string, replyTo: string): Promise<boolean> {
+  const st = computeSettlement(r)
+  const result = st.balance >= 0
+    ? `We storten <strong>${esc(formatEuro(st.balance))}</strong> terug op het rekeningnummer waarvan jullie de waarborg betaalden.`
+    : `Het verbruik en de kosten zijn hoger dan de waarborg. Gelieve nog <strong>${esc(formatEuro(-st.balance))}</strong> over te schrijven naar <strong>${esc(bankIban)}</strong> met mededeling <strong>${esc(r.reference)}</strong>.`
+  const facts: [string, string][] = [
+    ['Waarborg', formatEuro(st.deposit)],
+    ['Verbruik (EGW)', `- ${formatEuro(st.egw)}`],
+  ]
+  if (st.costs.length) facts.push(['Schade en kosten', `- ${formatEuro(st.extra)}`])
+  facts.push([st.balance >= 0 ? 'Terug te storten' : 'Nog te betalen', formatEuro(Math.abs(st.balance))])
+  const html = layout(`Afrekening ${r.reference}`, `${r.group_name} · ${formatPeriod(r.arrival, r.departure)}`,
+    `<p style="margin:0 0 14px;">Dag ${esc(r.contact_first)},</p>
+     <p style="margin:0 0 14px;">Bedankt om bij ons te verblijven! Hieronder en in de bijlage vind je de afrekening van de waarborg, met de meterstanden en het verbruik.</p>
+     ${rows(facts)}
+     <p style="margin:16px 0 0;">${result}</p>
+     <p style="margin:16px 0 0;font-size:13px;color:#666;">Vragen over de afrekening? Antwoord gewoon op deze mail.</p>`)
+  const text = [
+    `Dag ${r.contact_first},`,
+    '',
+    'Bedankt om bij ons te verblijven! In de bijlage vind je de afrekening van de waarborg, met de meterstanden en het verbruik.',
+    '',
+    ...facts.map(([k, v]) => `${k}: ${v}`),
+    '',
+    st.balance >= 0
+      ? `We storten ${formatEuro(st.balance)} terug op het rekeningnummer waarvan jullie de waarborg betaalden.`
+      : `Gelieve nog ${formatEuro(-st.balance)} over te schrijven naar ${bankIban} met mededeling ${r.reference}.`,
+    '',
+    'Vragen over de afrekening? Antwoord gewoon op deze mail.',
+    'Scouts Kriko-M vzw',
+  ].join('\n')
+  return send([{
+    to: r.contact_email,
+    subject: `Afrekening waarborg ${r.reference}: lokaal Kriko-M`,
+    html,
+    text,
+    replyTo,
+    attachments: [{ filename: `Afrekening_${r.reference}.pdf`, content: pdf }],
+  }], 'afrekening')
 }

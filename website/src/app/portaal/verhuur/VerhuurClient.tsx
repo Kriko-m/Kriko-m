@@ -125,7 +125,10 @@ export default function VerhuurClient({ initialPeriods, initialRequests, initial
     for (const r of requests) if (r.period_id && ACTIVE_REQUEST_STATUSES.includes(r.status)) map.set(r.period_id, r)
     return map
   }, [requests])
-  const openRequests = requests.filter(r => ['nieuw', 'goedgekeurd', 'contract_verstuurd'].includes(r.status)).length
+  // Teller op het tabblad: op te volgen + af te rekenen.
+  const openRequests = requests.filter(r =>
+    ['nieuw', 'goedgekeurd', 'contract_verstuurd'].includes(r.status) || (r.status === 'bevestigd' && r.departure <= today)
+  ).length
 
   function onRequestChange(updated: RentalRequest | null, removedId?: string) {
     if (removedId) setRequests(list => list.filter(r => r.id !== removedId))
@@ -795,6 +798,7 @@ export default function VerhuurClient({ initialPeriods, initialRequests, initial
       {tab === 'aanvragen' && (
         <AanvragenPanel
           requests={requests}
+          egwRates={saved.egw_rates}
           bankIban={saved.bank_iban}
           contractDays={saved.contract_days}
           siteUrl={siteUrl}

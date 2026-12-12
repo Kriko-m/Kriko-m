@@ -450,13 +450,18 @@ export interface RentalRequest {
   confirmed_at: string | null
   closed_at: string | null
   created_at: string
+  meter_readings: MeterReading[]
+  extra_costs: ExtraCost[]
+  deposit_settled: boolean
+  settlement_sent_at: string | null
 }
 
 /** Kolommen voor het portaal (zonder de geheime statuscode). */
 export const RENTAL_REQUEST_COLUMNS =
   'id, reference, period_id, arrival, departure, status, group_name, group_type, group_city, members, leaders, ' +
   'contact_first, contact_last, contact_email, contact_phone, campfire, remarks, price, huur_betaald, waarborg_betaald, ' +
-  'note, approved_at, contract_sent_at, confirmed_at, closed_at, created_at'
+  'note, approved_at, contract_sent_at, confirmed_at, closed_at, created_at, ' +
+  'meter_readings, extra_costs, deposit_settled, settlement_sent_at'
 
 function toPrice(raw: unknown): RequestPrice {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -506,6 +511,10 @@ export function toRentalRequest(row: Record<string, unknown>): RentalRequest {
     confirmed_at: typeof row.confirmed_at === 'string' ? row.confirmed_at : null,
     closed_at: typeof row.closed_at === 'string' ? row.closed_at : null,
     created_at: s(row.created_at),
+    meter_readings: sanitizeReadings(row.meter_readings),
+    extra_costs: sanitizeCosts(row.extra_costs),
+    deposit_settled: row.deposit_settled === true,
+    settlement_sent_at: typeof row.settlement_sent_at === 'string' ? row.settlement_sent_at : null,
   }
 }
 
@@ -603,4 +612,120 @@ export function formatDateTime(iso: string | null | undefined): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Brussels' })
+}
+
+
+// ── Afrekening van de waarborg (fase 3) ────────────────────────────────────
+
+/** Meterstand met een vaste kopie van het tarief. start/end = null zolang niet ingevuld. */
+export interface MeterReading {
+  id: string
+  label: string
+  unit: string
+  price: number
+  start: number | null
+  end: number | null
+}
+
+/** Schade of andere kosten, afgetrokken van de waarborg. */
+export interface ExtraCost {
+  id: string
+  label: string
+  amount: number
+}
+
+/** Meterstand: leeg = null, anders een getal ≥ 0 (komma mag). */
+function reading(value: unknown): number | null {
+  if (value === null || value === undefined) return null
+  const raw = typeof value === 'number' ? value : String(value).trim().replace(',', '.')
+  if (raw === '') return null
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0 || n > 1e9) return null
+  return Math.round(n * 1000) / 1000
+}
+
+export function sanitizeReadings(raw: unknown): MeterReading[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, LIMITS.maxItems).flatMap(item => {
+    if (!item || typeof item !== 'object') return []
+    const r = item as Record<string, unknown>
+    const label = str(r.label, LIMITS.label)
+    if (!label) return []
+    const price = typeof r.price === 'number' ? r.price : Number(String(r.price ?? '').replace(',', '.'))
+    return [{
+      id: str(r.id, 40) || newId('mr'),
+      label,
+      unit: str(r.unit, LIMITS.unit),
+      price: Number.isFinite(price) && price >= 0 ? Math.round(price * 10000) / 10000 : 0,
+      start: reading(r.start),
+      end: reading(r.end),
+    }]
+  })
+}
+
+export function sanitizeCosts(raw: unknown): ExtraCost[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, LIMITS.maxItems).flatMap(item => {
+    if (!item || typeof item !== 'object') return []
+    const r = item as Record<string, unknown>
+    const label = str(r.label, LIMITS.label)
+    const value = amount(r.amount)
+    if (!label && !value) return []
+    return [{ id: str(r.id, 40) || newId('xc'), label: label || 'Kosten', amount: value }]
+  })
+}
+
+/** Lege meterstanden voor de tarieven van nu (de prijs wordt vastgezet). */
+export function readingsFromRates(rates: EgwRate[]): MeterReading[] {
+  return rates.map(r => ({ id: r.id, label: r.label, unit: r.unit, price: r.price, start: null, end: null }))
+}
+
+export interface SettlementLine {
+  label: string
+  unit: string
+  price: number
+  start: number | null
+  end: number | null
+  used: number
+  amount: number
+  /** Beide standen ingevuld en eind ≥ begin. */
+  complete: boolean
+}
+
+export interface Settlement {
+  lines: SettlementLine[]
+  egw: number
+  costs: ExtraCost[]
+  extra: number
+  deposit: number
+  /** Waarborg − EGW − kosten. Positief = terug te storten, negatief = nog te betalen. */
+  balance: number
+  /** Alle meterstanden zijn ingevuld en kloppen. */
+  complete: boolean
+}
+
+export function computeSettlement(r: Pick<RentalRequest, 'meter_readings' | 'extra_costs' | 'price'>): Settlement {
+  const lines = r.meter_readings.map(m => {
+    const complete = m.start !== null && m.end !== null && m.end >= m.start
+    const used = complete ? Math.round(((m.end as number) - (m.start as number)) * 1000) / 1000 : 0
+    return { label: m.label, unit: m.unit, price: m.price, start: m.start, end: m.end, used, amount: roundCents(used * m.price), complete }
+  })
+  const egw = roundCents(lines.reduce((s, l) => s + l.amount, 0))
+  const extra = roundCents(r.extra_costs.reduce((s, c) => s + c.amount, 0))
+  const deposit = r.price.deposit || 0
+  return {
+    lines,
+    egw,
+    costs: r.extra_costs,
+    extra,
+    deposit,
+    balance: roundCents(deposit - egw - extra),
+    complete: lines.every(l => l.complete),
+  }
+}
+
+/** "1.234,5" voor meterstanden en verbruik. */
+export function formatNumber(n: number | null): string {
+  if (n === null) return ''
+  return new Intl.NumberFormat('nl-BE', { maximumFractionDigits: 3 }).format(n)
 }

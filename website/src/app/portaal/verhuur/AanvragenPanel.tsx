@@ -3,10 +3,18 @@
 import { useState } from 'react'
 import type { ToastState } from '../_components/PortaalToast'
 import ConfirmDialog from '../_components/ConfirmDialog'
-import { EmptyState, PopoverMenu, PortaalModal } from '../_components/ui'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal, TopbarActions } from '../_components/ui'
+import { downloadXlsx } from '@/lib/xlsx'
 import {
   ACTIVE_REQUEST_STATUSES,
   REQUEST_STATUS_LABEL,
+  computeSettlement,
+  formatNumber,
+  newId,
+  readingsFromRates,
+  sanitizeCosts,
+  sanitizeReadings,
+  type EgwRate,
   formatDateTime,
   formatEuro,
   formatPeriod,
@@ -18,6 +26,7 @@ import {
 
 interface Props {
   requests: RentalRequest[]
+  egwRates: EgwRate[]
   bankIban: string
   contractDays: number
   siteUrl: string
@@ -27,6 +36,13 @@ interface Props {
 }
 
 type CloseKind = 'geweigerd' | 'ingetrokken'
+
+/** Afrekening in bewerking: invoer als tekst (komma's toegestaan), omgezet bij bewaren. */
+interface SettleDraft {
+  request: RentalRequest
+  readings: { id: string; label: string; unit: string; price: number; start: string; end: string }[]
+  costs: { id: string; label: string; amount: string }[]
+}
 
 interface CloseDraft {
   request: RentalRequest
@@ -78,14 +94,20 @@ function closeMessage(r: RentalRequest, kind: CloseKind, siteUrl: string): strin
   ].join('\n')
 }
 
-export default function AanvragenPanel({ requests, bankIban, contractDays, siteUrl, today, onChange, onToast }: Props) {
+const numText = (n: number | null) => (n === null ? '' : String(n).replace('.', ','))
+
+export default function AanvragenPanel({ requests, egwRates, bankIban, contractDays, siteUrl, today, onChange, onToast }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [settling, setSettling] = useState<SettleDraft | null>(null)
+  const years = [...new Set(requests.filter(r => ['bevestigd', 'afgehandeld'].includes(r.status)).map(r => r.arrival.slice(0, 4)))].sort().reverse()
+  const [exportYear, setExportYear] = useState(years[0] ?? today.slice(0, 4))
   const [closing, setClosing] = useState<CloseDraft | null>(null)
   const [deleting, setDeleting] = useState<RentalRequest | null>(null)
   const [notes, setNotes] = useState<Record<string, string>>({})
 
   const open = requests.filter(r => OPEN.includes(r.status))
-  const confirmed = requests.filter(r => r.status === 'bevestigd')
+  const toSettle = requests.filter(r => r.status === 'bevestigd' && r.departure <= today)
+  const confirmed = requests.filter(r => r.status === 'bevestigd' && r.departure > today)
   const archive = requests
     .filter(r => !OPEN.includes(r.status) && r.status !== 'bevestigd')
     .sort((a, b) => b.arrival.localeCompare(a.arrival))
@@ -157,6 +179,66 @@ export default function AanvragenPanel({ requests, bankIban, contractDays, siteU
     } catch {
       onToast({ type: 'error', text: 'Kopiëren lukte niet.' })
     }
+  }
+
+  // ── Afrekening ──────────────────────────────────────────────────────────
+
+  function openSettlement(r: RentalRequest) {
+    const readings = r.meter_readings.length ? r.meter_readings : readingsFromRates(egwRates)
+    setSettling({
+      request: r,
+      readings: readings.map(m => ({ id: m.id, label: m.label, unit: m.unit, price: m.price, start: numText(m.start), end: numText(m.end) })),
+      costs: r.extra_costs.map(c => ({ id: c.id, label: c.label, amount: numText(c.amount) })),
+    })
+  }
+
+  async function saveSettlement() {
+    if (!settling) return
+    const ok = await patch(
+      settling.request,
+      { meter_readings: settling.readings, extra_costs: settling.costs },
+      'Afrekening bewaard.',
+    )
+    if (ok) setSettling(null)
+  }
+
+  async function mailSettlement(r: RentalRequest) {
+    setBusyId(r.id)
+    try {
+      const res = await fetch(`/api/admin/verhuur/aanvragen/${r.id}/afrekening`, { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        onToast({ type: 'error', text: data.error || 'Mailen mislukt.' })
+        return
+      }
+      onChange(data.request as RentalRequest)
+      onToast({ type: 'success', text: `Afrekening gemaild naar ${r.contact_email}.` })
+    } catch {
+      onToast({ type: 'error', text: 'Geen verbinding.' })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  function exportYearXlsx() {
+    const list = requests
+      .filter(r => ['bevestigd', 'afgehandeld'].includes(r.status) && r.arrival.startsWith(exportYear))
+      .sort((a, b) => a.arrival.localeCompare(b.arrival))
+    const headers = [
+      'Nummer', 'Status', 'Aankomst', 'Vertrek', 'Nachten', 'Groep', 'Soort', 'Gemeente', 'Leden', 'Leiding', 'Contactpersoon',
+      'Huur', 'Forfaits', 'Totaal huur', 'Huur betaald', 'Waarborg', 'Waarborg betaald', 'EGW', 'Schade en kosten',
+      'Terug (+) / bij te betalen (-)', 'Afgerekend',
+    ]
+    const rows = list.map(r => {
+      const st = computeSettlement(r)
+      return [
+        r.reference, REQUEST_STATUS_LABEL[r.status], r.arrival, r.departure, nightsBetween(r.arrival, r.departure),
+        r.group_name, r.group_type, r.group_city, r.members, r.leaders, `${r.contact_first} ${r.contact_last}`.trim(),
+        r.price.rent, r.price.forfaits.reduce((sum, f) => sum + f.amount, 0), r.price.total, r.huur_betaald ? 'ja' : 'nee',
+        st.deposit, r.waarborg_betaald ? 'ja' : 'nee', st.egw, st.extra, st.balance, r.deposit_settled ? 'ja' : 'nee',
+      ]
+    })
+    downloadXlsx(`verhuur-${exportYear}`, `Verhuur ${exportYear}`, headers, rows)
   }
 
   // ── Weergave ────────────────────────────────────────────────────────────
@@ -281,7 +363,7 @@ export default function AanvragenPanel({ requests, bankIban, contractDays, siteU
           </div>
         )}
 
-        {(next || r.status === 'nieuw' || (r.status === 'bevestigd' && stayed)) && (
+        {(next || r.status === 'nieuw') && (
           <div className="p-row vhp-req-actions">
             {next && (
               <button type="button" className="p-btn p-btn--primary p-btn--sm" disabled={busy} onClick={() => setStatus(r, next.status)}>
@@ -298,11 +380,7 @@ export default function AanvragenPanel({ requests, bankIban, contractDays, siteU
                 <i className="fa-solid fa-rotate-left" /> Intrekken
               </button>
             )}
-            {r.status === 'bevestigd' && stayed && (
-              <button type="button" className="p-btn p-btn--secondary p-btn--sm" disabled={busy} onClick={() => setStatus(r, 'afgehandeld')}>
-                <i className="fa-solid fa-flag-checkered" /> Afgehandeld
-              </button>
-            )}
+
           </div>
         )}
 
@@ -318,6 +396,8 @@ export default function AanvragenPanel({ requests, bankIban, contractDays, siteU
             </label>
           </div>
         )}
+
+        {(r.status === 'bevestigd' || r.status === 'afgehandeld') && renderSettlementSummary(r, stayed, busy)}
 
         <details className="p-details vhp-req-details">
           <summary>Gegevens en contract</summary>
@@ -346,6 +426,148 @@ export default function AanvragenPanel({ requests, bankIban, contractDays, siteU
           </div>
         </details>
       </li>
+    )
+  }
+
+  function renderSettlementSummary(r: RentalRequest, stayed: boolean, busy: boolean) {
+    const st = computeSettlement(r)
+    const started = r.meter_readings.some(m => m.start !== null) || r.extra_costs.length > 0
+    return (
+      <div className="vhp-settle">
+        <div className="vhp-settle-head">
+          <strong><i className="fa-solid fa-scale-balanced" aria-hidden="true" /> Afrekening waarborg</strong>
+          {started ? (
+            <span className="vhp-settle-sum">
+              EGW {formatEuro(st.egw)}{st.extra > 0 && ` · kosten ${formatEuro(st.extra)}`} ·{' '}
+              <strong>{st.balance >= 0 ? `terug ${formatEuro(st.balance)}` : `nog te betalen ${formatEuro(-st.balance)}`}</strong>
+              {!st.complete && <span className="p-muted"> (meterstanden onvolledig)</span>}
+            </span>
+          ) : (
+            <span className="p-muted">{stayed ? 'Nog niet ingevuld.' : 'Vul bij aankomst de beginstanden van de meters in.'}</span>
+          )}
+        </div>
+        <div className="p-row vhp-req-actions">
+          {r.status === 'bevestigd' && (
+            <button type="button" className={`p-btn p-btn--sm ${stayed ? 'p-btn--primary' : 'p-btn--secondary'}`} disabled={busy} onClick={() => openSettlement(r)}>
+              <i className="fa-solid fa-gauge" /> {stayed ? 'Afrekening invullen' : 'Meterstanden'}
+            </button>
+          )}
+          {started && (
+            <a className="p-btn p-btn--ghost p-btn--sm" href={`/api/admin/verhuur/aanvragen/${r.id}/afrekening`} target="_blank" rel="noopener noreferrer">
+              <i className="fa-solid fa-file-pdf" /> PDF
+            </a>
+          )}
+          {stayed && st.complete && started && (
+            <button type="button" className="p-btn p-btn--ghost p-btn--sm" disabled={busy} onClick={() => mailSettlement(r)}>
+              <i className="fa-regular fa-envelope" /> {r.settlement_sent_at ? 'Opnieuw mailen' : 'Mail naar de groep'}
+            </button>
+          )}
+        </div>
+        {r.settlement_sent_at && <p className="p-muted vhp-req-stamps">Gemaild op {formatDateTime(r.settlement_sent_at)}.</p>}
+        {stayed && (
+          <label className="p-check">
+            <input type="checkbox" checked={r.deposit_settled} disabled={busy} onChange={e => patch(r, { deposit_settled: e.target.checked }, e.target.checked ? `${r.reference} afgehandeld.` : `${r.reference} terug op bevestigd.`)} />
+            <span>{st.balance >= 0 ? 'Waarborg teruggestort' : 'Bijbetaling ontvangen'}: verhuur afgehandeld</span>
+          </label>
+        )}
+      </div>
+    )
+  }
+
+  function renderSettleModal() {
+    if (!settling) return null
+    const { request } = settling
+    const preview = computeSettlement({
+      price: request.price,
+      meter_readings: sanitizeReadings(settling.readings),
+      extra_costs: sanitizeCosts(settling.costs),
+    })
+    const setReading = (id: string, patch: Partial<SettleDraft['readings'][number]>) =>
+      setSettling(d => (d ? { ...d, readings: d.readings.map(m => (m.id === id ? { ...m, ...patch } : m)) } : d))
+    const setCost = (id: string, patch: Partial<SettleDraft['costs'][number]>) =>
+      setSettling(d => (d ? { ...d, costs: d.costs.map(c => (c.id === id ? { ...c, ...patch } : c)) } : d))
+    return (
+      <PortaalModal
+        title={`Afrekening ${request.reference}`}
+        onClose={() => setSettling(null)}
+        footer={
+          <>
+            <span className="p-modal-foot-spacer" />
+            <button type="button" className="p-btn p-btn--ghost" onClick={() => setSettling(null)}>Annuleren</button>
+            <button type="button" className="p-btn p-btn--primary" onClick={saveSettlement} disabled={busyId === request.id}>
+              {busyId === request.id ? 'Bezig…' : 'Bewaren'}
+            </button>
+          </>
+        }
+      >
+        <div className="p-form">
+          <p className="p-section-sub">{request.group_name} · {formatPeriod(request.arrival, request.departure)}</p>
+
+          <h3 className="vhp-settle-title">Meterstanden</h3>
+          {settling.readings.length === 0 ? (
+            <p className="p-muted">Er zijn geen EGW-tarieven ingesteld (tabblad Tarieven en info).</p>
+          ) : (
+            <div className="vhp-meters">
+              {settling.readings.map((m, i) => {
+                const line = preview.lines[i]
+                return (
+                  <div key={m.id} className="vhp-meter">
+                    <div className="vhp-meter-label">
+                      <strong>{m.label}</strong>
+                      <span className="p-muted">{formatEuro(m.price)} per {m.unit}</span>
+                    </div>
+                    <label className="p-field">
+                      <span className="p-field-label">Begin</span>
+                      <input className="p-input" inputMode="decimal" value={m.start} onChange={e => setReading(m.id, { start: e.target.value })} />
+                    </label>
+                    <label className="p-field">
+                      <span className="p-field-label">Einde</span>
+                      <input className="p-input" inputMode="decimal" value={m.end} onChange={e => setReading(m.id, { end: e.target.value })} />
+                    </label>
+                    <div className="vhp-meter-result">
+                      {line?.complete
+                        ? <><span>{formatNumber(line.used)} {m.unit}</span><strong>{formatEuro(line.amount)}</strong></>
+                        : <span className="p-muted">{m.start && m.end ? 'Einde lager dan begin' : '—'}</span>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          <div className="vhp-settle-costs-head">
+            <h3 className="vhp-settle-title">Schade en andere kosten</h3>
+            <button type="button" className="p-btn p-btn--secondary p-btn--sm" onClick={() => setSettling(d => (d ? { ...d, costs: [...d.costs, { id: newId('xc'), label: '', amount: '' }] } : d))}>
+              <i className="fa-solid fa-plus" /> Kost
+            </button>
+          </div>
+          {settling.costs.length === 0 ? (
+            <p className="p-muted">Geen schade of extra kosten.</p>
+          ) : (
+            <div className="vhp-rows">
+              {settling.costs.map(c => (
+                <div key={c.id} className="vhp-row vhp-row--cost">
+                  <input className="p-input" aria-label="Omschrijving" placeholder="bv. gebroken ruit" value={c.label} onChange={e => setCost(c.id, { label: e.target.value })} />
+                  <input className="p-input vhp-num" aria-label="Bedrag in euro" inputMode="decimal" placeholder="0,00" value={c.amount} onChange={e => setCost(c.id, { amount: e.target.value })} />
+                  <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" aria-label="Kost verwijderen" title="Verwijderen" onClick={() => setSettling(d => (d ? { ...d, costs: d.costs.filter(x => x.id !== c.id) } : d))}>
+                    <i className="fa-solid fa-xmark" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <dl className="vhp-settle-total">
+            <div><dt>Waarborg</dt><dd>{formatEuro(preview.deposit)}</dd></div>
+            <div><dt>Verbruik (EGW)</dt><dd>− {formatEuro(preview.egw)}</dd></div>
+            <div><dt>Schade en kosten</dt><dd>− {formatEuro(preview.extra)}</dd></div>
+            <div className="is-total">
+              <dt>{preview.balance >= 0 ? 'Terug te storten' : 'Nog te betalen door de groep'}</dt>
+              <dd>{formatEuro(Math.abs(preview.balance))}</dd>
+            </div>
+          </dl>
+        </div>
+      </PortaalModal>
     )
   }
 
@@ -390,6 +612,16 @@ export default function AanvragenPanel({ requests, bankIban, contractDays, siteU
 
   return (
     <>
+      {years.length > 0 && (
+        <TopbarActions>
+          <select className="p-input vhp-year" aria-label="Jaar voor de export" value={exportYear} onChange={e => setExportYear(e.target.value)}>
+            {years.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+          <button type="button" className="p-btn p-btn--secondary" onClick={exportYearXlsx}>
+            <IconLabel icon="fa-solid fa-file-excel" label="Exporteren" />
+          </button>
+        </TopbarActions>
+      )}
       {requests.length === 0 ? (
         <EmptyState
           icon="fa-solid fa-inbox"
@@ -407,6 +639,18 @@ export default function AanvragenPanel({ requests, bankIban, contractDays, siteU
             </div>
             {open.length === 0 ? <p className="p-muted">Niets op te volgen.</p> : <ul className="vhp-list">{open.map(renderRequest)}</ul>}
           </section>
+
+          {toSettle.length > 0 && (
+            <section className="p-section">
+              <div className="p-section-head">
+                <div>
+                  <h2 className="p-section-title">Af te rekenen <span className="p-section-count">{toSettle.length}</span></h2>
+                  <p className="p-section-sub">Meterstanden en kosten invullen, de afrekening mailen, en afvinken als de waarborg teruggestort is.</p>
+                </div>
+              </div>
+              <ul className="vhp-list">{toSettle.map(renderRequest)}</ul>
+            </section>
+          )}
 
           {confirmed.length > 0 && (
             <section className="p-section">
@@ -426,6 +670,7 @@ export default function AanvragenPanel({ requests, bankIban, contractDays, siteU
         </>
       )}
 
+      {renderSettleModal()}
       {renderCloseModal()}
 
       {deleting && (

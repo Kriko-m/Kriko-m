@@ -518,6 +518,11 @@ CREATE TABLE public.rental_requests (
   contract_sent_at       timestamptz,
   confirmed_at           timestamptz,
   closed_at              timestamptz,                            -- geweigerd / ingetrokken
+  -- Afrekening van de waarborg (migrations/20261212d_verhuur_afrekening.sql)
+  meter_readings         jsonb         NOT NULL DEFAULT '[]'::jsonb, -- [{id, label, unit, price, start, end}]
+  extra_costs            jsonb         NOT NULL DEFAULT '[]'::jsonb, -- [{id, label, amount}]
+  deposit_settled        boolean       NOT NULL DEFAULT false,       -- waarborg teruggestort = afgehandeld
+  settlement_sent_at     timestamptz,                                -- afrekening gemaild
   created_at             timestamptz   NOT NULL DEFAULT now(),
   updated_at             timestamptz   NOT NULL DEFAULT now(),
   CONSTRAINT rental_requests_pkey PRIMARY KEY (id),

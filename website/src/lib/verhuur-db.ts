@@ -148,3 +148,36 @@ export async function activeRequestForPeriod(periodId: string): Promise<{ id: st
     .maybeSingle()
   return data ? { id: String(data.id), reference: String(data.reference) } : null
 }
+
+/** Dezelfde kalenderdag n maanden eerder ('YYYY-MM-DD'). */
+function monthsBefore(day: string, months: number): string {
+  const [y, m, d] = day.split('-').map(Number)
+  const date = new Date(Date.UTC(y, m - 1 - months, Math.min(d, 28)))
+  return date.toISOString().slice(0, 10)
+}
+
+/**
+ * Privacy-opkuis (zie de privacyverklaring), zonder geplande taak: draait telkens
+ * het portaal Verhuur geopend wordt.
+ *  - geweigerde/ingetrokken aanvragen: verwijderd 3 maanden na de periode;
+ *  - afgehandelde verhuringen: contactgegevens gewist 2 jaar na het verblijf (bedragen blijven).
+ * Fouten worden gelogd, nooit gegooid.
+ */
+export async function cleanupOldRequests(today: string): Promise<void> {
+  try {
+    const admin = createAdminClient()
+    await admin
+      .from('rental_requests')
+      .delete()
+      .in('status', ['geweigerd', 'ingetrokken'])
+      .lt('departure', monthsBefore(today, 3))
+    await admin
+      .from('rental_requests')
+      .update({ contact_first: '', contact_last: '', contact_email: '', contact_phone: '', remarks: '', note: '' })
+      .eq('status', 'afgehandeld')
+      .lt('departure', monthsBefore(today, 24))
+      .neq('contact_email', '')
+  } catch (err) {
+    console.error('Verhuur privacy-opkuis mislukt:', err)
+  }
+}

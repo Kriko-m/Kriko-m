@@ -33,7 +33,7 @@ export default function PrivacyPage() {
     {
       id: 'verhuur',
       title: '6. Verhuur van ons lokaal',
-      text: 'Vraag je ons lokaal aan via het formulier op de verhuurpagina, dan bewaren we de naam, het soort en de gemeente van je groep, het aantal leden en leiding, en de naam, het e-mailadres en het gsm-nummer van één contactpersoon. We gebruiken die gegevens enkel om je aanvraag op te volgen, het huurcontract op te maken en het verblijf en de waarborg af te rekenen. Alleen de verhuurverantwoordelijke en de groepsleiding zien ze. Vraag je om verwittigd te worden als een periode vrijkomt, dan bewaren we enkel je e-mailadres, sturen we je hoogstens één mail en wissen we het adres daarna meteen. Aanvragen bewaren we niet langer dan nodig voor de opvolging en de boekhouding van de vzw.'
+      text: 'Vraag je ons lokaal aan via het formulier op de verhuurpagina, dan bewaren we de naam, het soort en de gemeente van je groep, het aantal leden en leiding, en de naam, het e-mailadres en het gsm-nummer van één contactpersoon. We gebruiken die gegevens enkel om je aanvraag op te volgen, het huurcontract op te maken en het verblijf en de waarborg af te rekenen. Alleen de verhuurverantwoordelijke en de groepsleiding zien ze. Vraag je om verwittigd te worden als een periode vrijkomt, dan bewaren we enkel je e-mailadres, sturen we je hoogstens één mail en wissen we het adres daarna meteen. Aanvragen die niet doorgaan, verwijderen we 3 maanden na de periode. Van afgehandelde verhuringen wissen we de contactgegevens 2 jaar na het verblijf; enkel de groepsnaam en de bedragen blijven bewaard voor de boekhouding van de vzw.'
     },
     {
       id: 'extern',

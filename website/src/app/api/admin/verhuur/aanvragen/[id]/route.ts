@@ -8,6 +8,8 @@ import {
   CLOSED_REQUEST_STATUSES,
   LIMITS,
   REQUEST_STATUSES,
+  sanitizeCosts,
+  sanitizeReadings,
   RENTAL_REQUEST_COLUMNS,
   toRentalRequest,
   type RequestStatus,
@@ -35,6 +37,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (typeof body.huur_betaald === 'boolean') patch.huur_betaald = body.huur_betaald
   if (typeof body.waarborg_betaald === 'boolean') patch.waarborg_betaald = body.waarborg_betaald
   if (typeof body.note === 'string') patch.note = body.note.trim().slice(0, LIMITS.remarks)
+  // Afrekening: meterstanden (met vaste tariefkopie) en kosten.
+  if ('meter_readings' in body) patch.meter_readings = sanitizeReadings(body.meter_readings)
+  if ('extra_costs' in body) patch.extra_costs = sanitizeCosts(body.extra_costs)
+  if (typeof body.deposit_settled === 'boolean') {
+    if (!['bevestigd', 'afgehandeld'].includes(request.status)) {
+      return NextResponse.json({ error: 'Enkel een bevestigde verhuur kan je afrekenen.' }, { status: 409 })
+    }
+    patch.deposit_settled = body.deposit_settled
+    // Waarborg teruggestort = afgehandeld; vinkje weg = terug bevestigd.
+    body.status = body.deposit_settled ? 'afgehandeld' : 'bevestigd'
+  }
   if (Object.keys(patch).length) {
     const { data, error } = await admin
       .from('rental_requests')
@@ -68,6 +81,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     request = toRentalRequest(data as Record<string, unknown>)
     revalidateTag('verhuur', { expire: 0 })
+
+    // Afgehandeld = waarborg afgerekend: hou het vinkje in lijn met de status.
+    const settled = status === 'afgehandeld'
+    if (request.deposit_settled !== settled) {
+      const { data: synced } = await admin
+        .from('rental_requests')
+        .update({ deposit_settled: settled, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select(RENTAL_REQUEST_COLUMNS)
+        .single()
+      if (synced) request = toRentalRequest(synced as unknown as Record<string, unknown>)
+    }
 
     if (CLOSED_REQUEST_STATUSES.includes(status)) {
       const message = typeof body.mail_message === 'string' ? body.mail_message.trim().slice(0, LIMITS.message) : ''

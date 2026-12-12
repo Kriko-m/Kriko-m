@@ -37,10 +37,8 @@ group's communication channels.
   - Evenementen: transfer to the IBAN set per form (in practice `BE28 7370 2296 7320`) with free reference
     `PREFIX-001` (e.g. `BBQ27-042`), or cash/Payconiq at the kassa on the day.
 
-**In progress (see `PLAN_VERHUUR.md`):** in-house verhuur. Fase 1 (periods + public availability + prices) and
-fase 2 (request form, status page, "mail me als het vrijkomt", Aanvragen in the portaal) are built; fase 3
-(waarborg afrekening with EGW meter readings) is planned. Don't block this work because older docs said
-"redirect to Kampas".
+**Verhuur (see `PLAN_VERHUUR.md`, §7c):** in-house since fase 1–3 (periods + availability, requests, waarborg
+afrekening). Not yet pushed/launched. Don't block this work because older docs said "redirect to Kampas".
 
 ## 2. Organisation facts
 
@@ -166,6 +164,13 @@ The API guard must match this table; hiding a button in the UI is not enough.
   `rental_request_set_status()` (keeps the period `in_optie` / `bezet` / back `te_huur`, merges free pieces). The
   period API refuses date/status edits and deletes while a request is active. `status_token` = secret link to the
   public status page `/verhuur/aanvraag/<token>`; never list it in the portaal or other pages.
+- Afrekening (on `rental_requests`): `meter_readings` (snapshot of the EGW rate + begin/end reading),
+  `extra_costs`, `deposit_settled`, `settlement_sent_at`. `computeSettlement()` in `lib/verhuur.ts` is the single
+  rule: waarborg − EGW − kosten = terug (+) / nog te betalen (−). PDF: `lib/verhuur-pdf.ts`; GET/POST
+  `api/admin/verhuur/aanvragen/[id]/afrekening` (download / mail with PDF). Ticking `deposit_settled` sets the status
+  `afgehandeld` (and back). Excel export per year is built in the browser (`lib/xlsx.ts`).
+- Privacy cleanup without a cron: `cleanupOldRequests()` runs when `/portaal/verhuur` loads (geweigerd/ingetrokken
+  deleted 3 months after the period, afgehandeld anonymised after 2 years). There are no scheduled jobs.
 - `rental_watchers`: "mail me als het vrijkomt" (period + email only). When a period becomes `te_huur` again
   (`notifyWatchers()` in `lib/verhuur-db.ts`) everyone gets one mail at the same time and the list is wiped; on
   `bezet` the list is wiped without mail.
