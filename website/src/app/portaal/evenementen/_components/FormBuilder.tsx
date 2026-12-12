@@ -4,12 +4,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, IconLabel, PopoverMenu, PortaalModal, SaveBar, TopbarActions } from '../../_components/ui'
-import EventRegistrationForm from '@/components/evenementen/EventRegistrationForm'
+import { EmptyState, SaveBar } from '../../_components/ui'
+import FormPreviewModal from './FormPreviewModal'
 import FormStatusBadge from './FormStatusBadge'
 import type { CalendarEvent } from '@/lib/types'
 import {
+  FIELD_TYPE_LABEL,
+  SECTION_TYPE_LABEL,
   STATUS_LABEL,
+  formHasPrices,
   formProblems,
   formatReference,
   newId,
@@ -18,7 +21,9 @@ import {
   type EventFormField,
   type EventFormItem,
   type EventFormSection,
+  type FieldType,
   type FormStatus,
+  type SectionType,
 } from '@/lib/evenementen'
 
 interface Props {
@@ -27,14 +32,22 @@ interface Props {
   registrationCount: number
   siteUrl: string
   onDirtyChange: (dirty: boolean) => void
-  onShowRegistrations: () => void
   onDeleted: () => void
 }
 
-const QUICK_FIELDS: { label: string; help: string; type: EventFormField['type'] }[] = [
-  { label: 'Opmerkingen (allergieën, halal, vegan, …)', help: '', type: 'textarea' },
-  { label: 'Bij welke familie wil je graag aan tafel?', help: 'We houden er bij de tafelschikking zoveel mogelijk rekening mee.', type: 'text' },
+type QuickField = Pick<EventFormField, 'label' | 'help' | 'type' | 'required' | 'options'>
+
+/** Veelgebruikte vragen met één klik (BBQ, Bidongfeesten, Kubb-toernooi). */
+const QUICK_FIELDS: QuickField[] = [
+  { label: 'Opmerkingen (allergieën, halal, vegan, …)', help: '', type: 'textarea', required: false },
+  { label: 'Bij welke familie wil je graag aan tafel?', help: 'We houden er bij de tafelschikking zoveel mogelijk rekening mee.', type: 'text', required: false },
+  { label: 'Teamnaam', help: '', type: 'text', required: true },
+  { label: 'Aantal spelers', help: '', type: 'keuze', required: true, options: ['2', '3', '4'] },
+  { label: 'Gsm-nummer', help: 'Zo kunnen we je bereiken op de dag zelf.', type: 'telefoon', required: true },
 ]
+
+const SECTION_TYPES: SectionType[] = ['aantal', 'keuze', 'vast']
+const FIELD_TYPES: FieldType[] = ['text', 'textarea', 'keuze', 'telefoon']
 
 function move<T>(list: T[], index: number, delta: number): T[] {
   const target = index + delta
@@ -44,7 +57,7 @@ function move<T>(list: T[], index: number, delta: number): T[] {
   return next
 }
 
-export default function FormBuilder({ initialForm, event, registrationCount, siteUrl, onDirtyChange, onShowRegistrations, onDeleted }: Props) {
+export default function FormBuilder({ initialForm, event, registrationCount, siteUrl, onDirtyChange, onDeleted }: Props) {
   const router = useRouter()
   const [saved, setSaved] = useState(initialForm)
   const [form, setForm] = useState(initialForm)
@@ -55,6 +68,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
 
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved])
   const problems = useMemo(() => formProblems(form), [form])
+  const priced = formHasPrices(form)
   const publicUrl = `${siteUrl}/evenementen/${form.slug}`
   useEffect(() => { onDirtyChange(dirty) }, [dirty, onDirtyChange])
 
@@ -86,11 +100,19 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
   function setField(index: number, patch: Partial<EventFormField>) {
     setForm(f => ({ ...f, fields: f.fields.map((fl, i) => (i === index ? { ...fl, ...patch } : fl)) }))
   }
-  function addField(preset?: (typeof QUICK_FIELDS)[number]) {
-    setForm(f => ({
-      ...f,
-      fields: [...f.fields, { id: newId('vr'), label: preset?.label ?? '', help: preset?.help ?? '', type: preset?.type ?? 'text', required: false }],
-    }))
+  function addField(preset?: QuickField) {
+    const field: EventFormField = { id: newId('vr'), label: preset?.label ?? '', help: preset?.help ?? '', type: preset?.type ?? 'text', required: preset?.required ?? false }
+    if (preset?.options) field.options = [...preset.options]
+    setForm(f => ({ ...f, fields: [...f.fields, field] }))
+  }
+  function setFieldType(index: number, type: FieldType) {
+    const current = form.fields[index]
+    setField(index, { type, options: type === 'keuze' ? (current.options?.length ? current.options : ['', '']) : undefined })
+  }
+  function setOption(fi: number, oi: number, value: string) {
+    const opts = [...(form.fields[fi].options ?? [])]
+    opts[oi] = value
+    setField(fi, { options: opts })
   }
 
   /* ── Opslaan ─────────────────────────────────────────────────────── */
@@ -146,116 +168,165 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
   }
 
   /* ── Weergave ────────────────────────────────────────────────────── */
-  function renderStatus() {
-    const options: { id: FormStatus; label: string; hint: string }[] = [
-      { id: 'concept', label: STATUS_LABEL.concept, hint: 'Enkel zichtbaar in het portaal.' },
-      { id: 'open', label: STATUS_LABEL.open, hint: 'Iedereen met de link kan inschrijven; knop bij het evenement op de kalender.' },
-      { id: 'gesloten', label: STATUS_LABEL.gesloten, hint: 'De pagina blijft bestaan, maar inschrijven kan niet meer.' },
+  /** Smalle balk bovenaan: status, deadline, link en voorbeeld. */
+  function renderStatusBar() {
+    const options: { id: FormStatus; hint: string }[] = [
+      { id: 'concept', hint: 'Enkel zichtbaar in het portaal' },
+      { id: 'open', hint: 'Iedereen met de link kan inschrijven' },
+      { id: 'gesloten', hint: 'Pagina blijft, inschrijven kan niet meer' },
     ]
     return (
-      <section className="p-card p-section">
-        <div className="p-section-head">
-          <h2 className="p-section-title"><i className="fa-solid fa-globe" /> Publicatie</h2>
-          <FormStatusBadge form={saved} />
+      <section className="p-card p-evf-bar">
+        <div className="p-evf-bar-item">
+          <span className="p-field-label">Status</span>
+          <div className="p-seg" role="radiogroup" aria-label="Status">
+            {options.map(o => (
+              <button
+                key={o.id}
+                type="button"
+                role="radio"
+                aria-checked={form.status === o.id}
+                title={o.hint}
+                className={`p-seg-btn${form.status === o.id ? ' is-active' : ''}`}
+                onClick={() => set('status', o.id)}
+              >
+                {STATUS_LABEL[o.id]}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="p-ev-status" role="radiogroup" aria-label="Status">
-          {options.map(o => (
-            <label key={o.id} className={`p-ev-status-opt${form.status === o.id ? ' is-active' : ''}`}>
-              <input type="radio" name="status" checked={form.status === o.id} onChange={() => set('status', o.id)} />
-              <strong>{o.label}</strong>
-              <span>{o.hint}</span>
-            </label>
-          ))}
+        <label className="p-evf-bar-item">
+          <span className="p-field-label">Inschrijven tot en met</span>
+          <input type="date" className="p-input p-input--sm" value={form.closes_on ?? ''} onChange={e => set('closes_on', e.target.value || null)} title="Leeg = geen deadline" />
+        </label>
+        <div className="p-evf-bar-item p-evf-bar-link">
+          <span className="p-field-label">Link</span>
+          <div className="p-input-group">
+            <input className="p-input p-input--sm" value={publicUrl} readOnly onFocus={e => e.target.select()} aria-label="Publieke link" />
+            <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={copyLink} title="Kopiëren" aria-label="Link kopiëren">
+              <i className="fa-regular fa-copy" />
+            </button>
+          </div>
+        </div>
+        <div className="p-evf-bar-end">
+          <FormStatusBadge form={saved} />
+          <button type="button" className="p-btn p-btn--secondary" onClick={() => setPreview(true)}>
+            <i className="fa-solid fa-eye" /> Voorbeeld
+          </button>
         </div>
         {form.status === 'open' && problems.length > 0 && (
-          <div className="p-alert p-alert--warning" role="alert">
+          <div className="p-alert p-alert--warning p-evf-bar-alert" role="alert">
             <i className="fa-solid fa-triangle-exclamation" />
             <span>Nog niet klaar om te openen: {problems.join(' ')}</span>
           </div>
         )}
-        <div className="p-form-row">
-          <label className="p-field">
-            <span className="p-field-label">Inschrijven kan tot en met</span>
-            <input type="date" className="p-input" value={form.closes_on ?? ''} onChange={e => set('closes_on', e.target.value || null)} />
-            <span className="p-field-hint">Leeg = geen deadline. Daarna kan je nog manueel inschrijvingen toevoegen.</span>
-          </label>
-          <div className="p-field">
-            <span className="p-field-label">Link om door te sturen</span>
-            <div className="p-input-group">
-              <input className="p-input" value={publicUrl} readOnly onFocus={e => e.target.select()} aria-label="Publieke link" />
-              <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={copyLink} title="Kopiëren" aria-label="Link kopiëren">
-                <i className="fa-regular fa-copy" />
-              </button>
-            </div>
-            <span className="p-field-hint">{saved.status === 'concept' ? 'Werkt pas als het formulier open of gesloten staat.' : 'Ook te vinden via de knop bij het evenement op de kalender.'}</span>
-          </div>
-        </div>
+        {saved.status === 'concept' && form.status === 'concept' && (
+          <p className="p-field-hint p-evf-bar-alert">Concept: de link werkt pas als het formulier open staat. Zet het open hier of in het Overzicht.</p>
+        )}
       </section>
     )
   }
 
-  function renderGeneral() {
+  function renderIntro() {
     return (
       <section className="p-card p-section">
-        <h2 className="p-section-title"><i className="fa-solid fa-file-pen" /> Algemeen</h2>
-        <div className="p-form">
-          <label className="p-field">
-            <span className="p-field-label">Titel van het formulier</span>
-            <input className="p-input" value={form.title} maxLength={120} onChange={e => set('title', e.target.value)} placeholder="bv. Inschrijving BBQ 2027" />
-            <span className="p-field-hint">Staat in de bevestigingsmail. Op de pagina zelf staat de naam van het evenement.</span>
-          </label>
-          <label className="p-field">
-            <span className="p-field-label">Link (URL)</span>
-            <div className="p-ev-slug">
-              <span className="p-muted">kriko-m.be/evenementen/</span>
-              <input className="p-input" value={form.slug} maxLength={60} onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} onBlur={() => set('slug', slugify(form.slug))} />
-            </div>
-          </label>
-          <label className="p-field">
-            <span className="p-field-label">Uitleg boven het formulier</span>
-            <textarea className="p-input" rows={6} maxLength={4000} value={form.intro} onChange={e => set('intro', e.target.value)} placeholder="bv. het menu, de planning van de avond, het thema … Leeg = de omschrijving van het evenement." />
-          </label>
-          <label className="p-field">
-            <span className="p-field-label">Extra tekst na het inschrijven</span>
-            <textarea className="p-input" rows={3} maxLength={2000} value={form.confirmation_text} onChange={e => set('confirmation_text', e.target.value)} placeholder="bv. Speel je mee in het Kubb-toernooi? Schrijf je in via kriko-m.be/evenementen/kubb-2027" />
-            <span className="p-field-hint">Op de bevestigingspagina en in de bevestigingsmail.</span>
-          </label>
+        <div>
+          <h2 className="p-section-title"><i className="fa-solid fa-align-left" /> Uitleg op de inschrijfpagina</h2>
+          <p className="p-section-sub">
+            De lange tekst bovenaan het formulier: het menu, de planning van de avond, het thema, de prijzen van de pakketten …
+            Het korte stukje voor de kalender staat bij <strong>Info</strong>.
+          </p>
         </div>
+        <textarea
+          className="p-input"
+          rows={8}
+          maxLength={4000}
+          value={form.intro}
+          onChange={e => set('intro', e.target.value)}
+          placeholder={event?.description ? `Leeg = de korte tekst van de kalender:\n${event.description}` : 'bv.\n17u: Kubb-toernooi\n18u – 20u: BBQ\n22u30 – 3u: DJ\'s'}
+        />
       </section>
     )
   }
 
-  function renderPayment() {
+  function renderAfter() {
     return (
       <section className="p-card p-section">
-        <h2 className="p-section-title"><i className="fa-solid fa-building-columns" /> Betaling</h2>
+        <div>
+          <h2 className="p-section-title"><i className="fa-solid fa-envelope-circle-check" /> Na het inschrijven</h2>
+          <p className="p-section-sub">
+            Extra tekst op de bevestigingspagina en in de bevestigingsmail. Andere open formulieren van dit evenement
+            (bv. het Kubb-toernooi) krijgen daar vanzelf een knop: daar hoef je hier geen link voor te zetten.
+          </p>
+        </div>
+        <textarea className="p-input" rows={3} maxLength={2000} value={form.confirmation_text} onChange={e => set('confirmation_text', e.target.value)} placeholder="bv. Je bonnetjes liggen klaar aan de kassa op je naam. Tot dan!" />
+      </section>
+    )
+  }
+
+  function renderSettings() {
+    return (
+      <details className="p-details p-card">
+        <summary>Instellingen <span className="p-muted">titel, link, rekeningnummer, mededeling, kassa</span></summary>
         <div className="p-form">
           <div className="p-form-row">
             <label className="p-field">
-              <span className="p-field-label">Rekeningnummer (IBAN)</span>
-              <input className="p-input" value={form.bank_iban} maxLength={40} onChange={e => set('bank_iban', e.target.value.toUpperCase())} placeholder="BE.. .... .... ...." />
+              <span className="p-field-label">Titel van het formulier</span>
+              <input className="p-input" value={form.title} maxLength={120} onChange={e => set('title', e.target.value)} placeholder="bv. Inschrijving BBQ 2027" />
+              <span className="p-field-hint">In de bevestigingsmail en het portaal. Op de pagina zelf staat de naam van het evenement.</span>
             </label>
             <label className="p-field">
-              <span className="p-field-label">Begin van de mededeling</span>
-              <input
-                className="p-input"
-                value={form.ref_prefix}
-                maxLength={10}
-                disabled={registrationCount > 0}
-                onChange={e => set('ref_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-              />
-              <span className="p-field-hint">
-                Elke inschrijving krijgt een eigen mededeling, bv. <strong>{formatReference(form.ref_prefix || 'BBQ27', 1)}</strong>.
-                {registrationCount > 0 && ' Ligt vast zodra er inschrijvingen zijn.'}
-              </span>
+              <span className="p-field-label">Link (URL)</span>
+              <div className="p-ev-slug">
+                <span className="p-muted">kriko-m.be/evenementen/</span>
+                <input className="p-input" value={form.slug} maxLength={60} onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} onBlur={() => set('slug', slugify(form.slug))} />
+              </div>
+              {saved.status !== 'concept' && <span className="p-field-hint">Let op: wie de oude link al kreeg, komt dan op een foutpagina.</span>}
             </label>
           </div>
-          <label className="p-check">
-            <input type="checkbox" checked={form.allow_pay_on_site} onChange={e => set('allow_pay_on_site', e.target.checked)} />
-            Mensen mogen ook kiezen om aan de kassa te betalen (cash of Payconiq)
-          </label>
+
+          {priced ? (
+            <>
+              <div className="p-form-row">
+                <label className="p-field">
+                  <span className="p-field-label">Rekeningnummer (IBAN)</span>
+                  <input className="p-input" value={form.bank_iban} maxLength={40} onChange={e => set('bank_iban', e.target.value.toUpperCase())} placeholder="BE.. .... .... ...." />
+                </label>
+                <label className="p-field">
+                  <span className="p-field-label">Begin van de mededeling</span>
+                  <input
+                    className="p-input"
+                    value={form.ref_prefix}
+                    maxLength={10}
+                    disabled={registrationCount > 0}
+                    onChange={e => set('ref_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  />
+                  <span className="p-field-hint">
+                    Elke inschrijving krijgt een eigen mededeling, bv. <strong>{formatReference(form.ref_prefix || 'BBQ27', 1)}</strong>.
+                    {registrationCount > 0 && ' Ligt vast zodra er inschrijvingen zijn.'}
+                  </span>
+                </label>
+              </div>
+              <label className="p-check">
+                <input type="checkbox" checked={form.allow_pay_on_site} onChange={e => set('allow_pay_on_site', e.target.checked)} />
+                Mensen mogen ook kiezen om aan de kassa te betalen (cash of Payconiq)
+              </label>
+            </>
+          ) : (
+            <p className="p-field-hint">Dit formulier heeft geen prijzen: er wordt niets over betalen gevraagd of gemaild. Het inschrijvingsnummer begint met <strong>{form.ref_prefix}</strong>.</p>
+          )}
+
+          <div className="p-evf-danger">
+            <div>
+              <strong>Formulier verwijderen</strong>
+              <span className="p-muted">{registrationCount > 0 ? 'Kan niet: er zijn al inschrijvingen. Zet het formulier op Gesloten.' : 'Het formulier en zijn link verdwijnen.'}</span>
+            </div>
+            <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" disabled={registrationCount > 0} onClick={() => setConfirmDelete(true)}>
+              <i className="fa-solid fa-trash-can" /> Verwijderen
+            </button>
+          </div>
         </div>
-      </section>
+      </details>
     )
   }
 
@@ -294,14 +365,17 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
         </div>
         <input className="p-input" value={section.description} maxLength={300} placeholder="Korte uitleg (optioneel), bv. Inbegrepen: groenten, salades, sauzen en brood" aria-label="Uitleg bij de rubriek" onChange={e => setSection(si, { description: e.target.value })} />
         <div className="p-row p-ev-sec-opts">
-          <select className="p-input" value={section.type} onChange={e => setSection(si, { type: e.target.value === 'keuze' ? 'keuze' : 'aantal' })} aria-label="Soort rubriek">
-            <option value="aantal">Per artikel een aantal kiezen</option>
-            <option value="keuze">Eén optie kiezen (bv. sponsorpakket)</option>
+          <select className="p-input" value={section.type} onChange={e => setSection(si, { type: e.target.value as SectionType, required: e.target.value === 'vast' ? false : section.required })} aria-label="Soort rubriek">
+            {SECTION_TYPES.map(t => <option key={t} value={t}>{SECTION_TYPE_LABEL[t]}</option>)}
           </select>
-          <label className="p-check">
-            <input type="checkbox" checked={section.required} onChange={e => setSection(si, { required: e.target.checked })} />
-            Verplicht iets kiezen
-          </label>
+          {section.type === 'vast' ? (
+            <span className="p-field-hint">Elk artikel zit altijd 1× in de inschrijving; mensen kiezen hier niets.</span>
+          ) : (
+            <label className="p-check">
+              <input type="checkbox" checked={section.required} onChange={e => setSection(si, { required: e.target.checked })} />
+              Verplicht iets kiezen
+            </label>
+          )}
         </div>
 
         <div className="p-ev-items">
@@ -323,7 +397,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
         <div className="p-section-head">
           <div>
             <h2 className="p-section-title"><i className="fa-solid fa-utensils" /> Rubrieken en artikelen</h2>
-            <p className="p-section-sub">Bv. &quot;Basispakket&quot;, &quot;Vlees&quot;, &quot;Veggie &amp; vegan&quot;, &quot;Jetons&quot;, &quot;Sponsorpakket&quot;. Jetons tel je mee via de kolom jetons (bv. 10 bij &quot;10 jetons&quot;).</p>
+            <p className="p-section-sub">Bv. &quot;Basispakket&quot;, &quot;Vlees&quot;, &quot;Veggie &amp; vegan&quot;, &quot;Jetons&quot;, &quot;Sponsorpakket&quot;, of bij een toernooi een vast &quot;Inschrijfgeld per team&quot;. Jetons tel je mee via de kolom jetons (bv. 10 bij &quot;10 jetons&quot;).</p>
           </div>
         </div>
         {form.sections.length === 0 ? (
@@ -343,16 +417,16 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     return (
       <section className="p-card p-section">
         <div>
-          <h2 className="p-section-title"><i className="fa-solid fa-circle-question" /> Extra vragen</h2>
-          <p className="p-section-sub">Voornaam, naam en e-mailadres worden altijd gevraagd.</p>
+          <h2 className="p-section-title"><i className="fa-solid fa-circle-question" /> Vragen</h2>
+          <p className="p-section-sub">Voornaam, naam en e-mailadres worden altijd gevraagd (bij een toernooi: van de contactpersoon).</p>
         </div>
         {form.fields.map((field, i) => (
-          <div key={field.id} className="p-ev-field-row">
+          <div key={field.id} className="p-ev-field">
+          <div className="p-ev-field-row">
             <input className="p-input" value={field.label} maxLength={160} placeholder="Vraag" aria-label="Vraag" onChange={e => setField(i, { label: e.target.value })} />
             <input className="p-input" value={field.help} maxLength={200} placeholder="Uitleg (optioneel)" aria-label="Uitleg bij de vraag" onChange={e => setField(i, { help: e.target.value })} />
-            <select className="p-input" value={field.type} onChange={e => setField(i, { type: e.target.value === 'textarea' ? 'textarea' : 'text' })} aria-label="Soort antwoord">
-              <option value="text">Kort antwoord</option>
-              <option value="textarea">Lang antwoord</option>
+            <select className="p-input" value={field.type} onChange={e => setFieldType(i, e.target.value as FieldType)} aria-label="Soort antwoord">
+              {FIELD_TYPES.map(t => <option key={t} value={t}>{FIELD_TYPE_LABEL[t]}</option>)}
             </select>
             <label className="p-check">
               <input type="checkbox" checked={field.required} onChange={e => setField(i, { required: e.target.checked })} />
@@ -363,6 +437,21 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
               <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => set('fields', move(form.fields, i, 1))} disabled={i === form.fields.length - 1} aria-label="Lager"><i className="fa-solid fa-arrow-down" /></button>
               <button type="button" className="p-btn p-btn--danger-ghost p-btn--icon p-btn--sm" onClick={() => set('fields', form.fields.filter((_, j) => j !== i))} aria-label="Vraag weghalen"><i className="fa-solid fa-trash-can" /></button>
             </div>
+          </div>
+          {field.type === 'keuze' && (
+            <div className="p-ev-options">
+              <span className="p-field-label">Opties</span>
+              {(field.options ?? []).map((opt, oi) => (
+                <span key={oi} className="p-ev-option">
+                  <input className="p-input p-input--sm" value={opt} maxLength={60} placeholder={`Optie ${oi + 1}`} aria-label={`Optie ${oi + 1}`} onChange={e => setOption(i, oi, e.target.value)} />
+                  <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" onClick={() => setField(i, { options: (field.options ?? []).filter((_, k) => k !== oi) })} aria-label="Optie weghalen"><i className="fa-solid fa-xmark" /></button>
+                </span>
+              ))}
+              <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => setField(i, { options: [...(field.options ?? []), ''] })} disabled={(field.options ?? []).length >= 20}>
+                <i className="fa-solid fa-plus" /> Optie
+              </button>
+            </div>
+          )}
           </div>
         ))}
         <div className="p-row" style={{ flexWrap: 'wrap' }}>
@@ -379,44 +468,17 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
 
   return (
     <>
-      <TopbarActions>
-        <button type="button" className="p-btn p-btn--ghost" onClick={() => setPreview(true)}>
-          <IconLabel icon="fa-solid fa-eye" label="Voorbeeld" />
-        </button>
-        <button type="button" className="p-btn p-btn--secondary" onClick={onShowRegistrations}>
-          <IconLabel icon="fa-solid fa-list-check" label={`Inschrijvingen (${registrationCount})`} />
-        </button>
-        <PopoverMenu>
-          {close => (
-            <button
-              type="button"
-              role="menuitem"
-              className="p-menu-item p-menu-item--danger"
-              disabled={registrationCount > 0}
-              title={registrationCount > 0 ? 'Er zijn al inschrijvingen: zet het formulier op Gesloten.' : undefined}
-              onClick={() => { close(); setConfirmDelete(true) }}
-            >
-              <i className="fa-solid fa-trash-can" /> Formulier verwijderen
-            </button>
-          )}
-        </PopoverMenu>
-      </TopbarActions>
-
-      {renderStatus()}
+      {renderStatusBar()}
+      {renderIntro()}
       {renderSections()}
       {renderFields()}
-      {renderGeneral()}
-      {renderPayment()}
+      {renderAfter()}
+      {renderSettings()}
 
       <SaveBar visible={dirty} saving={saving} onSave={() => save()} onCancel={() => setForm(saved)} />
 
       {preview && (
-        <PortaalModal title="Voorbeeld van het formulier" size="lg" onClose={() => setPreview(false)}>
-          <div className="p-ev-preview">
-            {(form.intro.trim() === '' && event?.description) && <div className="ev-form"><div className="ev-card ev-intro">{event.description}</div></div>}
-            <EventRegistrationForm form={form} isOpen preview />
-          </div>
-        </PortaalModal>
+        <FormPreviewModal form={form} savedForm={saved} event={event} publicUrl={publicUrl} onClose={() => setPreview(false)} />
       )}
 
       {confirmDelete && (

@@ -7,8 +7,8 @@
 // opnieuw berekend uit het formulier in de database (zie buildRegistration).
 
 export type FormStatus = 'concept' | 'open' | 'gesloten'
-export type SectionType = 'aantal' | 'keuze'
-export type FieldType = 'text' | 'textarea'
+export type SectionType = 'aantal' | 'keuze' | 'vast'
+export type FieldType = 'text' | 'textarea' | 'keuze' | 'telefoon'
 export type PaymentChoice = 'overschrijving' | 'ter_plaatse'
 export type RegistrationStatus = 'open' | 'betaald' | 'geannuleerd'
 export type PaidVia = 'overschrijving' | 'cash' | 'payconiq'
@@ -26,7 +26,10 @@ export interface EventFormSection {
   id: string
   title: string
   description: string
-  /** 'aantal': per artikel een aantal kiezen. 'keuze': hooguit één artikel (bv. sponsorpakket). */
+  /**
+   * 'aantal': per artikel een aantal kiezen. 'keuze': hooguit één artikel (bv. sponsorpakket).
+   * 'vast': elk artikel zit altijd 1× in de inschrijving (bv. inschrijfgeld per team).
+   */
   type: SectionType
   /** Minstens één artikel uit deze rubriek is verplicht. */
   required: boolean
@@ -39,6 +42,8 @@ export interface EventFormField {
   help: string
   type: FieldType
   required: boolean
+  /** Enkel voor type 'keuze': de opties (bv. 2, 3, 4). */
+  options?: string[]
 }
 
 /** Een formulier zoals het publiek en in het portaal gebruikt wordt (zonder geheime velden). */
@@ -67,6 +72,15 @@ export interface RegistrationLine {
   name: string
   price: number
   quantity: number
+  jetons: number
+}
+
+/** Cijfers van één formulier (zonder geannuleerde inschrijvingen). */
+export interface FormStats {
+  count: number
+  total: number
+  paid: number
+  unpaid: number
   jetons: number
 }
 
@@ -119,6 +133,8 @@ export const LIMITS = {
   sections: 20,
   itemsPerSection: 30,
   fields: 15,
+  options: 20,
+  option: 60,
   maxPrice: 10000,
   maxJetons: 1000,
 } as const
@@ -138,6 +154,19 @@ export const REGISTRATION_STATUS_LABEL: Record<RegistrationStatus, string> = {
   open: 'Niet betaald',
   betaald: 'Betaald',
   geannuleerd: 'Geannuleerd',
+}
+
+export const SECTION_TYPE_LABEL: Record<SectionType, string> = {
+  aantal: 'Per artikel een aantal kiezen',
+  keuze: 'Eén optie kiezen (bv. sponsorpakket)',
+  vast: 'Vast bedrag (altijd inbegrepen, bv. inschrijfgeld)',
+}
+
+export const FIELD_TYPE_LABEL: Record<FieldType, string> = {
+  text: 'Kort antwoord',
+  textarea: 'Lang antwoord',
+  keuze: 'Keuze uit een lijst',
+  telefoon: 'Telefoonnummer',
 }
 
 export const PAID_VIA_LABEL: Record<PaidVia, string> = {
@@ -237,8 +266,8 @@ export function sanitizeSections(raw: unknown): EventFormSection[] {
       id: uniqueId(sec.id, 'sec'),
       title: str(sec.title, LIMITS.sectionTitle),
       description: str(sec.description, LIMITS.sectionDescription),
-      type: sec.type === 'keuze' ? 'keuze' : 'aantal',
-      required: sec.required === true,
+      type: sec.type === 'keuze' || sec.type === 'vast' ? sec.type : 'aantal',
+      required: sec.type !== 'vast' && sec.required === true,
       items: items.slice(0, LIMITS.itemsPerSection).map((i): EventFormItem => {
         const it = (i ?? {}) as Record<string, unknown>
         return {
@@ -261,14 +290,25 @@ export function sanitizeFields(raw: unknown): EventFormField[] {
     let id = cleanId(fld.id, 'vr')
     while (seen.has(id)) id = newId('vr')
     seen.add(id)
-    return {
+    const type: FieldType = fld.type === 'textarea' || fld.type === 'keuze' || fld.type === 'telefoon' ? fld.type : 'text'
+    const field: EventFormField = {
       id,
       label: str(fld.label, LIMITS.fieldLabel),
       help: str(fld.help, LIMITS.fieldHelp),
-      type: fld.type === 'textarea' ? 'textarea' : 'text',
+      type,
       required: fld.required === true,
     }
+    if (type === 'keuze') {
+      const opts = Array.isArray(fld.options) ? fld.options : []
+      field.options = [...new Set(opts.map(o => str(o, LIMITS.option)).filter(Boolean))].slice(0, LIMITS.options)
+    }
+    return field
   })
+}
+
+/** Kost er iets in dit formulier? Zonder prijzen vallen IBAN en betaalkeuze weg. */
+export function formHasPrices(form: Pick<EventForm, 'sections'>): boolean {
+  return form.sections.some(s => s.items.some(it => it.price > 0))
 }
 
 /** Problemen die publiceren tegenhouden (lege namen, geen artikelen, …). Leeg = in orde. */
@@ -277,7 +317,7 @@ export function formProblems(form: Pick<EventForm, 'title' | 'sections' | 'field
   if (!form.title.trim()) problems.push('Het formulier heeft geen titel.')
   if (!SLUG_RE.test(form.slug)) problems.push('De link (URL) mag enkel kleine letters, cijfers en streepjes bevatten.')
   if (!PREFIX_RE.test(form.ref_prefix)) problems.push('Het begin van de mededeling moet 2 tot 10 hoofdletters of cijfers zijn.')
-  if (!form.bank_iban.trim()) problems.push('Vul het rekeningnummer in.')
+  if (formHasPrices(form) && !form.bank_iban.trim()) problems.push('Vul het rekeningnummer in.')
   if (form.sections.length === 0) problems.push('Voeg minstens één rubriek met artikelen toe.')
   form.sections.forEach((s, i) => {
     const label = s.title.trim() || `Rubriek ${i + 1}`
@@ -285,7 +325,10 @@ export function formProblems(form: Pick<EventForm, 'title' | 'sections' | 'field
     if (s.items.length === 0) problems.push(`"${label}" heeft geen artikelen.`)
     if (s.items.some(it => !it.name.trim())) problems.push(`"${label}" heeft een artikel zonder naam.`)
   })
-  if (form.fields.some(f => !f.label.trim())) problems.push('Een extra vraag heeft geen tekst.')
+  if (form.fields.some(f => !f.label.trim())) problems.push('Een vraag heeft geen tekst.')
+  form.fields.forEach(f => {
+    if (f.type === 'keuze' && (f.options ?? []).length < 2) problems.push(`De keuzevraag "${f.label.trim() || 'zonder tekst'}" heeft minstens twee opties nodig.`)
+  })
   return problems
 }
 
@@ -324,6 +367,7 @@ export function buildRegistration(
     for (const item of section.items) {
       let qty = wholeNumber(quantities[item.id], MAX_QTY)
       if (section.type === 'keuze') qty = Math.min(qty, 1)
+      if (section.type === 'vast') qty = 1
       if (qty > 0) {
         chosen.push({
           item_id: item.id,
@@ -353,7 +397,13 @@ export function buildRegistration(
   for (const field of form.fields) {
     const value = str(answersIn[field.id], LIMITS.answer)
     if (strict && field.required && !value) {
-      return { ok: false, error: `Vul "${field.label}" in.` }
+      return { ok: false, error: field.type === 'keuze' ? `Kies een antwoord bij "${field.label}".` : `Vul "${field.label}" in.` }
+    }
+    if (strict && value && field.type === 'keuze' && !(field.options ?? []).includes(value)) {
+      return { ok: false, error: `Kies een geldig antwoord bij "${field.label}".` }
+    }
+    if (strict && value && field.type === 'telefoon' && !isValidPhone(value)) {
+      return { ok: false, error: `Vul bij "${field.label}" een geldig telefoonnummer in.` }
     }
     answers.push({ id: field.id, label: field.label, value })
   }
@@ -375,6 +425,13 @@ export function answersOf(answers: RegistrationAnswer[]): Record<string, string>
   const a: Record<string, string> = {}
   for (const ans of answers) a[ans.id] = ans.value
   return a
+}
+
+/** Ruwe controle: cijfers, spaties, punten, streepjes, haakjes en een + vooraan; 8 tot 15 cijfers. */
+export function isValidPhone(phone: string): boolean {
+  if (!/^\+?[0-9 ./()-]+$/.test(phone)) return false
+  const digits = phone.replace(/\D/g, '').length
+  return digits >= 8 && digits <= 15
 }
 
 export function isValidEmail(email: string): boolean {

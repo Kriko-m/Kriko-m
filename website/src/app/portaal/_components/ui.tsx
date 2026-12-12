@@ -52,7 +52,7 @@ interface ModalProps {
   children: ReactNode
   /** Knoppen onderaan. Blijven altijd zichtbaar; alleen het midden scrolt. */
   footer?: ReactNode
-  size?: 'sm' | 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg' | 'xl'
   /** Klik naast het venster sluit het (standaard aan). */
   closeOnOverlay?: boolean
   /** Extra elementen in de kop, links van de sluitknop. */

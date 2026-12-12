@@ -665,6 +665,7 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
 }
 .p-modal--sm { max-width: 420px; }
 .p-modal--lg { max-width: 760px; }
+.p-modal--xl { max-width: 1240px; height: calc(100dvh - 32px); }
 .p-modal-head {
   display: flex;
   align-items: center;
@@ -1824,6 +1825,29 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 }
 .p-ev-preview { background: #F0ECE4; margin: -4px; padding: 16px; border-radius: var(--p-r); }
 
+/* Voorbeeldvenster (FormPreviewModal) */
+.p-ev-pv-tools { display: flex; align-items: center; gap: 10px; margin-left: auto; margin-right: 8px; }
+.p-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--p-bg, #EEF1F6); border: 1px solid var(--p-line, #D7DCE5); }
+.p-seg-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border: 0; border-radius: 8px; background: transparent;
+  font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--p-muted, #5B6475); cursor: pointer;
+}
+.p-seg-btn.is-active { background: #FFFFFF; color: var(--p-navy, #162544); box-shadow: 0 1px 3px rgba(22, 37, 68, 0.15); }
+.p-ev-pv-note {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 10px 14px; margin-bottom: 14px; border-radius: var(--p-r, 10px);
+  background: #EBF0F9; color: var(--p-navy, #162544); font-size: 0.9rem; line-height: 1.45;
+}
+.p-ev-pv-note i { margin-top: 3px; }
+.p-ev-pv-stage { border-radius: var(--p-r, 10px); background: #C9CED8; padding: 0; overflow: hidden; }
+.p-ev-pv-stage--gsm { padding: 24px 0; }
+.p-ev-pv-stage--gsm .ev-pv {
+  width: 390px; max-width: 100%; margin: 0 auto;
+  border-radius: 28px; border: 10px solid #1F2433; overflow: hidden;
+  box-shadow: 0 10px 30px rgba(22, 37, 68, 0.25);
+}
+
 /* Inschrijvingen */
 .p-ev-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .p-ev-stat {
@@ -1894,6 +1918,75 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
   overflow: hidden;
 }
 .p-evd-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Kop van een evenement: status per formulier + publieke links */
+.p-evd-head .p-ev-info { flex: 1 1 auto; min-width: 0; }
+.p-evd-status { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; color: var(--p-muted); }
+.p-evd-status li { display: inline-flex; align-items: center; gap: 6px; }
+.p-evd-status strong { color: var(--p-text); font-weight: 700; }
+.p-evd-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--p-line-strong); }
+.p-evd-dot--open { background: var(--p-success); }
+.p-evd-dot--deadline { background: var(--p-warning); }
+.p-evd-dot--gesloten { background: var(--p-danger); }
+.p-evd-head-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+@media (max-width: 767px) {
+  .p-evd-head { flex-wrap: wrap; }
+  .p-evd-head-actions { flex-direction: row; flex-wrap: wrap; width: 100%; align-items: center; }
+}
+
+/* Overzicht: een kaart per formulier */
+.p-evo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+.p-evo-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
+.p-evo-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.p-evo-title { margin: 0; font-size: 1.1rem; font-weight: 800; color: var(--p-text); min-width: 0; }
+.p-evo-hint { margin: 0; color: var(--p-muted); font-size: 0.88rem; line-height: 1.45; }
+.p-evo-meta { margin: 0; display: grid; gap: 6px; font-size: 0.9rem; }
+.p-evo-meta > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 30px; }
+.p-evo-meta dt { color: var(--p-muted); font-weight: 600; }
+.p-evo-meta dt i { width: 16px; text-align: center; margin-right: 4px; }
+.p-evo-meta dd { margin: 0; min-width: 0; }
+.p-evo-link { display: flex; align-items: center; gap: 4px; }
+.p-evo-link a { color: var(--p-navy-2); font-weight: 600; min-width: 0; }
+.p-text-warning { color: var(--p-warning); font-weight: 600; }
+.p-evo-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.p-evo-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--p-r); background: #F4F6FA; border: 1px solid var(--p-line); }
+.p-evo-stat strong { font-size: 1.15rem; color: var(--p-text); font-variant-numeric: tabular-nums; }
+.p-evo-stat span { font-size: 0.78rem; color: var(--p-muted); }
+.p-evo-stat--ok { background: var(--p-success-bg); border-color: transparent; }
+.p-evo-stat--ok strong { color: var(--p-success); }
+.p-evo-stat--warn { background: var(--p-warning-bg); border-color: transparent; }
+.p-evo-stat--warn strong { color: var(--p-warning); }
+.p-evo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; border-top: 1px solid var(--p-line); padding-top: 12px; }
+.p-evo-spacer { flex: 1 1 auto; }
+.p-evo-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.p-evo-steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--p-line); border-radius: var(--p-r); }
+.p-evo-steps li > i { color: var(--p-line-strong); font-size: 1.1rem; }
+.p-evo-steps li.is-done > i { color: var(--p-success); }
+.p-evo-steps li.is-done strong { text-decoration: line-through; color: var(--p-muted); }
+.p-evo-steps li div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.p-evo-steps li span { font-size: 0.86rem; color: var(--p-muted); }
+
+/* Info: gegevens links, banner rechts (laptop) */
+.p-evi-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1023px) { .p-evi-grid { grid-template-columns: minmax(0, 1fr); } }
+.p-evi-grid .p-evd-banner { max-width: none; }
+
+/* Formulier: statusbalk */
+.p-evf-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; padding: 14px 18px; }
+.p-evf-bar-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.p-evf-bar-link { flex: 1 1 260px; }
+.p-evf-bar-end { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.p-evf-bar-alert { flex: 1 1 100%; margin: 0; }
+.p-input--sm { padding-top: 6px; padding-bottom: 6px; font-size: 0.9rem; }
+.p-evf-danger { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin-top: 6px; border: 1px solid var(--p-danger-bg); border-radius: var(--p-r); background: #FFFFFF; }
+.p-evf-danger > div { display: flex; flex-direction: column; gap: 2px; font-size: 0.9rem; }
+.p-details > summary .p-muted { font-weight: 500; font-size: 0.82rem; }
+
+/* Vragen: keuzeopties */
+.p-ev-field { display: flex; flex-direction: column; gap: 6px; }
+.p-ev-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 0 4px 14px; border-left: 3px solid var(--p-line); margin-left: 4px; }
+.p-ev-option { display: inline-flex; align-items: center; gap: 2px; }
+.p-ev-option .p-input { width: 130px; }
 
 /* --- Verhuur (/portaal/verhuur) ------------------------------------------- */
 /* Periodes per maand als compacte kaarten: data links, status en menu rechts. */

@@ -5,21 +5,22 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, PortaalModal, Tabs } from '../../_components/ui'
+import { EmptyState, PopoverMenu, PortaalModal, Tabs, TopbarActions } from '../../_components/ui'
 import EventDetailsEditor from '../_components/EventDetailsEditor'
+import EventOverview from '../_components/EventOverview'
 import FormBuilder from '../_components/FormBuilder'
-import FormStatusBadge from '../_components/FormStatusBadge'
 import RegistrationsPanel from '../_components/RegistrationsPanel'
 import type { CalendarEvent } from '@/lib/types'
-import { formatDayLong, type EventForm, type EventRegistration } from '@/lib/evenementen'
+import { STATUS_LABEL, formatDayLong, isFormOpen, type EventForm, type EventRegistration, type FormStats } from '@/lib/evenementen'
 
-export type EvenementTab = 'algemeen' | 'formulier' | 'inschrijvingen'
+export type EvenementTab = 'overzicht' | 'formulier' | 'inschrijvingen' | 'info'
 
 interface Props {
   event: CalendarEvent
   forms: EventForm[]
   copySources: { id: string; title: string }[]
   counts: Record<string, number>
+  stats: Record<string, FormStats>
   selectedFormId: string | null
   registrations: EventRegistration[]
   sheetToken: string
@@ -28,13 +29,25 @@ interface Props {
   setupError: string
 }
 
+type Dot = 'concept' | 'open' | 'deadline' | 'gesloten'
+
+function dotOf(f: EventForm): Dot {
+  if (f.status === 'open') return isFormOpen(f) ? 'open' : 'deadline'
+  return f.status
+}
+
+function dotLabel(f: EventForm): string {
+  const d = dotOf(f)
+  return d === 'deadline' ? 'deadline voorbij' : STATUS_LABEL[f.status].toLowerCase()
+}
+
 /**
- * Eén pagina per evenement met tabs Algemeen / Formulier / Inschrijvingen.
- * Een evenement kan meerdere formulieren hebben (bv. BBQ + Kubb-toernooi): de keuze
- * staat boven de tabs Formulier en Inschrijvingen en zit in de URL (?formulier=…).
+ * Eén pagina per evenement met tabs Overzicht / Formulier / Inschrijvingen / Info.
+ * Een evenement kan meerdere formulieren hebben (bv. BBQ + Kubb-toernooi): bij meer dan één
+ * staat de keuze boven Formulier en Inschrijvingen en zit ze in de URL (?formulier=…).
  */
 export default function EvenementClient({
-  event: initialEvent, forms, copySources, counts, selectedFormId, registrations, sheetToken, initialTab, siteUrl, setupError,
+  event: initialEvent, forms, copySources, counts, stats, selectedFormId, registrations, sheetToken, initialTab, siteUrl, setupError,
 }: Props) {
   const router = useRouter()
   const [event, setEvent] = useState(initialEvent)
@@ -45,9 +58,9 @@ export default function EvenementClient({
   const [copyFrom, setCopyFrom] = useState('')
   const [creating, setCreating] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const selected = forms.find(f => f.id === selectedFormId) ?? null
-  const totalRegistrations = forms.reduce((s, f) => s + (counts[f.id] ?? 0), 0)
 
   function urlFor(t: EvenementTab, formId: string | null) {
     return `/portaal/evenementen/${event.id}?tab=${t}${formId ? `&formulier=${formId}` : ''}`
@@ -98,12 +111,22 @@ export default function EvenementClient({
     }
   }
 
+  async function deleteEvent() {
+    setConfirmDelete(false)
+    const res = await fetch(`/api/admin/calendar/${event.id}`, { method: 'DELETE' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { setToast({ type: 'error', text: data.error || 'Verwijderen mislukt.' }); return }
+    setDirty(false)
+    router.push('/portaal/evenementen')
+  }
+
   function startNewForm() {
     guard(() => { setCopyFrom(''); setNewFormOpen(true) })
   }
 
+  /** Enkel bij meer dan één formulier: kiezen welk formulier je bewerkt of bekijkt. */
   function renderFormPicker() {
-    if (forms.length === 0) return null
+    if (forms.length < 2) return null
     return (
       <div className="p-evd-forms" role="group" aria-label="Formulier kiezen">
         <span className="p-label">Formulier</span>
@@ -116,15 +139,12 @@ export default function EvenementClient({
               aria-pressed={f.id === selectedFormId}
               onClick={() => f.id !== selectedFormId && openForm(f.id, tab)}
             >
+              <span className={`p-evd-dot p-evd-dot--${dotOf(f)}`} aria-hidden="true" />
               {f.title}
-              <span className="p-chip-count">{counts[f.id] ?? 0}</span>
+              {tab === 'inschrijvingen' && <span className="p-chip-count">{counts[f.id] ?? 0}</span>}
             </button>
           ))}
-          <button type="button" className="p-chip" onClick={startNewForm} disabled={Boolean(setupError)}>
-            <i className="fa-solid fa-plus" /> Formulier
-          </button>
         </div>
-        {selected && <FormStatusBadge form={selected} />}
       </div>
     )
   }
@@ -141,12 +161,30 @@ export default function EvenementClient({
   }
 
   const when = [formatDayLong(event.date), event.time].filter(Boolean).join(', ')
+  const liveForms = forms.filter(f => f.status !== 'concept')
 
   return (
     <div className="p-page">
       <div className="p-toolbar">
         <Link href="/portaal/evenementen" className="p-btn p-btn--ghost p-btn--sm"><i className="fa-solid fa-arrow-left" /> Evenementen</Link>
       </div>
+
+      <TopbarActions>
+        <PopoverMenu label="Meer acties voor dit evenement">
+          {close => (
+            <button
+              type="button"
+              role="menuitem"
+              className="p-menu-item p-menu-item--danger"
+              disabled={forms.length > 0}
+              title={forms.length > 0 ? 'Verwijder eerst de formulieren van dit evenement.' : undefined}
+              onClick={() => { close(); setConfirmDelete(true) }}
+            >
+              <i className="fa-solid fa-trash-can" /> Evenement verwijderen
+            </button>
+          )}
+        </PopoverMenu>
+      </TopbarActions>
 
       <header className="p-card p-evd-head">
         <div className="p-ev-thumb p-evd-thumb" aria-hidden="true">
@@ -161,7 +199,26 @@ export default function EvenementClient({
             <span><i className="fa-regular fa-calendar" /> {when}</span>
             {event.location && <span><i className="fa-solid fa-location-dot" /> {event.location}</span>}
           </p>
+          {forms.length > 0 && (
+            <ul className="p-evd-status">
+              {forms.map(f => (
+                <li key={f.id}>
+                  <span className={`p-evd-dot p-evd-dot--${dotOf(f)}`} aria-hidden="true" />
+                  {f.title}: <strong>{dotLabel(f)}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
+        {liveForms.length > 0 && (
+          <div className="p-evd-head-actions">
+            {liveForms.map(f => (
+              <a key={f.id} className="p-btn p-btn--ghost p-btn--sm" href={`${siteUrl}/evenementen/${f.slug}`} target="_blank" rel="noopener noreferrer">
+                {liveForms.length > 1 ? f.title : 'Publieke pagina'} <i className="fa-solid fa-arrow-up-right-from-square" />
+              </a>
+            ))}
+          </div>
+        )}
       </header>
 
       {setupError && (
@@ -176,23 +233,24 @@ export default function EvenementClient({
         onChange={selectTab}
         label="Onderdelen van het evenement"
         tabs={[
-          { id: 'algemeen', label: 'Algemeen', icon: 'fa-solid fa-circle-info' },
-          { id: 'formulier', label: forms.length > 1 ? 'Formulieren' : 'Formulier', icon: 'fa-solid fa-file-pen', count: forms.length > 1 ? forms.length : undefined },
-          { id: 'inschrijvingen', label: 'Inschrijvingen', icon: 'fa-solid fa-list-check', count: totalRegistrations },
+          { id: 'overzicht', label: 'Overzicht', icon: 'fa-solid fa-gauge' },
+          { id: 'formulier', label: 'Formulier', icon: 'fa-solid fa-file-pen' },
+          { id: 'inschrijvingen', label: 'Inschrijvingen', icon: 'fa-solid fa-list-check', count: selected ? (counts[selected.id] ?? 0) : undefined },
+          { id: 'info', label: 'Info', icon: 'fa-solid fa-circle-info' },
         ]}
       />
 
-      {tab === 'algemeen' && (
-        <EventDetailsEditor
+      {tab === 'overzicht' && (
+        <EventOverview
           event={event}
           forms={forms}
-          counts={counts}
+          stats={stats}
           siteUrl={siteUrl}
-          onDirtyChange={setDirty}
-          onSaved={ev => { setEvent(ev); router.refresh() }}
+          canAddForm={!setupError}
           onOpenForm={openForm}
           onAddForm={startNewForm}
-          canAddForm={!setupError}
+          onOpenInfo={() => selectTab('info')}
+          onChanged={() => router.refresh()}
         />
       )}
 
@@ -207,8 +265,7 @@ export default function EvenementClient({
                 registrationCount={counts[selected.id] ?? 0}
                 siteUrl={siteUrl}
                 onDirtyChange={setDirty}
-                onShowRegistrations={() => selectTab('inschrijvingen')}
-                onDeleted={() => { setDirty(false); router.replace(urlFor('formulier', null), { scroll: false }); router.refresh() }}
+                onDeleted={() => { setDirty(false); router.replace(urlFor('overzicht', null), { scroll: false }); setTab('overzicht'); router.refresh() }}
               />
             : renderNoForm()}
         </>
@@ -227,6 +284,14 @@ export default function EvenementClient({
               />
             : renderNoForm()}
         </>
+      )}
+
+      {tab === 'info' && (
+        <EventDetailsEditor
+          event={event}
+          onDirtyChange={setDirty}
+          onSaved={ev => { setEvent(ev); router.refresh() }}
+        />
       )}
 
       {newFormOpen && (
@@ -259,6 +324,17 @@ export default function EvenementClient({
             </label>
           </div>
         </PortaalModal>
+      )}
+
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Evenement verwijderen"
+          message={`Wil je "${event.title}" verwijderen? Het verdwijnt ook uit de Agenda en de publieke kalender.`}
+          confirmLabel="Verwijderen"
+          danger
+          onConfirm={deleteEvent}
+          onCancel={() => setConfirmDelete(false)}
+        />
       )}
 
       {pending && (

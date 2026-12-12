@@ -25,6 +25,8 @@ interface Result {
   bank_holder: string
   confirmation_text: string
   mail_sent: boolean
+  /** Andere open formulieren van hetzelfde evenement (bv. Kubb-toernooi bij de BBQ). */
+  other_forms?: { slug: string; title: string }[]
 }
 
 interface Props {
@@ -146,6 +148,16 @@ export default function EventRegistrationForm({ form, isOpen, preview = false }:
           ))}
 
           {result.confirmation_text.trim() && <p className="ev-done-extra">{result.confirmation_text}</p>}
+
+          {(result.other_forms ?? []).length > 0 && (
+            <div className="ev-done-more">
+              {(result.other_forms ?? []).map(f => (
+                <a key={f.slug} className="ev-btn ev-btn--ghost" href={`/evenementen/${f.slug}`}>
+                  Ook inschrijven: {f.title} <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+                </a>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     )
@@ -176,11 +188,24 @@ export default function EventRegistrationForm({ form, isOpen, preview = false }:
           <fieldset key={section.id} className="ev-card ev-section">
             <legend className="ev-section-title">
               {section.title}
-              {section.required && <span className="ev-required">verplicht</span>}
+              {section.required && section.type !== 'vast' && <span className="ev-required">verplicht</span>}
             </legend>
             {section.description && <p className="ev-section-desc">{section.description}</p>}
 
-            {section.type === 'keuze' ? (
+            {section.type === 'vast' ? (
+              <ul className="ev-items">
+                {section.items.map(item => (
+                  <li key={item.id} className="ev-item ev-item--fixed is-on">
+                    <span className="ev-item-text">
+                      <span className="ev-item-name">{item.name}</span>
+                      {item.description && <span className="ev-item-desc">{item.description}</span>}
+                    </span>
+                    <span className="ev-item-price">{formatPrice(item.price)}</span>
+                    <span className="ev-fixed-tag">inbegrepen</span>
+                  </li>
+                ))}
+              </ul>
+            ) : section.type === 'keuze' ? (
               <div className="ev-choices" role="radiogroup" aria-label={section.title}>
                 {!section.required && (
                   <label className={`ev-choice${section.items.every(it => !quantities[it.id]) ? ' is-on' : ''}`}>
@@ -241,7 +266,7 @@ export default function EventRegistrationForm({ form, isOpen, preview = false }:
 
         <fieldset className="ev-card ev-section">
           <legend className="ev-section-title">Jouw gegevens</legend>
-          <p className="ev-section-desc">Je schrijft in als groep of gezin: één naam volstaat. Op deze naam liggen je bonnen klaar aan de kassa.</p>
+          <p className="ev-section-desc">Op deze naam staat je inschrijving. Schrijf je in met een groep, gezin of team? Dan volstaat één naam.</p>
           <div className="ev-grid-2">
             <label className="ev-field">
               <span>Voornaam *</span>
@@ -261,7 +286,14 @@ export default function EventRegistrationForm({ form, isOpen, preview = false }:
             <label key={field.id} className="ev-field">
               <span>{field.label}{field.required ? ' *' : ''}</span>
               {field.help && <small>{field.help}</small>}
-              {field.type === 'textarea' ? (
+              {field.type === 'keuze' ? (
+                <select className="ev-input" value={answers[field.id] ?? ''} onChange={e => setAnswers(a => ({ ...a, [field.id]: e.target.value }))}>
+                  <option value="">Kies…</option>
+                  {(field.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+                </select>
+              ) : field.type === 'telefoon' ? (
+                <input className="ev-input" type="tel" inputMode="tel" autoComplete="tel" maxLength={30} value={answers[field.id] ?? ''} onChange={e => setAnswers(a => ({ ...a, [field.id]: e.target.value }))} />
+              ) : field.type === 'textarea' ? (
                 <textarea className="ev-input" rows={3} maxLength={1000} value={answers[field.id] ?? ''} onChange={e => setAnswers(a => ({ ...a, [field.id]: e.target.value }))} />
               ) : (
                 <input className="ev-input" maxLength={1000} value={answers[field.id] ?? ''} onChange={e => setAnswers(a => ({ ...a, [field.id]: e.target.value }))} />

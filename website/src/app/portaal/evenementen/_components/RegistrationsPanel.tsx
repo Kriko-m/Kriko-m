@@ -80,6 +80,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
   const [confirmDelete, setConfirmDelete] = useState<EventRegistration | null>(null)
   const [sheetToken, setSheetToken] = useState(initialSheetToken)
   const [confirmNewToken, setConfirmNewToken] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
 
   const items = useMemo(() => itemColumns(form, regs), [form, regs])
@@ -438,9 +439,22 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
   return (
     <>
       <TopbarActions>
-        <button type="button" className="p-btn p-btn--ghost" onClick={exportXlsx} disabled={visible.length === 0}>
-          <IconLabel icon="fa-solid fa-file-excel" label="Exporteren" />
-        </button>
+        <PopoverMenu
+          label="Exporteren"
+          buttonClassName="p-btn p-btn--ghost"
+          trigger={<><IconLabel icon="fa-solid fa-file-export" label="Exporteren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
+        >
+          {close => (
+            <>
+              <button type="button" role="menuitem" className="p-menu-item" disabled={visible.length === 0} onClick={() => { close(); exportXlsx() }}>
+                <i className="fa-solid fa-file-excel" /> Excel-bestand{visible.length !== regs.length ? ` (${visible.length} getoonde rijen)` : ''}
+              </button>
+              <button type="button" role="menuitem" className="p-menu-item" disabled={!sheetToken} onClick={() => { close(); setSheetOpen(true) }}>
+                <i className="fa-brands fa-google-drive" /> Live Google Sheet…
+              </button>
+            </>
+          )}
+        </PopoverMenu>
         <button type="button" className="p-btn p-btn--primary" onClick={() => { setModalError(''); setDraft(emptyDraft()) }}>
           <IconLabel icon="fa-solid fa-plus" label="Manueel toevoegen" />
         </button>
@@ -482,9 +496,8 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
         )}
       </section>
 
-      {sheetToken && (
-        <details className="p-details p-card">
-          <summary>Live Google Sheet</summary>
+      {sheetOpen && (
+        <PortaalModal title="Live Google Sheet" onClose={() => setSheetOpen(false)}>
           <div className="p-form">
             <p className="p-section-sub">
               Maak een lege Google Sheet en plak deze formule in cel A1. De sheet haalt de inschrijvingen zelf op en ververst ongeveer elk uur.
@@ -498,7 +511,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
               <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => setConfirmNewToken(true)}><i className="fa-solid fa-rotate" /> Nieuwe link maken</button>
             </div>
           </div>
-        </details>
+        </PortaalModal>
       )}
 
       {renderModal()}

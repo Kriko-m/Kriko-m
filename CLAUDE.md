@@ -133,12 +133,16 @@ The API guard must match this table; hiding a button in the UI is not enough.
 - An evenement **is** a `calendar` row (`is_evenement`, audience `['groep']`); `event_forms.calendar_id` links a
   form to it (one event can have several forms, e.g. BBQ + Kubb). Editing the event in Agenda or Evenementen is
   the same record. The calendar row can't be deleted while a form references it.
-- Portaal: `/portaal/evenementen` lists the events; `/portaal/evenementen/<calendar id>?tab=algemeen|formulier|
-  inschrijvingen&formulier=<form id>` is one page per event (components in `portaal/evenementen/_components/`).
-  Switching tab or form with unsaved changes asks first.
-- Form = rubrieken (`aantal`: a quantity per item, `keuze`: pick one, e.g. sponsorpakket) with items
-  (name, price, jetons) + extra vragen. Shared, pure logic in `lib/evenementen.ts` (`buildRegistration` is the
-  single price/validation rule, used by the public API and the portaal). Lines are stored as a snapshot.
+- Portaal: `/portaal/evenementen` lists the events; `/portaal/evenementen/<calendar id>?tab=overzicht|formulier|
+  inschrijvingen|info&formulier=<form id>` is one page per event (components in `portaal/evenementen/_components/`).
+  Overzicht = a card per form (status, open/close, link, stats); Info = the calendar row. Two texts, kept apart:
+  the event `description` is the **short teaser for the kalender** (Info), the form `intro` is the **long uitleg on
+  the inschrijfpagina** (menu, planning, thema). Switching tab or form with unsaved changes asks first.
+- Form = rubrieken (`aantal`: a quantity per item, `keuze`: pick one, e.g. sponsorpakket, `vast`: always 1×, e.g.
+  Kubb inschrijfgeld per team) with items (name, price, jetons) + vragen (`text`, `textarea`, `keuze` with options,
+  `telefoon`). A form without prices asks no IBAN/payment. Shared, pure logic in `lib/evenementen.ts`
+  (`buildRegistration` is the single price/validation rule, used by the public API and the portaal). Lines are
+  stored as a snapshot. After registering, the other open forms of the same event get a button (page + mail).
 - Status `concept` (portaal only) → `open` (public page `/evenementen/<slug>` + Inschrijven button on the kalender
   until `closes_on`) → `gesloten`. No live counters or capacity on the public side.
 - Public POST `api/evenementen/inschrijven` (honeypot, timing, rate limit `evenementen`) → numbered atomically

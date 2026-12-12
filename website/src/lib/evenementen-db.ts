@@ -3,11 +3,13 @@ import { createAdminClient } from './supabase'
 import {
   EVENT_FORM_PUBLIC_COLUMNS,
   formatReference,
+  roundCents,
   sanitizeFields,
   sanitizeSections,
   type BuiltRegistration,
   type EventForm,
   type EventRegistration,
+  type FormStats,
   type FormStatus,
   type PaidVia,
   type PaymentChoice,
@@ -146,6 +148,30 @@ export async function fetchRegistrationCounts(): Promise<Record<string, number>>
   const counts: Record<string, number> = {}
   for (const row of data ?? []) counts[row.form_id] = (counts[row.form_id] ?? 0) + 1
   return counts
+}
+
+/** Cijfers per formulier voor het Overzicht van een evenement (geannuleerde tellen niet mee). */
+export async function fetchRegistrationStats(formIds: string[]): Promise<Record<string, FormStats>> {
+  const stats: Record<string, FormStats> = {}
+  for (const id of formIds) stats[id] = { count: 0, total: 0, paid: 0, unpaid: 0, jetons: 0 }
+  if (formIds.length === 0) return stats
+  const { data, error } = await createAdminClient()
+    .from('event_registrations')
+    .select('form_id, total, jetons, status')
+    .in('form_id', formIds)
+    .neq('status', 'geannuleerd')
+  if (error) return stats
+  for (const row of data ?? []) {
+    const s = stats[row.form_id as string]
+    if (!s) continue
+    const total = Number(row.total) || 0
+    s.count += 1
+    s.total = roundCents(s.total + total)
+    s.jetons += Number(row.jetons) || 0
+    if (row.status === 'betaald') s.paid = roundCents(s.paid + total)
+    else s.unpaid = roundCents(s.unpaid + total)
+  }
+  return stats
 }
 
 export interface NewRegistration {

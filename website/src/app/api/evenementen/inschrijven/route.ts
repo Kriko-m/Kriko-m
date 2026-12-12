@@ -92,6 +92,17 @@ export async function POST(req: NextRequest) {
     const { data: settings } = await admin.from('settings').select('bank_holder').eq('id', 1).maybeSingle()
     const bankHolder = (settings?.bank_holder as string) || 'Scouts Kriko-M vzw'
 
+    // Andere open formulieren van hetzelfde evenement (bv. BBQ ↔ Kubb-toernooi): als knop na het inschrijven.
+    const { data: siblings } = await admin
+      .from('event_forms')
+      .select('slug, title, status, closes_on')
+      .eq('calendar_id', form.calendar_id)
+      .eq('status', 'open')
+      .neq('id', form.id)
+    const otherForms = ((siblings ?? []) as { slug: string; title: string; status: 'open'; closes_on: string | null }[])
+      .filter(f => isFormOpen(f))
+      .map(f => ({ slug: f.slug, title: f.title, url: `${SITE_URL}/evenementen/${f.slug}` }))
+
     const eventWhen = [formatDayLong(event.date), event.time].filter(Boolean).join(', ')
     let mailSent = false
     try {
@@ -113,6 +124,7 @@ export async function POST(req: NextRequest) {
         bankHolder,
         confirmationText: form.confirmation_text,
         pageUrl: `${SITE_URL}/evenementen/${form.slug}`,
+        otherForms,
       })
       mailSent = res.ok
     } catch (mailErr) {
@@ -129,6 +141,7 @@ export async function POST(req: NextRequest) {
       bank_holder: bankHolder,
       confirmation_text: form.confirmation_text,
       mail_sent: mailSent,
+      other_forms: otherForms.map(({ slug, title }) => ({ slug, title })),
     })
   } catch (err) {
     console.error('Inschrijving evenement mislukt:', err)

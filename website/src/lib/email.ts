@@ -612,6 +612,8 @@ interface EventRegistrationConfirmationParams {
   bankHolder: string
   confirmationText: string
   pageUrl: string
+  /** Andere open formulieren van hetzelfde evenement (bv. Kubb-toernooi bij de BBQ). */
+  otherForms?: { title: string; url: string }[]
 }
 
 export async function sendEventRegistrationConfirmation(params: EventRegistrationConfirmationParams) {
@@ -623,7 +625,7 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
 
   const {
     to, eventTitle, formTitle, eventWhen, eventLocation, reference, voornaam, naam, lines, answers,
-    total, jetons, paymentChoice, bankIban, bankHolder, confirmationText, pageUrl,
+    total, jetons, paymentChoice, bankIban, bankHolder, confirmationText, pageUrl, otherForms = [],
   } = params
   const onSite = paymentChoice === 'ter_plaatse'
   const filledAnswers = answers.filter(a => a.value.trim())
@@ -682,6 +684,8 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
 
         ${confirmationText.trim() ? `<div style="background:#FAF6EE;border:1px solid #EADECC;border-radius:8px;padding:14px 18px;margin-top:20px;font-size:13px;color:#444;line-height:1.55;white-space:pre-wrap;">${esc(confirmationText.trim())}</div>` : ''}
 
+        ${otherForms.map(f => `<p style="margin:16px 0 0;"><a href="${esc(f.url)}" style="display:inline-block;background:#650B19;color:#FFFFFF;text-decoration:none;font-weight:bold;font-size:13px;padding:10px 16px;border-radius:8px;">Ook inschrijven: ${esc(f.title)}</a></p>`).join('')}
+
         ${eventLocation ? `<p style="margin:18px 0 0;font-size:13px;color:#444;"><strong>Waar:</strong> ${esc(eventLocation)}</p>` : ''}
         <p style="margin:8px 0 0;font-size:13px;color:#444;">Iets aanpassen? Antwoord gewoon op deze mail.</p>
         <p style="margin:8px 0 0;font-size:13px;"><a href="${esc(pageUrl)}" style="color:#650B19;font-weight:bold;">Bekijk het evenement</a></p>
@@ -713,6 +717,7 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
         : [`Betalen via overschrijving:`, `IBAN: ${bankIban}${bankHolder ? ` (${bankHolder})` : ''}`, `Bedrag: ${euro(total)}`, `Mededeling: ${reference}`]
       : []),
     ...(confirmationText.trim() ? ['', confirmationText.trim()] : []),
+    ...otherForms.map(f => `Ook inschrijven voor ${f.title}: ${f.url}`),
     ``,
     `Iets aanpassen? Antwoord gewoon op deze mail.`,
     pageUrl,
