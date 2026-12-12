@@ -699,7 +699,6 @@ export default function WebshopPageClient({
     const ref = orderRefOf(ord)
     const isCash = ord.payment_method === 'cash'
     const items = Array.isArray(ord.items) ? ord.items : []
-    const itemCount = items.reduce((n, it) => n + (it.quantity || 0), 0)
     const isActiveOrder = normalizeStatus(ord.status) !== 'afgehaald'
     const open = isActiveOrder !== toggledOrderIds.includes(ord.id)
     return (
@@ -712,11 +711,6 @@ export default function WebshopPageClient({
               {ord.child_name && <span className="p-truncate">voor {ord.child_name}{ord.child_tak ? ` (${ord.child_tak})` : ''}</span>}
             </span>
             <span className="p-order-date">{formatOrderDate(ord.created_at)}</span>
-            <span className="p-order-items">{itemCount} {itemCount === 1 ? 'stuk' : 'stuks'}</span>
-            <span className="p-order-pay" title={isCash ? 'Cash of Payconiq bij afhalen' : 'Overschrijving'}>
-              <i className={`fa-solid ${isCash ? 'fa-money-bill-wave' : 'fa-building-columns'}`} />
-              <span className="p-hide-phone">{isCash ? 'Cash' : 'Overschrijving'}</span>
-            </span>
             <strong className="p-order-total">{formatPrice(ord.total || 0)}</strong>
           </button>
           <div className="p-order-status">{renderStatusMenu(ord)}</div>
@@ -747,27 +741,6 @@ export default function WebshopPageClient({
         </div>
         {open && (
           <div className="p-order-body">
-            <table className="p-order-lines">
-              <tbody>
-                {items.map((it, idx) => (
-                  <tr key={idx}>
-                    <td className="is-num p-order-qty">{it.quantity}×</td>
-                    <td>
-                      <strong>{it.name}</strong>
-                      {it.size && it.size !== '-' && it.size !== 'Standaard' && <span className="p-order-size">{it.size}</span>}
-                    </td>
-                    <td className="is-num">{formatPrice(it.price * it.quantity)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td />
-                  <td>Totaal</td>
-                  <td className="is-num">{formatPrice(ord.total || 0)}</td>
-                </tr>
-              </tfoot>
-            </table>
             <aside className="p-order-side">
               <div className="p-order-side-block">
                 <span className="p-order-side-label">Betaling</span>
@@ -789,6 +762,27 @@ export default function WebshopPageClient({
                 )}
               </div>
             </aside>
+            <table className="p-order-lines">
+              <tbody>
+                {items.map((it, idx) => (
+                  <tr key={idx}>
+                    <td className="is-num p-order-qty">{it.quantity}×</td>
+                    <td>
+                      <strong>{it.name}</strong>
+                      {it.size && it.size !== '-' && it.size !== 'Standaard' && <span className="p-order-size">{it.size}</span>}
+                    </td>
+                    <td className="is-num">{formatPrice(it.price * it.quantity)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td />
+                  <td>Totaal</td>
+                  <td className="is-num">{formatPrice(ord.total || 0)}</td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
         )}
       </li>
@@ -949,7 +943,7 @@ export default function WebshopPageClient({
                 {completedOrders.length === 0 ? (
                   <p className="p-section-sub">Nog geen afgehaalde bestellingen.</p>
                 ) : (
-                  <ul className="p-orders">{completedOrders.map(renderOrder)}</ul>
+                  <ul className="p-orders p-orders--grouped">{completedOrders.map(renderOrder)}</ul>
                 )}
               </section>
             </>

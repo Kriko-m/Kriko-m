@@ -50,6 +50,11 @@ const nextConfig: NextConfig = {
         permanent: false,
       },
       {
+        source: '/portaal/algemene-info',
+        destination: '/portaal/documenten',
+        permanent: false,
+      },
+      {
         source: '/portaal/webshop/voorraad',
         destination: '/portaal/webshop/stock',
         permanent: false,

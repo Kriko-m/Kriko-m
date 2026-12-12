@@ -767,12 +767,6 @@ export default function DocumentenClient({ initialResources, isGroepsleiding }: 
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 14,
-                ...(isGroepsSection ? {
-                  background: '#CBCBCB',
-                  border: '1px solid #B8B8B8',
-                  borderRadius: 20,
-                  padding: '22px 20px 26px',
-                } : {}),
               }}
             >
               

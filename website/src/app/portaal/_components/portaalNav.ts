@@ -21,7 +21,7 @@ export interface NavSection {
 const OVERZICHT: NavItem = { href: '/portaal/home', label: 'Overzicht', icon: 'fa-solid fa-house', match: ['/portaal/home'] }
 const AGENDA: NavItem = { href: '/portaal/leiding/agenda', label: 'Agenda', icon: 'fa-solid fa-calendar-days', match: ['/portaal/leiding/agenda'] }
 const ECHO: NavItem = { href: '/portaal/echos', label: 'Kriko Echo', short: 'Echo', icon: 'fa-solid fa-newspaper', match: ['/portaal/echos'] }
-const DOCUMENTEN: NavItem = { href: '/portaal/algemene-info', label: 'Documenten', short: 'Docs', icon: 'fa-solid fa-folder-open', match: ['/portaal/algemene-info'] }
+const DOCUMENTEN: NavItem = { href: '/portaal/documenten', label: 'Documenten', short: 'Docs', icon: 'fa-solid fa-folder-open', match: ['/portaal/documenten'] }
 const LEIDING: NavItem = { href: '/portaal/leidingbeheer', label: 'Leiding & takken', short: 'Leiding', icon: 'fa-solid fa-users', match: ['/portaal/leidingbeheer'] }
 const WEBSITE: NavItem = { href: '/?edit=true', label: 'Website bewerken', icon: 'fa-solid fa-pen-to-square', match: [] }
 const BESTELLINGEN: NavItem = { href: '/portaal/webshop/bestellingen', label: 'Bestellingen', icon: 'fa-solid fa-receipt', match: ['/portaal/webshop/bestellingen'], badge: 'openOrders' }
@@ -63,7 +63,7 @@ export function pageTitle(pathname: string): string {
   if (pathname.startsWith('/portaal/home')) return 'Overzicht'
   if (pathname.startsWith('/portaal/leiding/agenda')) return 'Agenda'
   if (pathname.startsWith('/portaal/echos')) return 'Kriko Echo'
-  if (pathname.startsWith('/portaal/algemene-info')) return 'Documenten'
+  if (pathname.startsWith('/portaal/documenten')) return 'Documenten'
   if (pathname.startsWith('/portaal/leidingbeheer')) return 'Leiding & takken'
   if (pathname.startsWith('/portaal/instellingen')) return 'Instellingen'
   if (pathname.startsWith('/portaal/webshop/instellingen')) return 'Instellingen'
