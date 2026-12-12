@@ -57,10 +57,12 @@ export default function EventRegistrationForm({ form, isOpen, preview = false }:
   const jetons = summary.ok ? summary.value.jetons : 0
 
   function setQty(id: string, value: number) {
+    setError('')
     setQuantities(q => ({ ...q, [id]: Math.max(0, Math.min(MAX_QTY, Math.floor(value) || 0)) }))
   }
 
   function choose(section: EventFormSection, itemId: string | null) {
+    setError('')
     setQuantities(q => {
       const next = { ...q }
       for (const it of section.items) next[it.id] = it.id === itemId ? 1 : 0
