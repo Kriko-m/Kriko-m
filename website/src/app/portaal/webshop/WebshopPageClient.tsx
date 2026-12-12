@@ -59,11 +59,11 @@ interface Props {
   activeTab: 'bestellingen' | 'artikelen' | 'stock' | 'instellingen'
   initialOrders?: AdminOrder[]
   initialShopProducts?: ShopProduct[]
-  initialStatus?: string
+  /** Ingebed in een andere pagina (tab Webshop in Instellingen): geen eigen paginarand. */
+  embedded?: boolean
 }
 
 type OrderStatus = 'niet_betaald' | 'betaald' | 'afgehaald'
-type OrderFilter = 'open' | OrderStatus | 'alle'
 
 /** Datum/tijd altijd in Belgische tijd (server en browser geven zo dezelfde tekst). */
 function formatOrderDate(iso?: string): string {
@@ -147,7 +147,7 @@ export default function WebshopPageClient({
   activeTab,
   initialOrders = [],
   initialShopProducts = [],
-  initialStatus,
+  embedded = false,
 }: Props) {
   const isGroepsleiding = role === 'admin' || role === 'groepsleiding'
 
@@ -462,7 +462,6 @@ export default function WebshopPageClient({
 
   // Stock & Sortering State & Handlers
   const [savingStockId, setSavingStockId] = useState<string | null>(null)
-  const [stockSearchQuery, setStockSearchQuery] = useState('')
   const [movingProductId, setMovingProductId] = useState<string | null>(null)
   const [savingAllStock, setSavingAllStock] = useState(false)
 
@@ -654,45 +653,14 @@ export default function WebshopPageClient({
   // ================================================================
   // BESTELLINGEN
   // ================================================================
-  const [orderFilter, setOrderFilter] = useState<OrderFilter>(() => {
-    const allowed: OrderFilter[] = ['open', 'niet_betaald', 'betaald', 'afgehaald', 'alle']
-    return allowed.includes(initialStatus as OrderFilter) ? (initialStatus as OrderFilter) : 'open'
-  })
-  const [orderQuery, setOrderQuery] = useState('')
-  const [expandedOrderIds, setExpandedOrderIds] = useState<string[]>([])
+  // Actieve bestellingen staan standaard open, afgehaalde dicht; een klik keert dat om.
+  const [toggledOrderIds, setToggledOrderIds] = useState<string[]>([])
 
-  const orderCounts = useMemo(() => {
-    const c = { open: 0, niet_betaald: 0, betaald: 0, afgehaald: 0, alle: orders.length }
-    for (const o of orders) {
-      const st = normalizeStatus(o.status)
-      c[st]++
-      if (st !== 'afgehaald') c.open++
-    }
-    return c
-  }, [orders])
-
-  const visibleOrders = useMemo(() => {
-    const q = orderQuery.trim().toLowerCase()
-    return orders.filter(o => {
-      const st = normalizeStatus(o.status)
-      if (orderFilter === 'open' && st === 'afgehaald') return false
-      if (orderFilter !== 'open' && orderFilter !== 'alle' && st !== orderFilter) return false
-      if (!q) return true
-      return [orderRefOf(o), o.customer_name, o.child_name, o.email, o.phone]
-        .some(v => (v ?? '').toLowerCase().includes(q))
-    })
-  }, [orders, orderFilter, orderQuery])
-
-  function changeOrderFilter(next: OrderFilter) {
-    setOrderFilter(next)
-    const url = new URL(window.location.href)
-    if (next === 'open') url.searchParams.delete('status')
-    else url.searchParams.set('status', next)
-    window.history.replaceState(null, '', url)
-  }
+  const activeOrders = useMemo(() => orders.filter(o => normalizeStatus(o.status) !== 'afgehaald'), [orders])
+  const completedOrders = useMemo(() => orders.filter(o => normalizeStatus(o.status) === 'afgehaald'), [orders])
 
   function toggleOrder(id: string) {
-    setExpandedOrderIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+    setToggledOrderIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
   }
 
   function renderStatusMenu(ord: AdminOrder) {
@@ -732,7 +700,8 @@ export default function WebshopPageClient({
     const isCash = ord.payment_method === 'cash'
     const items = Array.isArray(ord.items) ? ord.items : []
     const itemCount = items.reduce((n, it) => n + (it.quantity || 0), 0)
-    const open = expandedOrderIds.includes(ord.id)
+    const isActiveOrder = normalizeStatus(ord.status) !== 'afgehaald'
+    const open = isActiveOrder !== toggledOrderIds.includes(ord.id)
     return (
       <li key={ord.id} className={`p-order${open ? ' is-open' : ''}`}>
         <div className="p-order-head">
@@ -778,34 +747,14 @@ export default function WebshopPageClient({
         </div>
         {open && (
           <div className="p-order-body">
-            <div className="p-order-contact">
-              {ord.phone && (
-                <span className="p-row">
-                  <i className="fa-solid fa-phone" />
-                  <a href={`tel:${ord.phone.replace(/\s+/g, '')}`}>{ord.phone}</a>
-                  <a className="p-btn p-btn--sm p-btn--whatsapp" href={getWhatsAppUrl(ord.phone, ref)} target="_blank" rel="noopener noreferrer">
-                    <i className="fa-brands fa-whatsapp" /> WhatsApp
-                  </a>
-                </span>
-              )}
-              {ord.email ? (
-                <span className="p-row"><i className="fa-regular fa-envelope" /><CopyButton text={ord.email} variant="inline">{ord.email}</CopyButton></span>
-              ) : (
-                <span className="p-row p-muted"><i className="fa-regular fa-envelope" /> Geen e-mailadres</span>
-              )}
-              <span className="p-row p-muted">
-                <i className={`fa-solid ${isCash ? 'fa-money-bill-wave' : 'fa-building-columns'}`} />
-                {isCash ? 'Betaalt cash of met Payconiq bij afhalen' : `Overschrijving met mededeling ${ref}`}
-              </span>
-            </div>
             <table className="p-order-lines">
               <tbody>
                 {items.map((it, idx) => (
                   <tr key={idx}>
-                    <td className="is-num" style={{ width: 36 }}>{it.quantity}×</td>
+                    <td className="is-num p-order-qty">{it.quantity}×</td>
                     <td>
-                      {it.name}
-                      {it.size && it.size !== '-' && it.size !== 'Standaard' && <span className="p-muted"> · {it.size}</span>}
+                      <strong>{it.name}</strong>
+                      {it.size && it.size !== '-' && it.size !== 'Standaard' && <span className="p-order-size">{it.size}</span>}
                     </td>
                     <td className="is-num">{formatPrice(it.price * it.quantity)}</td>
                   </tr>
@@ -819,6 +768,27 @@ export default function WebshopPageClient({
                 </tr>
               </tfoot>
             </table>
+            <aside className="p-order-side">
+              <div className="p-order-side-block">
+                <span className="p-order-side-label">Betaling</span>
+                <span className="p-row">
+                  <i className={`fa-solid ${isCash ? 'fa-money-bill-wave' : 'fa-building-columns'}`} />
+                  {isCash ? 'Cash of Payconiq bij afhalen' : <>Overschrijving, mededeling <strong>{ref}</strong></>}
+                </span>
+              </div>
+              <div className="p-order-side-block">
+                <span className="p-order-side-label">Contact</span>
+                {ord.phone && <a href={`tel:${ord.phone.replace(/\s+/g, '')}`} className="p-row"><i className="fa-solid fa-phone" /> {ord.phone}</a>}
+                {ord.email
+                  ? <span className="p-row"><i className="fa-regular fa-envelope" /><CopyButton text={ord.email} variant="inline">{ord.email}</CopyButton></span>
+                  : <span className="p-row p-muted"><i className="fa-regular fa-envelope" /> Geen e-mailadres</span>}
+                {ord.phone && (
+                  <a className="p-btn p-btn--sm p-btn--whatsapp" href={getWhatsAppUrl(ord.phone, ref)} target="_blank" rel="noopener noreferrer">
+                    <i className="fa-brands fa-whatsapp" /> WhatsApp sturen
+                  </a>
+                )}
+              </div>
+            </aside>
           </div>
         )}
       </li>
@@ -828,15 +798,13 @@ export default function WebshopPageClient({
   // ================================================================
   // PRODUCTEN (artikelen + voorraad)
   // ================================================================
-  const productQuery = stockSearchQuery.trim().toLowerCase()
   const productGroups: { id: 'kledij' | 'kentekens'; label: string; list: ShopProduct[] }[] = ([
     { id: 'kledij', label: 'Kledij', list: shopProducts.filter(p => p.category !== 'kentekens') },
     { id: 'kentekens', label: 'Kentekens', list: shopProducts.filter(p => p.category === 'kentekens') },
   ] as const).map(g => ({
     ...g,
     list: [...g.list]
-      .sort((a, b) => ((a.sort_order ?? 0) - (b.sort_order ?? 0)) || a.id.localeCompare(b.id))
-      .filter(p => !productQuery || p.name.toLowerCase().includes(productQuery)),
+      .sort((a, b) => ((a.sort_order ?? 0) - (b.sort_order ?? 0)) || a.id.localeCompare(b.id)),
   }))
 
   function stockClass(qty: number) {
@@ -871,8 +839,6 @@ export default function WebshopPageClient({
   }
 
   function renderProductRow(product: ShopProduct, idx: number, group: { id: 'kledij' | 'kentekens'; list: ShopProduct[] }) {
-    const keys = stockKeysForProduct(product.sizes, product.category === 'kentekens')
-    const total = keys.reduce((n, k) => n + readStock(product.stock, k), 0)
     const hidden = product.active === false
     return (
       <li key={product.id} className={`p-product${hidden ? ' is-hidden' : ''}`}>
@@ -892,15 +858,11 @@ export default function WebshopPageClient({
           </span>
         </button>
         {renderStockInputs(product)}
-        <span className={`p-product-total${stockClass(total)}`} title="Totale voorraad">{total}</span>
         <PopoverMenu label={`Acties voor ${product.name}`}>
           {close => (
             <>
               <button type="button" className="p-menu-item" onClick={() => { close(); setEditingProductId(product.id) }}>
                 <i className="fa-solid fa-pen" /> Bewerken
-              </button>
-              <button type="button" className="p-menu-item" onClick={() => { close(); handleToggleActive(product) }} disabled={savingProduct}>
-                <i className={`fa-solid ${hidden ? 'fa-eye' : 'fa-eye-slash'}`} /> {hidden ? 'Tonen in webwinkel' : 'Verbergen in webwinkel'}
               </button>
               <button type="button" className="p-menu-item" disabled={idx === 0 || movingProductId === product.id} onClick={() => { close(); handleMoveProduct(product.id, 'up', group.id) }}>
                 <i className="fa-solid fa-arrow-up" /> Omhoog
@@ -966,61 +928,31 @@ export default function WebshopPageClient({
   }
 
   return (
-    <div className={`p-page${activeTab === 'instellingen' ? ' p-page--narrow' : ''}`}>
+    <div className={embedded ? 'p-embedded' : `p-page${activeTab === 'instellingen' ? ' p-page--narrow' : ''}`}>
       {/* ======================== BESTELLINGEN ======================== */}
       {activeTab === 'bestellingen' && (
         <>
-          <div className="p-toolbar">
-            <Tabs
-              label="Filter op status"
-              value={orderFilter}
-              onChange={changeOrderFilter}
-              tabs={[
-                { id: 'open', label: 'Open', count: orderCounts.open },
-                { id: 'niet_betaald', label: 'Niet betaald', count: orderCounts.niet_betaald },
-                { id: 'betaald', label: 'Betaald', count: orderCounts.betaald },
-                { id: 'afgehaald', label: 'Afgehaald', count: orderCounts.afgehaald },
-                { id: 'alle', label: 'Alle', count: orderCounts.alle },
-              ]}
-            />
-            <div className="p-search" style={{ flex: '1 1 220px', maxWidth: 360 }}>
-              <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
-              <input
-                className="p-input"
-                type="search"
-                value={orderQuery}
-                onChange={e => setOrderQuery(e.target.value)}
-                placeholder="Zoek op naam, KM-nummer…"
-                aria-label="Zoeken in bestellingen"
-              />
-            </div>
-          </div>
-
           {orders.length === 0 ? (
             <EmptyState icon="fa-solid fa-receipt" title="Nog geen bestellingen" text="Bestellingen uit de webwinkel verschijnen hier meteen." />
-          ) : visibleOrders.length === 0 ? (
-            <EmptyState
-              icon={orderQuery ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-check'}
-              title={orderQuery ? `Niets gevonden voor "${orderQuery}"` : orderFilter === 'open' ? 'Alles is afgehandeld' : 'Geen bestellingen met deze status'}
-            />
           ) : (
-            <ul className="p-card p-card--flush p-orders">
-              <li className="p-order p-order--header" aria-hidden="true">
-                <div className="p-order-head">
-                  <span className="p-order-toggle">
-                    <span className="p-order-ref">Nummer</span>
-                    <span className="p-order-name">Naam</span>
-                    <span className="p-order-date">Besteld</span>
-                    <span className="p-order-items">Aantal</span>
-                    <span className="p-order-pay">Betaling</span>
-                    <span className="p-order-total">Totaal</span>
-                  </span>
-                  <span className="p-order-status">Status</span>
-                  <span style={{ width: 32 }} />
-                </div>
-              </li>
-              {visibleOrders.map(renderOrder)}
-            </ul>
+            <>
+              <section className="p-section">
+                <h2 className="p-section-title">Actieve bestellingen</h2>
+                {activeOrders.length === 0 ? (
+                  <EmptyState icon="fa-solid fa-check" title="Alles is afgehandeld" />
+                ) : (
+                  <ul className="p-orders">{activeOrders.map(renderOrder)}</ul>
+                )}
+              </section>
+              <section className="p-section">
+                <h2 className="p-section-title">Afgehaalde bestellingen</h2>
+                {completedOrders.length === 0 ? (
+                  <p className="p-section-sub">Nog geen afgehaalde bestellingen.</p>
+                ) : (
+                  <ul className="p-orders">{completedOrders.map(renderOrder)}</ul>
+                )}
+              </section>
+            </>
           )}
         </>
       )}
@@ -1035,17 +967,6 @@ export default function WebshopPageClient({
           </TopbarActions>
 
           <div className="p-toolbar">
-            <div className="p-search" style={{ flex: '1 1 220px', maxWidth: 360 }}>
-              <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
-              <input
-                className="p-input"
-                type="search"
-                value={stockSearchQuery}
-                onChange={e => setStockSearchQuery(e.target.value)}
-                placeholder="Zoek een product…"
-                aria-label="Zoeken in producten"
-              />
-            </div>
             <span className="p-legend p-hide-phone">
               <span className="p-legend-dot is-out" /> uitverkocht
               <span className="p-legend-dot is-low" /> minder dan 6
@@ -1055,10 +976,10 @@ export default function WebshopPageClient({
           {productGroups.map(group => (
             <section key={group.id} className="p-section">
               <div className="p-section-head">
-                <h2 className="p-section-title">{group.label} <span className="p-badge p-badge--neutral">{group.list.length}</span></h2>
+                <h2 className="p-section-title">{group.label}</h2>
               </div>
               {group.list.length === 0 ? (
-                <p className="p-section-sub">{productQuery ? 'Geen producten gevonden.' : 'Nog geen producten.'}</p>
+                <p className="p-section-sub">Nog geen producten.</p>
               ) : (
                 <ul className="p-card p-card--flush p-products">
                   {group.list.map((product, idx) => renderProductRow(product, idx, group))}

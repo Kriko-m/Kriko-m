@@ -6,8 +6,7 @@ import type { Settings } from '@/lib/types'
 
 export const metadata = { title: 'Bestellingen' }
 
-export default async function WebshopBestellingenPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  const { status } = await searchParams
+export default async function WebshopBestellingenPage() {
   const { role } = await requirePortalPage('webshop')
 
   // Enkel de webshop-velden: geen ICS-tokens of andere instellingen naar de client.
@@ -22,7 +21,6 @@ export default async function WebshopBestellingenPage({ searchParams }: { search
       role={role}
       activeTab="bestellingen"
       initialOrders={extraRes.data ?? []}
-      initialStatus={status}
     />
   )
 }

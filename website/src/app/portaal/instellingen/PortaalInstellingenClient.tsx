@@ -1,9 +1,8 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Settings } from '@/lib/types'
-import Link from 'next/link'
 import PortaalToast from '../_components/PortaalToast'
 import { SaveBar, Tabs } from '../_components/ui'
 
@@ -28,15 +27,19 @@ interface Props {
   initialSettings: Settings
   role?: string
   initialTab?: string
+  /** De webshop-instellingen (server-side opgebouwd) voor de tab Webshop. */
+  webshopPanel?: ReactNode
 }
 
-type SettingsTab = 'startpagina' | 'fotos' | 'website' | 'accounts'
+type SettingsTab = 'portaal' | 'website' | 'webshop' | 'accounts'
 const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string }[] = [
-  { id: 'startpagina', label: 'Startpagina', icon: 'fa-solid fa-house' },
-  { id: 'fotos', label: "Foto's", icon: 'fa-regular fa-image' },
+  { id: 'portaal', label: 'Portaal', icon: 'fa-solid fa-house' },
   { id: 'website', label: 'Website', icon: 'fa-solid fa-globe' },
+  { id: 'webshop', label: 'Webshop', icon: 'fa-solid fa-store' },
   { id: 'accounts', label: 'Accounts', icon: 'fa-solid fa-key' },
 ]
+/** Oude tabnamen (links in mails/bladwijzers) blijven werken. */
+const TAB_ALIASES: Record<string, SettingsTab> = { startpagina: 'portaal', fotos: 'portaal' }
 
 const ROLE_LABEL: Record<AccountRole, string> = { leiding: 'Leiding', groepsleiding: 'Groepsleiding', webshop: 'Webshop' }
 const DEFAULT_HOME_FOTO = '/images/leiding_25-26.jpg'
@@ -46,7 +49,8 @@ type WebsiteGegevenKey =
   | 'contact_email' | 'contact_address' | 'verhuur_email' | 'reg_fee_first'
   | 'facebook_url' | 'instagram_url' | 'kampas_url' | 'groepsadmin_inschrijf_url' | 'kbo_number'
 
-const WEBSITE_GEGEVENS: { key: WebsiteGegevenKey; label: string; type?: 'email' | 'url' | 'number'; placeholder?: string }[] = [
+type WebsiteGegeven = { key: WebsiteGegevenKey; label: string; type?: 'email' | 'url' | 'number'; placeholder?: string }
+const WEBSITE_GEGEVENS: WebsiteGegeven[] = [
   { key: 'contact_email', label: 'Algemeen e-mailadres', type: 'email' },
   { key: 'contact_address', label: 'Adres lokaal (straat nr, postcode gemeente)', placeholder: 'Straat 1, 9100 Sint-Niklaas' },
   { key: 'verhuur_email', label: 'E-mailadres verhuur', type: 'email' },
@@ -57,12 +61,19 @@ const WEBSITE_GEGEVENS: { key: WebsiteGegevenKey; label: string; type?: 'email' 
   { key: 'instagram_url', label: 'Instagrampagina', type: 'url' },
   { key: 'kbo_number', label: 'Ondernemingsnummer (KBO)', placeholder: 'BE0000.000.000' },
 ]
+/** De website-gegevens in kleine groepjes. */
+const WEBSITE_GROEPEN: { title: string; icon: string; keys: WebsiteGegevenKey[] }[] = [
+  { title: 'Contact', icon: 'fa-regular fa-envelope', keys: ['contact_email', 'verhuur_email', 'contact_address'] },
+  { title: 'Vereniging', icon: 'fa-solid fa-building-flag', keys: ['kbo_number', 'facebook_url', 'instagram_url'] },
+  { title: 'Lidgeld en verhuur', icon: 'fa-solid fa-euro-sign', keys: ['reg_fee_first', 'groepsadmin_inschrijf_url', 'kampas_url'] },
+]
 
-export default function PortaalInstellingenClient({ initialSettings, initialTab }: Props) {
+export default function PortaalInstellingenClient({ initialSettings, initialTab, webshopPanel }: Props) {
   const router = useRouter()
-  const [tab, setTab] = useState<SettingsTab>(
-    SETTINGS_TABS.some(t => t.id === initialTab) ? (initialTab as SettingsTab) : 'startpagina'
-  )
+  const [tab, setTab] = useState<SettingsTab>(() => {
+    const t = TAB_ALIASES[initialTab ?? ''] ?? initialTab
+    return SETTINGS_TABS.some(x => x.id === t) ? (t as SettingsTab) : 'portaal'
+  })
   function changeTab(next: SettingsTab) {
     setTab(next)
     // Tab in de URL zodat terugkeren/herladen op dezelfde tab uitkomt.
@@ -369,138 +380,144 @@ export default function PortaalInstellingenClient({ initialSettings, initialTab 
 
   const roleLabel = ROLE_LABEL[editingAccountRole]
 
-  function photoBlock(opts: {
-    title: string
-    hint: string
-    url: string
-    fallback: string
-    uploading: boolean
-    onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void
-    onReset: () => void
-  }) {
+  /** Knoppen om een foto te vervangen of terug te zetten. */
+  function photoButtons(opts: { url: string; fallback: string; uploading: boolean; onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void; onReset: () => void }) {
     return (
-      <div className="p-card p-set-photo">
-        <div className="p-set-photo-preview" style={{ backgroundImage: `url(${opts.url || opts.fallback})` }} />
-        <div className="p-set-photo-body">
-          <h3 className="p-section-title">{opts.title}</h3>
-          <p className="p-section-sub">{opts.hint}</p>
-          <div className="p-row" style={{ flexWrap: 'wrap' }}>
-            <label className={`p-btn p-btn--secondary p-btn--sm${opts.uploading ? ' is-disabled' : ''}`}>
-              <i className={opts.uploading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-upload'} />
-              {opts.uploading ? 'Bezig…' : 'Andere foto'}
-              <input type="file" accept="image/*" hidden disabled={opts.uploading} onChange={opts.onUpload} />
-            </label>
-            {opts.url && opts.url !== opts.fallback && (
-              <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={opts.onReset}>
-                <i className="fa-solid fa-rotate-left" /> Standaardfoto
-              </button>
-            )}
-          </div>
-        </div>
+      <div className="p-row" style={{ flexWrap: 'wrap' }}>
+        <label className={`p-btn p-btn--secondary p-btn--sm${opts.uploading ? ' is-disabled' : ''}`}>
+          <i className={opts.uploading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-upload'} />
+          {opts.uploading ? 'Bezig…' : 'Andere foto'}
+          <input type="file" accept="image/*" hidden disabled={opts.uploading} onChange={opts.onUpload} />
+        </label>
+        {opts.url && opts.url !== opts.fallback && (
+          <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={opts.onReset}>
+            <i className="fa-solid fa-rotate-left" /> Standaardfoto
+          </button>
+        )}
       </div>
     )
   }
 
+  function renderWebsiteField(f: WebsiteGegeven) {
+    return (
+      <label key={f.key} className={`p-field${f.key === 'contact_address' || f.key.endsWith('_url') ? ' p-field--wide' : ''}`}>
+        <span className="p-field-label">{f.label}</span>
+        <input
+          className="p-input"
+          type={f.type === 'number' ? 'number' : f.type ?? 'text'}
+          inputMode={f.type === 'number' ? 'decimal' : undefined}
+          min={f.type === 'number' ? 0 : undefined}
+          step={f.type === 'number' ? '0.01' : undefined}
+          value={siteData[f.key]}
+          placeholder={f.placeholder}
+          onChange={e => setSiteData(prev => ({ ...prev, [f.key]: e.target.value }))}
+        />
+      </label>
+    )
+  }
+
+  const previewTitle = activeTitleRoleTab === 'leiding' ? homeTitleLeiding : homeTitleGroepsleiding
+  const previewSubtitle = activeTitleRoleTab === 'leiding' ? homeSubtitleLeiding : homeSubtitleGroepsleiding
+
   return (
-    <div className="p-page p-page--narrow">
-      <div className="p-toolbar" style={{ justifyContent: 'space-between' }}>
-        <Tabs label="Instellingen" value={tab} onChange={changeTab} tabs={SETTINGS_TABS} />
-        <Link href="/portaal/webshop/instellingen" className="p-btn p-btn--ghost p-btn--sm">
-          <i className="fa-solid fa-store" /> Webshop-instellingen <i className="fa-solid fa-arrow-right" />
-        </Link>
-      </div>
+    <div className="p-page p-set">
+      <Tabs label="Instellingen" value={tab} onChange={changeTab} tabs={SETTINGS_TABS} />
 
-      {tab === 'startpagina' && (
-        <section className="p-card p-section">
-          <div className="p-section-head">
-            <div>
-              <h2 className="p-section-title">Welkomsttekst op het overzicht</h2>
-              <p className="p-section-sub">Leiding en groepsleiding zien elk hun eigen titel.</p>
+      {tab === 'portaal' && (
+        <>
+          {/* Overzicht: voorbeeld zoals het verschijnt + tekst per rol */}
+          <section className="p-card p-set-card">
+            <div className="p-set-card-head">
+              <h2 className="p-section-title">Overzicht</h2>
+              <Tabs
+                label="Voor wie"
+                value={activeTitleRoleTab}
+                onChange={setActiveTitleRoleTab}
+                tabs={[{ id: 'leiding', label: 'Leiding' }, { id: 'groepsleiding', label: 'Groepsleiding' }]}
+              />
             </div>
-            <Tabs
-              label="Voor wie"
-              value={activeTitleRoleTab}
-              onChange={setActiveTitleRoleTab}
-              tabs={[{ id: 'leiding', label: 'Leiding' }, { id: 'groepsleiding', label: 'Groepsleiding' }]}
-            />
-          </div>
-          {activeTitleRoleTab === 'leiding' ? (
-            <div className="p-form">
-              <label className="p-field">
-                <span className="p-field-label">Titel</span>
-                <input className="p-input" value={homeTitleLeiding} onChange={e => setHomeTitleLeiding(e.target.value)} />
-              </label>
-              <label className="p-field">
-                <span className="p-field-label">Ondertitel</span>
-                <textarea className="p-input" rows={2} value={homeSubtitleLeiding} onChange={e => setHomeSubtitleLeiding(e.target.value)} />
-              </label>
+            <div className="p-set-split">
+              <div className="p-set-preview" style={{ backgroundImage: `url(${homeLeidingFoto || DEFAULT_HOME_FOTO})` }}>
+                <div className="p-set-preview-text">
+                  <strong>{previewTitle || 'Titel'}</strong>
+                  {previewSubtitle && <span>{previewSubtitle}</span>}
+                  <em>Volgende activiteit · …</em>
+                </div>
+              </div>
+              <div className="p-form">
+                <label className="p-field">
+                  <span className="p-field-label">Begroeting</span>
+                  <input
+                    className="p-input"
+                    value={previewTitle}
+                    onChange={e => (activeTitleRoleTab === 'leiding' ? setHomeTitleLeiding : setHomeTitleGroepsleiding)(e.target.value)}
+                  />
+                </label>
+                <label className="p-field">
+                  <span className="p-field-label">Ondertitel</span>
+                  <textarea
+                    className="p-input"
+                    rows={2}
+                    value={previewSubtitle}
+                    onChange={e => (activeTitleRoleTab === 'leiding' ? setHomeSubtitleLeiding : setHomeSubtitleGroepsleiding)(e.target.value)}
+                  />
+                </label>
+                <div className="p-field">
+                  <span className="p-field-label">Foto (voor iedereen)</span>
+                  {photoButtons({
+                    url: homeLeidingFoto,
+                    fallback: DEFAULT_HOME_FOTO,
+                    uploading: uploadingHomeFoto,
+                    onUpload: handleHomeFotoUpload,
+                    onReset: () => setHomeLeidingFoto(DEFAULT_HOME_FOTO),
+                  })}
+                </div>
+              </div>
             </div>
-          ) : (
-            <div className="p-form">
-              <label className="p-field">
-                <span className="p-field-label">Titel</span>
-                <input className="p-input" value={homeTitleGroepsleiding} onChange={e => setHomeTitleGroepsleiding(e.target.value)} />
-              </label>
-              <label className="p-field">
-                <span className="p-field-label">Ondertitel</span>
-                <textarea className="p-input" rows={2} value={homeSubtitleGroepsleiding} onChange={e => setHomeSubtitleGroepsleiding(e.target.value)} />
-              </label>
-            </div>
-          )}
-        </section>
-      )}
+          </section>
 
-      {tab === 'fotos' && (
-        <div className="p-section">
-          {photoBlock({
-            title: 'Foto op het overzicht',
-            hint: 'Bovenaan de startpagina van het portaal.',
-            url: homeLeidingFoto,
-            fallback: DEFAULT_HOME_FOTO,
-            uploading: uploadingHomeFoto,
-            onUpload: handleHomeFotoUpload,
-            onReset: () => setHomeLeidingFoto(DEFAULT_HOME_FOTO),
-          })}
-          {photoBlock({
-            title: 'Foto op de loginpagina',
-            hint: 'Achtergrond van het aanmeldscherm.',
-            url: portalLoginFoto,
-            fallback: DEFAULT_LOGIN_FOTO,
-            uploading: uploadingLoginFoto,
-            onUpload: handleLoginFotoUpload,
-            onReset: () => setPortalLoginFoto(DEFAULT_LOGIN_FOTO),
-          })}
-        </div>
+          {/* Loginpagina */}
+          <section className="p-card p-set-card">
+            <div className="p-set-card-head">
+              <h2 className="p-section-title">Loginpagina</h2>
+            </div>
+            <div className="p-set-split">
+              <div className="p-set-preview p-set-preview--login" style={{ backgroundImage: `url(${portalLoginFoto || DEFAULT_LOGIN_FOTO})` }}>
+                <span className="p-set-preview-card" aria-hidden="true" />
+              </div>
+              <div className="p-form">
+                <div className="p-field">
+                  <span className="p-field-label">Achtergrondfoto</span>
+                  {photoButtons({
+                    url: portalLoginFoto,
+                    fallback: DEFAULT_LOGIN_FOTO,
+                    uploading: uploadingLoginFoto,
+                    onUpload: handleLoginFotoUpload,
+                    onReset: () => setPortalLoginFoto(DEFAULT_LOGIN_FOTO),
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+        </>
       )}
 
       {tab === 'website' && (
-        <section className="p-card p-section">
-          <div>
-            <h2 className="p-section-title">Gegevens op de publieke website</h2>
-            <p className="p-section-sub">
-              Contact, footer, inschrijven en verhuur halen deze gegevens hier op. IBAN en begunstigde staan bij de{' '}
-              <Link href="/portaal/webshop/instellingen">webshop-instellingen</Link>.
-            </p>
-          </div>
-          <div className="p-form p-form--2">
-            {WEBSITE_GEGEVENS.map(f => (
-              <label key={f.key} className="p-field">
-                <span className="p-field-label">{f.label}</span>
-                <input
-                  className="p-input"
-                  type={f.type === 'number' ? 'number' : f.type ?? 'text'}
-                  inputMode={f.type === 'number' ? 'decimal' : undefined}
-                  min={f.type === 'number' ? 0 : undefined}
-                  step={f.type === 'number' ? '0.01' : undefined}
-                  value={siteData[f.key]}
-                  placeholder={f.placeholder}
-                  onChange={e => setSiteData(prev => ({ ...prev, [f.key]: e.target.value }))}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
+        <>
+          {WEBSITE_GROEPEN.map(g => (
+            <section key={g.title} className="p-card p-set-card">
+              <div className="p-set-card-head">
+                <h2 className="p-section-title"><i className={g.icon} aria-hidden="true" /> {g.title}</h2>
+              </div>
+              <div className="p-form p-form--2">
+                {g.keys.map(k => renderWebsiteField(WEBSITE_GEGEVENS.find(f => f.key === k)!))}
+              </div>
+            </section>
+          ))}
+        </>
       )}
+
+      {tab === 'webshop' && <div className="p-set-embed">{webshopPanel}</div>}
 
       {tab === 'accounts' && (
         <section className="p-card p-section" id="accountbeheer">
@@ -569,7 +586,7 @@ export default function PortaalInstellingenClient({ initialSettings, initialTab 
         </section>
       )}
 
-      <SaveBar visible={settingsDirty} saving={saving} onSave={handleSavePortalSettings} onCancel={discardSettings} />
+      <SaveBar visible={settingsDirty && tab !== 'webshop'} saving={saving} onSave={handleSavePortalSettings} onCancel={discardSettings} />
       <PortaalToast toast={flashMessage} onClose={() => setFlashMessage(null)} />
     </div>
   )
