@@ -79,7 +79,7 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
           >
             <span className="p-sidebar-brand-logo">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/logo-finaal.png" alt="" width={38} height={32} />
+              <img src="/images/logo-finaal.png" alt="" width={52} height={43} />
             </span>
             <span className="p-sidebar-brand-text">Kriko-M</span>
           </Link>

@@ -184,18 +184,12 @@ body.portaal :is(button, input, select, textarea) {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 26px 20px 24px;
+  padding: 12px 20px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   flex-shrink: 0;
 }
-/* Logo op een crème rondje, zodat het bordeaux niet bijt met het donkerblauw. */
-.p-sidebar-brand-logo {
-  width: 56px; height: 56px; flex-shrink: 0; border-radius: 50%;
-  background: var(--color-accent, #FCF4D7);
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-.p-sidebar-brand-logo img { width: 38px; height: auto; object-fit: contain; }
+.p-sidebar-brand-logo { display: flex; flex-shrink: 0; }
+.p-sidebar-brand-logo img { width: 52px; height: auto; object-fit: contain; }
 .p-sidebar-brand a {
   display: flex;
   align-items: center;
