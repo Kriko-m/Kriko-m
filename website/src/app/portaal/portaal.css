@@ -1065,16 +1065,14 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
   flex-wrap: wrap;
   gap: 10px 16px;
   padding: 12px 16px;
-  background: var(--p-navy);
-  border-bottom: 1px solid var(--p-navy);
+  background: var(--p-navy-soft);
+  border-bottom: 1px solid var(--p-line);
   flex-shrink: 0;
 }
 .p-cal-head-nav { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .p-cal-head .p-cal-filters { flex: 1 1 100%; justify-content: flex-start; }
 .p-cal-head-title i { margin-right: 10px; font-size: 0.95em; opacity: 0.9; }
-/* Navigatieknoppen: doorschijnend op het blauw, ronde pijlen en een pil voor Vandaag. */
-.p-cal-head .p-btn--secondary { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.35); color: #FFFFFF; }
-.p-cal-head .p-btn--secondary:hover { background: rgba(255, 255, 255, 0.26); border-color: rgba(255, 255, 255, 0.6); }
+/* Navigatieknoppen: ronde pijlen en een pil voor Vandaag. */
 .p-cal-head .p-btn--icon { border-radius: 50%; }
 .p-cal-head .p-btn--sm:not(.p-btn--icon) { border-radius: 999px; padding-inline: 16px; }
 .p-cal-head .p-cal-filters { gap: 4px; }
@@ -1089,7 +1087,7 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
   font-family: var(--font-heading, Nunito, sans-serif);
   font-size: 1.2rem;
   font-weight: 900;
-  color: #FFFFFF;
+  color: var(--p-navy);
 }
 .p-cal-weekdays {
   flex-shrink: 0;
@@ -1865,3 +1863,32 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 .p-ev-modal-item { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: 8px; }
 .p-ev-modal-item .p-input { text-align: center; }
 .p-ev-modal-total { font-weight: 800; color: var(--p-text); font-variant-numeric: tabular-nums; margin-right: 6px; }
+
+/* Evenementen: klikbare kaart in het overzicht + pagina per evenement */
+.p-ev-card--link { color: inherit; text-decoration: none; transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; }
+.p-ev-card--link:hover { border-color: var(--p-line-strong); box-shadow: var(--p-shadow), 0 6px 18px rgba(22, 37, 68, 0.08); transform: translateY(-1px); }
+.p-ev-card--link:focus-visible { outline: 2px solid var(--p-navy); outline-offset: 2px; }
+.p-ev-chevron { color: var(--p-muted); align-self: center; }
+.p-ev-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 12px; border-top: 1px solid var(--p-line); font-size: 0.88rem; }
+.p-ev-summary-form { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.p-ev-summary-count { margin-left: auto; color: var(--p-muted); white-space: nowrap; }
+.p-ev-summary-count strong { color: var(--p-text); }
+
+.p-evd-head { display: flex; gap: 16px; align-items: center; padding: 16px 18px; }
+.p-evd-thumb { width: 132px; height: 72px; font-size: 1.6rem; }
+@media (max-width: 599px) { .p-evd-thumb { width: 84px; height: 56px; font-size: 1.3rem; } }
+.p-evd-title { margin: 0; font-size: 1.35rem; font-weight: 800; color: var(--p-text); line-height: 1.2; overflow-wrap: anywhere; }
+.p-evd-forms { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.p-evd-forms .p-chips { flex: 1 1 auto; min-width: 0; }
+.p-evd-banner {
+  display: grid;
+  place-items: center;
+  min-height: 110px;
+  max-width: 560px;
+  aspect-ratio: 8 / 3;
+  border-radius: var(--p-r);
+  border: 1px dashed var(--p-line-strong);
+  background: #FAFBFD;
+  overflow: hidden;
+}
+.p-evd-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
