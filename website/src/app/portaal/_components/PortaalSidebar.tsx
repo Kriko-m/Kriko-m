@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase-browser'
-import { navFor, isActive, roleLabel } from './portaalNav'
+import { navFor, isActive, roleLabel, settingsFor } from './portaalNav'
 import { useEscapeKey } from './ui'
 
 interface Props {
@@ -25,9 +25,10 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
   const [menuOpen, setMenuOpen] = useState(false)
   const navRef = useRef<HTMLElement>(null)
   const isWebshop = role === 'webshop'
-  const isGroepsleiding = role === 'groepsleiding' || role === 'admin'
   const label = roleLabel(role)
   const sections = navFor(role)
+  const settings = settingsFor(role)
+  const settingsActive = settings ? isActive(settings, pathname) : false
 
   const onCloseRef = useRef(onCloseMobile)
   useEffect(() => { onCloseRef.current = onCloseMobile })
@@ -71,9 +72,13 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
 
       <aside className={`p-sidebar${mobileOpen ? ' is-open' : ''}`} aria-label="Portaalmenu">
         <div className="p-sidebar-brand">
-          <Link href={isWebshop ? '/portaal/webshop/bestellingen' : '/portaal/home'} title="Naar het overzicht">
+          <Link
+            href={isWebshop ? '/portaal/webshop/bestellingen' : '/portaal/home'}
+            title="Naar het overzicht"
+            aria-current={pathname === '/portaal/home' ? 'page' : undefined}
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/logo-finaal.png" alt="" width={36} height={36} />
+            <img src="/images/logo-finaal.png" alt="" width={40} height={33} />
             <span className="p-sidebar-brand-text">Leidingsportaal</span>
           </Link>
           <button type="button" className="p-sidebar-close" onClick={onCloseMobile} aria-label="Menu sluiten">
@@ -98,7 +103,6 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
                   >
                     <i className={item.icon} aria-hidden="true" />
                     <span>{item.label}</span>
-                    {item.external && <i className="fa-solid fa-arrow-up-right-from-square p-sidebar-ext" aria-hidden="true" />}
                     {item.badge === 'openOrders' && openOrders > 0 && (
                       <span className="p-sidebar-badge" title={`${openOrders} open bestellingen`}>{openOrders}</span>
                     )}
@@ -112,20 +116,6 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
         <div className="p-sidebar-foot">
           {menuOpen && (
             <div className="p-menu p-sidebar-menu" role="menu" style={{ position: 'absolute' }}>
-              <div className="p-menu-head">
-                <small>Ingelogd als</small>
-                <strong>{label}</strong>
-              </div>
-              <div className="p-menu-sep" />
-              {isGroepsleiding && (
-                <Link href="/portaal/instellingen?tab=accounts" className="p-menu-item" role="menuitem">
-                  <i className="fa-solid fa-key" /> Accounts en wachtwoorden
-                </Link>
-              )}
-              <Link href="/" className="p-menu-item" role="menuitem">
-                <i className="fa-solid fa-globe" /> Naar de publieke website
-              </Link>
-              <div className="p-menu-sep" />
               <button type="button" className="p-menu-item p-menu-item--danger" role="menuitem" onClick={handleLogout}>
                 <i className="fa-solid fa-right-from-bracket" /> Uitloggen
               </button>
@@ -138,15 +128,24 @@ export default function PortaalSidebar({ naam, role = '', openOrders = 0, mobile
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen(o => !o)}
+            title={displayName ? `Ingelogd als ${label} (${displayName})` : `Ingelogd als ${label}`}
           >
-            <i className="fa-solid fa-circle-user" style={{ fontSize: '1.4rem', opacity: 0.9 }} aria-hidden="true" />
-            <span className="p-sidebar-profile-text">
-              <small>Ingelogd als</small>
-              <strong>{label}{displayName ? ` · ${displayName}` : ''}</strong>
-            </span>
+            <strong>{label}</strong>
+            <i className="fa-solid fa-chevron-up p-sidebar-profile-caret" aria-hidden="true" />
           </button>
+          {settings && (
+            <Link
+              href={settings.href}
+              className={`p-sidebar-iconbtn${settingsActive ? ' is-active' : ''}`}
+              title="Instellingen"
+              aria-label="Instellingen"
+              aria-current={settingsActive ? 'page' : undefined}
+            >
+              <i className="fa-solid fa-gear" />
+            </Link>
+          )}
           <Link href="/" className="p-sidebar-iconbtn" title="Naar de publieke website" aria-label="Naar de publieke website">
-            <i className="fa-solid fa-arrow-up-right-from-square" />
+            <i className="fa-solid fa-house-chimney" />
           </Link>
         </div>
       </aside>
