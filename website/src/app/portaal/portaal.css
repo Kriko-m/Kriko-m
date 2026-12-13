@@ -1762,27 +1762,7 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 }
 
 /* Inschrijvingen */
-.p-ev-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.p-ev-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px 16px;
-  background: var(--p-surface);
-  border: 1px solid var(--p-line);
-  border-radius: var(--p-r);
-  box-shadow: var(--p-shadow);
-  min-width: 0;
-}
-.p-ev-stat strong { font-size: 1.5rem; font-weight: 800; color: var(--p-text); font-variant-numeric: tabular-nums; }
-.p-ev-stat strong.is-ok { color: var(--p-success); }
-.p-ev-stat strong.is-warn { color: var(--p-warning); }
-.p-ev-stat--wide { grid-column: 1 / -1; }
-.p-ev-counts { display: flex; flex-wrap: wrap; gap: 10px 26px; }
-.p-ev-count-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
-.p-ev-count-section { font-size: 0.78rem; font-weight: 700; color: var(--p-muted); }
-.p-ev-count { font-size: 0.95rem; white-space: nowrap; }
-.p-ev-count strong { font-size: 1.1rem; }
+
 .p-ev-select { width: auto; max-width: 100%; }
 .p-ev-table-wrap { max-height: 70vh; overflow: auto; }
 .p-ev-table th { position: sticky; top: 0; z-index: 1; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
@@ -2182,3 +2162,26 @@ textarea.p-evf-block-desc { min-height: 0; resize: vertical; font-size: 0.92rem;
   .p-evf-jetons { margin-left: 0; }
   .p-evf-sep { display: none; }
 }
+
+/* --- Evenementen: overzicht boven de inschrijvingen ------------------------ */
+.p-evr-sum { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px; }
+.p-evr-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; }
+.p-evr-big { margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--p-text-2); }
+.p-evr-big strong { font-family: var(--font-nunito), sans-serif; font-size: 2rem; font-weight: 800; color: var(--p-text); font-variant-numeric: tabular-nums; }
+.p-evr-dot { margin: 0 6px; color: var(--p-line-strong); }
+.p-evr-small { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; font-size: 0.86rem; color: var(--p-muted); }
+.p-evr-small strong { color: var(--p-text); font-variant-numeric: tabular-nums; }
+.p-evr-small strong.is-ok { color: var(--p-success); }
+.p-evr-small strong.is-warn { color: var(--p-warning); }
+.p-evr-blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); align-items: start; gap: 12px; }
+.p-evr-block { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--p-line); border-radius: var(--p-r); background: var(--p-surface-2); }
+.p-evr-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-weight: 700; color: var(--p-text); }
+.p-evr-block-head strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.p-evr-rows { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.p-evr-rows li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(40px, 0.8fr) 2.5em; align-items: center; gap: 10px; font-size: 0.9rem; }
+.p-evr-rows li strong { text-align: right; font-variant-numeric: tabular-nums; }
+.p-evr-rows li.is-zero { color: var(--p-muted); }
+.p-evr-rows li.is-zero strong { font-weight: 500; }
+.p-evr-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-evr-bar { height: 6px; border-radius: 999px; background: var(--p-line); overflow: hidden; }
+.p-evr-bar > span { display: block; width: var(--w, 0%); height: 100%; border-radius: inherit; background: var(--p-navy-2); }

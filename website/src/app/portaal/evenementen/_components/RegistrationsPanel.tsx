@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
 import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs, TopbarActions } from '../../_components/ui'
@@ -12,6 +12,7 @@ import {
   PAYMENT_CHOICE_LABEL,
   REGISTRATION_STATUS_LABEL,
   buildRegistration,
+  formHasPrices,
   isChoice,
   valuesOf,
   type EventForm,
@@ -58,11 +59,13 @@ function draftOf(form: EventForm, r: EventRegistration): Draft {
   }
 }
 
-function statusBadge(r: EventRegistration) {
+function statusBadge(r: EventRegistration, priced: boolean) {
   if (r.status === 'betaald') return <span className="p-badge p-badge--success">Betaald{r.paid_via ? ` · ${PAID_VIA_LABEL[r.paid_via]}` : ''}</span>
   if (r.status === 'geannuleerd') return <span className="p-badge p-badge--neutral">Geannuleerd</span>
-  return <span className="p-badge p-badge--warning">Niet betaald</span>
+  return priced ? <span className="p-badge p-badge--warning">Niet betaald</span> : <span className="p-badge p-badge--info">Ingeschreven</span>
 }
+
+const plural = (n: number, one: string, more: string) => (n === 1 ? one : more)
 
 function normalize(s: string) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -85,6 +88,9 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
 
   const columns = useMemo(() => answerColumns(form, regs), [form, regs])
   const active = useMemo(() => regs.filter(r => r.status !== 'geannuleerd'), [regs])
+  /** Zonder prijzen gaat het niet over betalen: geen bedragen, betaalfilters of betaalstatus. */
+  const priced = formHasPrices(form) || regs.some(r => r.total > 0)
+  const anyJetons = regs.some(r => r.jetons > 0)
 
   /* ── Aantallen bovenaan ──────────────────────────────────────────── */
   const stats = useMemo(() => {
@@ -97,11 +103,20 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     return { count: active.length, total, paid, open: total - paid, jetons, people, perItem }
   }, [active])
 
-  /** Aantal per optie, per keuzeblok (in de volgorde van het formulier). */
-  const itemGroups = useMemo(() => form.blocks
-    .filter(b => isChoice(b.type))
-    .map(b => ({ section: b.title, items: b.options.map(o => ({ id: o.id, name: o.label, qty: stats.perItem.get(o.id) ?? 0 })) }))
-    .filter(g => g.items.some(i => i.qty > 0)), [form, stats])
+  const countsPeople = form.blocks.some(b => b.counts_people) || stats.people > 0
+
+  /** Aantallen per blok, in de volgorde van het formulier: keuzeblokken per optie, Aantal-blokken als één getal. */
+  const blockCounts = useMemo(() => form.blocks.flatMap(b => {
+    if (isChoice(b.type)) {
+      const rows = b.options.map(o => ({ id: o.id, label: o.label || 'Naamloze optie', qty: stats.perItem.get(o.id) ?? 0 }))
+      return [{ id: b.id, title: b.title || 'Naamloos blok', rows, total: rows.reduce((sum, r) => sum + r.qty, 0) }]
+    }
+    if (b.type === 'getal') {
+      const total = active.reduce((sum, r) => sum + (Number(r.answers.find(a => a.id === b.id)?.value) || 0), 0)
+      return [{ id: b.id, title: b.title || 'Aantal', rows: [], total }]
+    }
+    return []
+  }), [form, stats, active])
 
   /* ── Filteren en sorteren ────────────────────────────────────────── */
   const visible = useMemo(() => {
@@ -211,28 +226,50 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
   }
 
   /* ── Weergave ────────────────────────────────────────────────────── */
-  function renderStats() {
+  function renderSummary() {
+    const cancelled = regs.length - active.length
     return (
-      <section className="p-ev-stats">
-        <div className="p-ev-stat"><span className="p-label">Inschrijvingen</span><strong>{stats.count}</strong></div>
-        {stats.people > 0 && <div className="p-ev-stat"><span className="p-label">Personen</span><strong>{stats.people}</strong></div>}
-        <div className="p-ev-stat"><span className="p-label">Totaal</span><strong>{formatPrice(stats.total)}</strong></div>
-        <div className="p-ev-stat"><span className="p-label">Betaald</span><strong className="is-ok">{formatPrice(stats.paid)}</strong></div>
-        <div className="p-ev-stat"><span className="p-label">Nog open</span><strong className={stats.open > 0 ? 'is-warn' : ''}>{formatPrice(stats.open)}</strong></div>
-        {stats.jetons > 0 && <div className="p-ev-stat"><span className="p-label">Jetons</span><strong>{stats.jetons}</strong></div>}
-        {itemGroups.length > 0 && (
-          <div className="p-ev-stat p-ev-stat--wide">
-            <span className="p-label">Aantallen (zonder geannuleerde)</span>
-            <div className="p-ev-counts">
-              {itemGroups.map(g => (
-                <div key={g.section} className="p-ev-count-group">
-                  {g.section && <span className="p-ev-count-section">{g.section}</span>}
-                  {g.items.filter(i => i.qty > 0).map(i => (
-                    <span key={i.id} className="p-ev-count"><strong>{i.qty}</strong> {i.name}</span>
-                  ))}
+      <section className="p-card p-evr-sum" aria-label="Overzicht">
+        <div className="p-evr-head">
+          <p className="p-evr-big">
+            <strong>{stats.count}</strong> {plural(stats.count, 'inschrijving', 'inschrijvingen')}
+            {countsPeople && <> <span className="p-evr-dot" aria-hidden="true">&middot;</span> <strong>{stats.people}</strong> {plural(stats.people, 'persoon', 'personen')}</>}
+          </p>
+          {(priced || anyJetons || cancelled > 0) && (
+            <p className="p-evr-small">
+              {priced && (
+                <>
+                  <span>Totaal <strong>{formatPrice(stats.total)}</strong></span>
+                  <span>Betaald <strong className="is-ok">{formatPrice(stats.paid)}</strong></span>
+                  <span>Nog open <strong className={stats.open > 0 ? 'is-warn' : ''}>{formatPrice(stats.open)}</strong></span>
+                </>
+              )}
+              {anyJetons && <span><strong>{stats.jetons}</strong> {plural(stats.jetons, 'jeton', 'jetons')}</span>}
+              {cancelled > 0 && <span className="p-muted">zonder {cancelled} {plural(cancelled, 'geannuleerde', 'geannuleerde')}</span>}
+            </p>
+          )}
+        </div>
+        {blockCounts.length > 0 && (
+          <div className="p-evr-blocks">
+            {blockCounts.map(b => {
+              const max = Math.max(1, ...b.rows.map(r => r.qty))
+              return (
+                <div key={b.id} className="p-evr-block">
+                  <div className="p-evr-block-head"><span>{b.title}</span><strong>{b.total}</strong></div>
+                  {b.rows.length > 0 && (
+                    <ul className="p-evr-rows">
+                      {b.rows.map(r => (
+                        <li key={r.id} className={r.qty === 0 ? 'is-zero' : undefined}>
+                          <span className="p-evr-label" title={r.label}>{r.label}</span>
+                          <span className="p-evr-bar" aria-hidden="true"><span style={{ '--w': `${(r.qty / max) * 100}%` } as CSSProperties} /></span>
+                          <strong>{r.qty}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-              ))}
-            </div>
+              )
+            })}
           </div>
         )}
       </section>
@@ -242,19 +279,19 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
   function renderStatusCell(r: EventRegistration) {
     return (
       <PopoverMenu
-        trigger={statusBadge(r)}
+        trigger={statusBadge(r, priced)}
         buttonClassName="p-ev-status-btn"
         label="Status wijzigen"
       >
         {close => (
           <>
-            {(['overschrijving', 'cash', 'payconiq'] as PaidVia[]).map(v => (
+            {priced && (['overschrijving', 'cash', 'payconiq'] as PaidVia[]).map(v => (
               <button key={v} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); quickStatus(r, 'betaald', v) }}>
                 <i className="fa-solid fa-check" /> Betaald ({PAID_VIA_LABEL[v]})
               </button>
             ))}
             <button type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); quickStatus(r, 'open') }}>
-              <i className="fa-regular fa-clock" /> Niet betaald
+              <i className={priced ? 'fa-regular fa-clock' : 'fa-solid fa-check'} /> {priced ? 'Niet betaald' : 'Ingeschreven'}
             </button>
             <div className="p-menu-sep" />
             <button type="button" role="menuitem" className="p-menu-item p-menu-item--danger" onClick={() => { close(); quickStatus(r, 'geannuleerd') }}>
@@ -282,9 +319,9 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
                 <th>Nr</th>
                 <th>Naam</th>
                 {columns.map(c => <th key={c.key} className={c.kind === 'qty' ? 'is-center' : undefined} title={c.label}>{c.label}</th>)}
-                <th className="is-num">Jetons</th>
-                <th className="is-num">Totaal</th>
-                <th>Betaling</th>
+                {anyJetons && <th className="is-num">Jetons</th>}
+                {priced && <th className="is-num">Totaal</th>}
+                {priced && <th>Betaling</th>}
                 <th>Status</th>
                 <th aria-label="Notitie" />
               </tr>
@@ -299,9 +336,9 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
                     if (c.kind === 'qty') return <td key={c.key} className="is-center">{Number(v) > 0 ? <strong>{v}</strong> : <span className="p-ev-zero">&middot;</span>}</td>
                     return <td key={c.key} className="p-ev-answer" title={String(v)}>{v}</td>
                   })}
-                  <td className="is-num">{r.jetons || ''}</td>
-                  <td className="is-num"><strong>{formatPrice(r.total)}</strong></td>
-                  <td>{PAYMENT_CHOICE_LABEL[r.payment_choice]}</td>
+                  {anyJetons && <td className="is-num">{r.jetons || ''}</td>}
+                  {priced && <td className="is-num"><strong>{formatPrice(r.total)}</strong></td>}
+                  {priced && <td>{PAYMENT_CHOICE_LABEL[r.payment_choice]}</td>}
                   <td onClick={e => e.stopPropagation()}>{renderStatusCell(r)}</td>
                   <td>{r.note && <i className="fa-regular fa-note-sticky" title={r.note} />}</td>
                 </tr>
@@ -324,7 +361,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
 
     return (
       <PortaalModal
-        title={existing ? `Inschrijving ${existing.reference}` : 'Inschrijving manueel toevoegen'}
+        title={existing ? `Inschrijving ${existing.reference}` : 'Inschrijving toevoegen'}
         size="lg"
         onClose={() => setDraft(null)}
         footer={
@@ -335,7 +372,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
               </button>
             )}
             <span className="p-modal-foot-spacer" />
-            <span className="p-ev-modal-total">{formatPrice(total)}{jetons > 0 ? ` · ${jetons} ${jetons === 1 ? 'jeton' : 'jetons'}` : ''}</span>
+            {(priced || jetons > 0) && <span className="p-ev-modal-total">{priced ? formatPrice(total) : ''}{priced && jetons > 0 ? ' · ' : ''}{jetons > 0 ? `${jetons} ${plural(jetons, 'jeton', 'jetons')}` : ''}</span>}
             <button type="button" className="p-btn p-btn--ghost" onClick={() => setDraft(null)}>Annuleren</button>
             <button type="button" className="p-btn p-btn--primary" onClick={saveDraft} disabled={saving}>{saving ? 'Bezig…' : 'Opslaan'}</button>
           </>
@@ -343,50 +380,69 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
       >
         <div className="p-form">
           {modalError && <div className="p-alert p-alert--danger" role="alert"><i className="fa-solid fa-circle-exclamation" /><span>{modalError}</span></div>}
-          {existing && (
+          {existing ? (
             <p className="p-field-hint">
-              {existing.source === 'manueel' ? 'Manueel toegevoegd' : 'Online ingeschreven'} op {new Date(existing.created_at).toLocaleString('nl-BE', { dateStyle: 'medium', timeStyle: 'short' })}.
-              {' '}Het totaal wordt opnieuw berekend met de prijzen van het huidige formulier.
+              {existing.source === 'manueel' ? 'Manueel toegevoegd' : 'Online ingeschreven'} op {new Date(existing.created_at).toLocaleString('nl-BE', { dateStyle: 'medium', timeStyle: 'short' })}
+              {priced && ' · het totaal volgt de huidige prijzen'}
             </p>
+          ) : (
+            <p className="p-field-hint"><i className="fa-regular fa-envelope" /> Er wordt geen bevestigingsmail gestuurd.</p>
           )}
           <div className="p-form-row">
             <label className="p-field"><span className="p-field-label">Voornaam *</span><input className="p-input" value={draft.voornaam} maxLength={80} onChange={e => setD({ voornaam: e.target.value })} /></label>
             <label className="p-field"><span className="p-field-label">Naam *</span><input className="p-input" value={draft.naam} maxLength={80} onChange={e => setD({ naam: e.target.value })} /></label>
-            <label className="p-field"><span className="p-field-label">E-mailadres</span><input className="p-input" type="email" value={draft.email} maxLength={160} onChange={e => setD({ email: e.target.value })} /></label>
+            <label className="p-field"><span className="p-field-label">E-mailadres</span><input className="p-input" type="email" value={draft.email} maxLength={160} placeholder="Optioneel" onChange={e => setD({ email: e.target.value })} /></label>
           </div>
 
           <div className="ev-form ev-gf ev-gf--embed">
             <FormBlockFields blocks={form.blocks} values={draft.values} onChange={setValue} />
           </div>
 
-          <div className="p-form-row">
-            <label className="p-field">
-              <span className="p-field-label">Betaalkeuze</span>
-              <select className="p-input" value={draft.payment_choice} onChange={e => setD({ payment_choice: e.target.value === 'overschrijving' ? 'overschrijving' : 'ter_plaatse' })}>
-                <option value="overschrijving">Overschrijving</option>
-                <option value="ter_plaatse">Aan de kassa</option>
-              </select>
-            </label>
+          {priced ? (
+            <div className="p-form-row">
+              <label className="p-field">
+                <span className="p-field-label">Betaalkeuze</span>
+                <select className="p-input" value={draft.payment_choice} onChange={e => setD({ payment_choice: e.target.value === 'overschrijving' ? 'overschrijving' : 'ter_plaatse' })}>
+                  <option value="overschrijving">Overschrijving</option>
+                  <option value="ter_plaatse">Aan de kassa</option>
+                </select>
+              </label>
+              <label className="p-field">
+                <span className="p-field-label">Status</span>
+                <select
+                  className="p-input"
+                  value={draft.status}
+                  onChange={e => {
+                    const status = e.target.value as RegistrationStatus
+                    setD({ status, paid_via: status === 'betaald' && !draft.paid_via ? (draft.payment_choice === 'overschrijving' ? 'overschrijving' : 'cash') : draft.paid_via })
+                  }}
+                >
+                  <option value="open">Niet betaald</option>
+                  <option value="betaald">Betaald</option>
+                  {existing && <option value="geannuleerd">Geannuleerd</option>}
+                </select>
+              </label>
+              {draft.status === 'betaald' && (
+                <label className="p-field">
+                  <span className="p-field-label">Betaald via</span>
+                  <select className="p-input" value={draft.paid_via} onChange={e => setD({ paid_via: e.target.value as PaidVia | '' })}>
+                    <option value="">Onbekend</option>
+                    <option value="overschrijving">Overschrijving</option>
+                    <option value="cash">Cash</option>
+                    <option value="payconiq">Payconiq</option>
+                  </select>
+                </label>
+              )}
+            </div>
+          ) : existing && (
             <label className="p-field">
               <span className="p-field-label">Status</span>
-              <select className="p-input" value={draft.status} onChange={e => setD({ status: e.target.value as RegistrationStatus })}>
-                <option value="open">Niet betaald</option>
-                <option value="betaald">Betaald</option>
+              <select className="p-input" value={draft.status === 'geannuleerd' ? 'geannuleerd' : 'open'} onChange={e => setD({ status: e.target.value === 'geannuleerd' ? 'geannuleerd' : 'open', paid_via: '' })}>
+                <option value="open">Ingeschreven</option>
                 <option value="geannuleerd">Geannuleerd</option>
               </select>
             </label>
-            {draft.status === 'betaald' && (
-              <label className="p-field">
-                <span className="p-field-label">Betaald via</span>
-                <select className="p-input" value={draft.paid_via} onChange={e => setD({ paid_via: e.target.value as PaidVia | '' })}>
-                  <option value="">Onbekend</option>
-                  <option value="overschrijving">Overschrijving</option>
-                  <option value="cash">Cash</option>
-                  <option value="payconiq">Payconiq</option>
-                </select>
-              </label>
-            )}
-          </div>
+          )}
           <label className="p-field">
             <span className="p-field-label">Interne notitie</span>
             <textarea className="p-input" rows={2} maxLength={1000} value={draft.note} onChange={e => setD({ note: e.target.value })} placeholder="Enkel zichtbaar in het portaal" />
@@ -420,7 +476,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
         </button>
       </TopbarActions>
 
-      {renderStats()}
+      {renderSummary()}
 
       <section className="p-section">
         <div className="p-toolbar">
@@ -432,18 +488,23 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
             value={statusFilter}
             onChange={setStatusFilter}
             label="Status"
-            tabs={[
+            tabs={priced ? [
               { id: 'alle', label: 'Alle', count: statusCounts.alle },
               { id: 'open', label: 'Niet betaald', count: statusCounts.open },
               { id: 'betaald', label: 'Betaald', count: statusCounts.betaald },
               { id: 'geannuleerd', label: 'Geannuleerd', count: statusCounts.geannuleerd },
+            ] : [
+              { id: 'alle', label: 'Alle', count: statusCounts.alle },
+              { id: 'geannuleerd', label: 'Geannuleerd', count: statusCounts.geannuleerd },
             ]}
           />
-          <select className="p-input p-ev-select" value={payFilter} onChange={e => setPayFilter(e.target.value as PayFilter)} aria-label="Betaalkeuze">
-            <option value="alle">Alle betaalkeuzes</option>
-            <option value="overschrijving">Overschrijving</option>
-            <option value="ter_plaatse">Aan de kassa</option>
-          </select>
+          {priced && form.allow_pay_on_site && (
+            <select className="p-input p-ev-select" value={payFilter} onChange={e => setPayFilter(e.target.value as PayFilter)} aria-label="Betaalkeuze">
+              <option value="alle">Alle betaalkeuzes</option>
+              <option value="overschrijving">Overschrijving</option>
+              <option value="ter_plaatse">Aan de kassa</option>
+            </select>
+          )}
           <select className="p-input p-ev-select" value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="Sorteren">
             <option value="naam">Op naam</option>
             <option value="nummer">Op nummer</option>
