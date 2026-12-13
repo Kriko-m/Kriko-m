@@ -143,7 +143,8 @@ The API guard must match this table; hiding a button in the UI is not enough.
   the event `description` is the **short teaser for the kalender** (Info), the form `intro` is the **long uitleg on
   the inschrijfpagina** (menu, planning, thema). Switching tab or form with unsaved changes asks first.
 - Form = a header (title + intro) and **blocks** (`event_forms.blocks`, Google Forms style), one model for choices
-  and questions. Block types: `meerkeuze`, `selectie` (checkboxes, optional `quantities` = a number per option),
+  and questions. Block types: `meerkeuze`, `selectie` (checkboxes; with `quantities` a number per option, shown in the builder as
+  its own type "Aantal per optie", e.g. Eten),
   `keuzelijst`, `getal`, `kort`, `lang`, `telefoon`, `email`, `datum`, `tekst` (text only; with a price it is a fixed
   line, e.g. Kubb inschrijfgeld per team). Price per block: `geen`, `per_optie` (price + jetons per option) or
   `zelfde` (one price/jetons). `counts_people` (choice/getal blocks) adds the chosen amounts to

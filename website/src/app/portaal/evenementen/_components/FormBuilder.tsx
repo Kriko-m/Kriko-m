@@ -40,12 +40,26 @@ interface Props {
   onDeleted: () => void
 }
 
+/**
+ * Soorten blokken zoals de bouwer ze toont. "Aantal per optie" is een eigen soort voor de gebruiker,
+ * maar in de data een selectieblok met quantities aan (bv. Eten: 2x stoofvlees, 1x vegi).
+ */
+type UiType = BlockType | 'aantallen'
+const UI_TYPES: UiType[] = BLOCK_TYPES.flatMap(t => (t === 'selectie' ? [t, 'aantallen' as const] : [t]))
+const uiLabel = (t: UiType) => (t === 'aantallen' ? 'Aantal per optie' : BLOCK_TYPE_LABEL[t])
+const uiIcon = (t: UiType) => (t === 'aantallen' ? 'fa-solid fa-list-ol' : BLOCK_TYPE_ICON[t])
+const uiTypeOf = (b: FormBlock): UiType => (b.type === 'selectie' && b.quantities ? 'aantallen' : b.type)
+function newUiBlock(t: UiType): FormBlock {
+  return t === 'aantallen' ? { ...newBlock('selectie'), quantities: true, price_mode: 'per_optie' } : newBlock(t)
+}
+
 /** Veelgebruikte blokken met één klik (BBQ, Bidongfeesten, Kubb-toernooi). */
-const PRESETS: { label: string; block: Partial<FormBlock> & { type: BlockType } }[] = [
-  { label: 'Opmerkingen (allergieën, …)', block: { type: 'lang', title: 'Opmerkingen (allergieën, halal, vegan, …)' } },
-  { label: 'Gsm-nummer', block: { type: 'telefoon', title: 'Gsm-nummer', required: true } },
-  { label: 'Teamnaam', block: { type: 'kort', title: 'Teamnaam', required: true } },
-  { label: 'Aan tafel bij', block: { type: 'kort', title: 'Bij welke familie wil je graag aan tafel?' } },
+const PRESETS: { label: string; type: UiType; block: Partial<FormBlock> }[] = [
+  { label: 'Eten (aantal per gerecht)', type: 'aantallen', block: { title: 'Eten', counts_people: true } },
+  { label: 'Opmerkingen (allergieën, …)', type: 'lang', block: { title: 'Opmerkingen (allergieën, halal, vegan, …)' } },
+  { label: 'Gsm-nummer', type: 'telefoon', block: { title: 'Gsm-nummer', required: true } },
+  { label: 'Teamnaam', type: 'kort', block: { title: 'Teamnaam', required: true } },
+  { label: 'Aan tafel bij', type: 'kort', block: { title: 'Bij welke familie wil je graag aan tafel?' } },
 ]
 
 const STATUS_HINT: Record<FormStatus, string> = {
@@ -108,14 +122,15 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     const copy: FormBlock = { ...b, id: newId('blok'), options: b.options.map(o => ({ ...o, id: newId('opt') })) }
     setForm(f => ({ ...f, blocks: [...f.blocks.slice(0, index + 1), copy, ...f.blocks.slice(index + 1)] }))
   }
-  function setType(index: number, type: BlockType) {
+  function setType(index: number, ui: UiType) {
     const b = form.blocks[index]
+    const type: BlockType = ui === 'aantallen' ? 'selectie' : ui
     const keepOptions = isChoice(type) && b.options.length > 0
     setBlock(index, {
       type,
       options: isChoice(type) ? (keepOptions ? b.options : [newOption(), newOption()]) : [],
       price_mode: priceModesFor(type).includes(b.price_mode) ? b.price_mode : 'geen',
-      quantities: type === 'selectie' ? b.quantities : false,
+      quantities: ui === 'aantallen',
       counts_people: canCountPeople(type) ? b.counts_people : false,
       required: type === 'tekst' ? false : b.required,
     })
@@ -255,7 +270,9 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     const marker = block.type === 'meerkeuze' ? 'fa-regular fa-circle' : block.type === 'selectie' ? 'fa-regular fa-square' : null
     return (
       <div key={option.id} className="p-evf-opt">
-        {marker ? <i className={`${marker} p-evf-opt-mark`} aria-hidden="true" /> : <span className="p-evf-opt-mark p-evf-opt-nr">{oi + 1}.</span>}
+        {block.quantities
+          ? <span className="p-evf-opt-mark p-evf-opt-nr" aria-hidden="true">&times;</span>
+          : marker ? <i className={`${marker} p-evf-opt-mark`} aria-hidden="true" /> : <span className="p-evf-opt-mark p-evf-opt-nr">{oi + 1}.</span>}
         <input className="p-input p-evf-opt-label" value={option.label} maxLength={80} placeholder={`Optie ${oi + 1}`} aria-label={`Optie ${oi + 1}`} onChange={e => setOption(bi, oi, { label: e.target.value })} />
         {block.price_mode === 'per_optie' && (
           <>
@@ -316,12 +333,6 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
               </label>
             </>
           )}
-          {block.type === 'selectie' && (
-            <label className="p-check p-evf-check">
-              <input type="checkbox" checked={block.quantities} onChange={e => setBlock(bi, { quantities: e.target.checked })} />
-              Aantal per optie
-            </label>
-          )}
           {canCountPeople(block.type) && (
             <label className="p-check p-evf-check" title="De gekozen aantallen tellen mee als personen in het overzicht">
               <input type="checkbox" checked={block.counts_people} onChange={e => setBlock(bi, { counts_people: e.target.checked })} />
@@ -363,9 +374,9 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
             aria-label="Titel van het blok"
           />
           <div className="p-evf-type">
-            <i className={BLOCK_TYPE_ICON[block.type]} aria-hidden="true" />
-            <select className="p-input" value={block.type} onChange={e => setType(bi, e.target.value as BlockType)} aria-label="Soort blok">
-              {BLOCK_TYPES.map(t => <option key={t} value={t}>{BLOCK_TYPE_LABEL[t]}</option>)}
+            <i className={uiIcon(uiTypeOf(block))} aria-hidden="true" />
+            <select className="p-input" value={uiTypeOf(block)} onChange={e => setType(bi, e.target.value as UiType)} aria-label="Soort blok">
+              {UI_TYPES.map(t => <option key={t} value={t}>{uiLabel(t)}</option>)}
             </select>
           </div>
         </div>
@@ -395,16 +406,16 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
         >
           {close => (
             <>
-              {BLOCK_TYPES.map(t => (
-                <button key={t} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); addBlock(newBlock(t)) }}>
-                  <i className={BLOCK_TYPE_ICON[t]} /> {BLOCK_TYPE_LABEL[t]}
+              {UI_TYPES.map(t => (
+                <button key={t} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); addBlock(newUiBlock(t)) }}>
+                  <i className={uiIcon(t)} /> {uiLabel(t)}
                 </button>
               ))}
               <div className="p-menu-sep" />
               <div className="p-menu-head"><small>Veelgebruikt</small></div>
               {PRESETS.map(p => (
-                <button key={p.label} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); addBlock({ ...newBlock(p.block.type), ...p.block }) }}>
-                  <i className={BLOCK_TYPE_ICON[p.block.type]} /> {p.label}
+                <button key={p.label} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); addBlock({ ...newUiBlock(p.type), ...p.block }) }}>
+                  <i className={uiIcon(p.type)} /> {p.label}
                 </button>
               ))}
             </>
