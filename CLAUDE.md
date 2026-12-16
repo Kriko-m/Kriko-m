@@ -173,8 +173,11 @@ The API guard must match this table; hiding a button in the UI is not enough.
   past) and "te laat" for gesloten / past `closes_on`; the page then sends only the header, not intro/blocks/IBAN.
 - Public POST `api/evenementen/inschrijven` (honeypot, timing, rate limit `evenementen`) → numbered atomically
   (`next_event_registration_number`), confirmation mail via Resend. Late registrations: "Manueel toevoegen".
-- Inschrijvingen tab: one search bar (no status/payment filters), sorting by clicking the column headers (Nr, Naam,
-  Jetons, Totaal, Betaling, Status; again = reverse); geannuleerd rows always last.
+- Inschrijvingen tab: overzicht per vraag (counts, personen; no money totals), one search bar (no status/payment
+  filters), sorting by clicking the column headers (Nr, Naam, Totaal, Betaling, Status; again = reverse); geannuleerd
+  rows always last. The table runs with the page (no inner vertical scroll), zebra rows, a header row per block above
+  its option columns, Nr + Naam sticky on the left, and a horizontal scrollbar that sticks to the bottom of the screen
+  (`portaal/_components/StickyHScroll.tsx`).
 - Exports: `.xlsx` from the portaal (`lib/xlsx.ts`, no dependency) and a read-only CSV feed
   `api/evenementen/sheet/<sheet_token>` for Google Sheets `IMPORTDATA`. The token is a secret per form
   (regenerable), never in public pages.

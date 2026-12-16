@@ -22,6 +22,10 @@ export interface AnswerColumn {
   id: string
   /** Getallen (aantallen) staan rechts uitgelijnd en blijven getallen in Excel. */
   numeric: boolean
+  /** Blok waartoe een aantalkolom hoort: de tabel toont het als kopregel boven de opties. */
+  group: { id: string; title: string } | null
+  /** Korte kop onder de kopregel van het blok (enkel de naam van de optie). */
+  short: string
 }
 
 /**
@@ -41,27 +45,30 @@ export function answerColumns(form: Pick<EventForm, 'blocks'>, regs: EventRegist
     if (b.type === 'selectie') {
       for (const o of b.options) {
         seenLines.add(o.id)
-        cols.push({ key: `q:${o.id}`, label: duplicate(o.label) && b.title ? `${b.title}: ${o.label}` : o.label, kind: 'qty', id: o.id, numeric: true })
+        cols.push({
+          key: `q:${o.id}`, label: duplicate(o.label) && b.title ? `${b.title}: ${o.label}` : o.label, kind: 'qty', id: o.id, numeric: true,
+          group: { id: b.id, title: b.title }, short: o.label,
+        })
       }
     } else if (isChoice(b.type)) {
       for (const o of b.options) seenLines.add(o.id)
-      cols.push({ key: `c:${b.id}`, label: b.title, kind: 'choice', id: b.id, numeric: false })
+      cols.push({ key: `c:${b.id}`, label: b.title, kind: 'choice', id: b.id, numeric: false, group: null, short: b.title })
     } else {
       seenAnswers.add(b.id)
       if (b.type === 'getal' && b.price_mode === 'zelfde') seenLines.add(b.id)
-      cols.push({ key: `a:${b.id}`, label: b.title, kind: 'answer', id: b.id, numeric: b.type === 'getal' })
+      cols.push({ key: `a:${b.id}`, label: b.title, kind: 'answer', id: b.id, numeric: b.type === 'getal', group: null, short: b.title })
     }
   }
   for (const r of regs) {
     for (const l of r.lines) {
       if (seenLines.has(l.item_id) || form.blocks.some(b => b.id === l.item_id && b.type === 'tekst')) continue
       seenLines.add(l.item_id)
-      cols.push({ key: `q:${l.item_id}`, label: l.name, kind: 'qty', id: l.item_id, numeric: true })
+      cols.push({ key: `q:${l.item_id}`, label: l.name, kind: 'qty', id: l.item_id, numeric: true, group: null, short: l.name })
     }
     for (const a of r.answers) {
       if (seenAnswers.has(a.id) || !a.value) continue
       seenAnswers.add(a.id)
-      cols.push({ key: `a:${a.id}`, label: a.label, kind: 'answer', id: a.id, numeric: false })
+      cols.push({ key: `a:${a.id}`, label: a.label, kind: 'answer', id: a.id, numeric: false, group: null, short: a.label })
     }
   }
   return cols

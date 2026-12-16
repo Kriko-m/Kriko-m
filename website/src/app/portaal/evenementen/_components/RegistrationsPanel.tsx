@@ -3,6 +3,7 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
+import StickyHScroll from '../../_components/StickyHScroll'
 import { EmptyState, IconLabel, PopoverMenu, PortaalModal } from '../../_components/ui'
 import { formatPrice } from '@/lib/utils'
 import { downloadXlsx } from '@/lib/xlsx'
@@ -22,7 +23,7 @@ import {
   type PaymentChoice,
   type RegistrationStatus,
 } from '@/lib/evenementen'
-import { answerColumns, byName, cellOf, registrationSheet } from '@/lib/evenementen-table'
+import { answerColumns, byName, cellOf, registrationSheet, type AnswerColumn } from '@/lib/evenementen-table'
 
 interface Props {
   form: EventForm
@@ -92,12 +93,10 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
 
   /* ── Aantallen bovenaan ──────────────────────────────────────────── */
   const stats = useMemo(() => {
-    const total = active.reduce((s, r) => s + r.total, 0)
-    const paid = active.filter(r => r.status === 'betaald').reduce((s, r) => s + r.total, 0)
     const people = active.reduce((s, r) => s + r.people, 0)
     const perItem = new Map<string, number>()
     for (const r of active) for (const l of r.lines) perItem.set(l.item_id, (perItem.get(l.item_id) ?? 0) + l.quantity)
-    return { count: active.length, total, paid, open: total - paid, people, perItem }
+    return { count: active.length, people, perItem }
   }, [active])
 
   const countsPeople = form.blocks.some(b => b.counts_people) || stats.people > 0
@@ -239,17 +238,8 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
             <strong>{stats.count}</strong> {plural(stats.count, 'inschrijving', 'inschrijvingen')}
             {countsPeople && <> <span className="p-evr-dot" aria-hidden="true">&middot;</span> <strong>{stats.people}</strong> {plural(stats.people, 'persoon', 'personen')}</>}
           </p>
-          {(priced || cancelled > 0) && (
-            <p className="p-evr-small">
-              {priced && (
-                <>
-                  <span>Totaal <strong>{formatPrice(stats.total)}</strong></span>
-                  <span>Betaald <strong className="is-ok">{formatPrice(stats.paid)}</strong></span>
-                  <span>Nog open <strong className={stats.open > 0 ? 'is-warn' : ''}>{formatPrice(stats.open)}</strong></span>
-                </>
-              )}
-              {cancelled > 0 && <span className="p-muted">zonder {cancelled} {plural(cancelled, 'geannuleerde', 'geannuleerde')}</span>}
-            </p>
+          {cancelled > 0 && (
+            <p className="p-evr-small"><span className="p-muted">zonder {cancelled} {plural(cancelled, 'geannuleerde', 'geannuleerde')}</span></p>
           )}
         </div>
         {blockCounts.length > 0 && (
@@ -306,10 +296,10 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     )
   }
 
-  function renderSortHead(key: SortKey, label: string, className?: string) {
+  function renderSortHead(key: SortKey, label: string, className?: string, rowSpan?: number) {
     const on = sort.key === key
     return (
-      <th className={className} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <th className={className} rowSpan={rowSpan} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
         <button type="button" className={`p-ev-sort${on ? ' is-active' : ''}`} onClick={() => toggleSort(key)}>
           {label}
           <i className={`fa-solid ${on ? (sort.dir === 'asc' ? 'fa-arrow-up' : 'fa-arrow-down') : 'fa-sort'}`} aria-hidden="true" />
@@ -317,6 +307,19 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
       </th>
     )
   }
+
+  /** Antwoordkolommen in groepen: opeenvolgende aantalkolommen van hetzelfde blok krijgen één kopregel. */
+  const columnGroups = useMemo(() => {
+    const groups: { key: string; title: string | null; cols: AnswerColumn[] }[] = []
+    for (const c of columns) {
+      const last = groups[groups.length - 1]
+      if (c.group && last?.title !== null && last?.key === c.group.id) last.cols.push(c)
+      else groups.push({ key: c.group?.id ?? c.key, title: c.group ? (c.group.title || 'Naamloos blok') : null, cols: [c] })
+    }
+    return groups
+  }, [columns])
+  const twoRows = columnGroups.some(g => g.title !== null)
+  const span = twoRows ? 2 : undefined
 
   function renderTable() {
     if (regs.length === 0) {
@@ -326,30 +329,40 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
       return <EmptyState icon="fa-solid fa-magnifying-glass" title="Niets gevonden" text="Pas je zoekterm aan." />
     }
     return (
-      <div className="p-card p-card--flush">
-        <div className="p-table-wrap p-ev-table-wrap">
+      <div className="p-card p-card--flush p-ev-table-card">
+        <StickyHScroll>
           <table className="p-table p-ev-table">
             <thead>
               <tr>
-                {renderSortHead('nummer', 'Nr')}
-                {renderSortHead('naam', 'Naam')}
-                {columns.map(c => <th key={c.key} className={c.kind === 'qty' ? 'is-center' : undefined} title={c.label}>{c.label}</th>)}
-                {priced && renderSortHead('totaal', 'Totaal', 'is-num')}
-                {priced && renderSortHead('betaling', 'Betaling')}
-                {renderSortHead('status', 'Status')}
-                <th aria-label="Notitie" />
+                {renderSortHead('nummer', 'Nr', 'p-ev-stick1', span)}
+                {renderSortHead('naam', 'Naam', 'p-ev-stick2', span)}
+                {columnGroups.map(g => (g.title !== null
+                  ? <th key={g.key} colSpan={g.cols.length} className="p-ev-group" title={g.title}>{g.title}</th>
+                  : <th key={g.key} rowSpan={span} className={g.cols[0].kind === 'qty' ? 'is-center p-ev-qtyhead' : 'p-ev-anshead'} title={g.cols[0].label}>{g.cols[0].label}</th>))}
+                {priced && renderSortHead('totaal', 'Totaal', 'is-num', span)}
+                {priced && renderSortHead('betaling', 'Betaling', undefined, span)}
+                {renderSortHead('status', 'Status', undefined, span)}
+                <th rowSpan={span} aria-label="Notitie" />
               </tr>
+              {twoRows && (
+                <tr>
+                  {columnGroups.filter(g => g.title !== null).flatMap(g => g.cols.map((c, i) => (
+                    <th key={c.key} className={`is-center p-ev-qtyhead${i === 0 ? ' is-groupstart' : ''}`} title={c.label}>{c.short}</th>
+                  )))}
+                </tr>
+              )}
             </thead>
             <tbody>
               {visible.map(r => (
                 <tr key={r.id} className={`is-clickable${r.status === 'geannuleerd' ? ' is-cancelled' : ''}`} onClick={() => { setModalError(''); setDraft(draftOf(form, r)) }}>
-                  <td className="p-ev-ref">{r.reference}</td>
-                  <td className="p-ev-name"><strong>{r.naam}</strong> {r.voornaam}{r.source === 'manueel' && <span className="p-ev-manual" title="Manueel toegevoegd"> M</span>}</td>
-                  {columns.map(c => {
+                  <td className="p-ev-ref p-ev-stick1">{r.reference}</td>
+                  <td className="p-ev-name p-ev-stick2"><strong>{r.naam}</strong> {r.voornaam}{r.source === 'manueel' && <span className="p-ev-manual" title="Manueel toegevoegd"> M</span>}</td>
+                  {columnGroups.flatMap(g => g.cols.map((c, i) => {
                     const v = cellOf(r, c)
-                    if (c.kind === 'qty') return <td key={c.key} className="is-center">{Number(v) > 0 ? <strong>{v}</strong> : <span className="p-ev-zero">&middot;</span>}</td>
+                    const start = g.title !== null && i === 0 ? ' is-groupstart' : ''
+                    if (c.kind === 'qty') return <td key={c.key} className={`is-center${start}`}>{Number(v) > 0 ? <strong>{v}</strong> : <span className="p-ev-zero">&middot;</span>}</td>
                     return <td key={c.key} className="p-ev-answer" title={String(v)}>{v}</td>
-                  })}
+                  }))}
                   {priced && <td className="is-num"><strong>{formatPrice(r.total)}</strong></td>}
                   {priced && <td>{PAYMENT_CHOICE_LABEL[r.payment_choice]}</td>}
                   <td onClick={e => e.stopPropagation()}>{renderStatusCell(r)}</td>
@@ -358,7 +371,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
               ))}
             </tbody>
           </table>
-        </div>
+        </StickyHScroll>
       </div>
     )
   }
