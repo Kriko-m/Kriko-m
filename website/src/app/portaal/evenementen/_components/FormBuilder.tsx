@@ -83,7 +83,6 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [preview, setPreview] = useState(false)
-  const [otherIban, setOtherIban] = useState(() => !sameIban(initialForm.bank_iban, VZW_IBAN))
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved])
@@ -156,7 +155,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
         body: JSON.stringify({
           title: payload.title, slug: payload.slug, intro: payload.intro,
           status: payload.status, closes_on: payload.closes_on, ref_prefix: payload.ref_prefix, bank_iban: payload.bank_iban,
-          allow_pay_on_site: payload.allow_pay_on_site, blocks: payload.blocks,
+          blocks: payload.blocks,
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -197,53 +196,33 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     onDeleted()
   }
 
-  /* ── Balk bovenaan de pagina: status, voorbeeld, ⋮ ────────────── */
-  function renderToolbar() {
+  /* ── Status (keuzemenu bovenaan de instellingen) ─────────────────── */
+  function renderStatusMenu() {
     return (
-      <div className="p-toolbar p-evd-pagebar">
-        <PopoverMenu
-          align="start"
-          label="Status van het formulier"
-          buttonClassName="p-btn p-btn--ghost p-evf-status"
-          trigger={<><FormStatusBadge form={saved} /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
-        >
-          {close => (
-            <>
-              {(['concept', 'open', 'gesloten'] as FormStatus[]).map(s => (
-                <button
-                  key={s}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={saved.status === s}
-                  className={`p-menu-item p-evf-status-item${saved.status === s ? ' is-active' : ''}`}
-                  onClick={() => { close(); changeStatus(s) }}
-                >
-                  <span className={`p-evd-dot p-evd-dot--${s}`} aria-hidden="true" />
-                  <span><strong>{STATUS_LABEL[s]}</strong><small>{STATUS_HINT[s]}</small></span>
-                </button>
-              ))}
-            </>
-          )}
-        </PopoverMenu>
-        <span className="p-toolbar-spacer" />
-        <button type="button" className="p-btn p-btn--ghost" onClick={() => setPreview(true)}>
-          <IconLabel icon="fa-solid fa-eye" label="Voorbeeld" />
-        </button>
-        <PopoverMenu label="Meer acties voor dit formulier" buttonClassName="p-btn p-btn--ghost p-btn--icon">
-          {close => (
-            <button
-              type="button"
-              role="menuitem"
-              className="p-menu-item p-menu-item--danger"
-              disabled={registrationCount > 0}
-              title={registrationCount > 0 ? 'Kan niet: er zijn al inschrijvingen.' : undefined}
-              onClick={() => { close(); setConfirmDelete(true) }}
-            >
-              <i className="fa-solid fa-trash-can" /> Formulier verwijderen
-            </button>
-          )}
-        </PopoverMenu>
-      </div>
+      <PopoverMenu
+        align="start"
+        label="Status van het formulier"
+        buttonClassName="p-btn p-btn--ghost p-evf-status"
+        trigger={<><FormStatusBadge form={saved} /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
+      >
+        {close => (
+          <>
+            {(['concept', 'open', 'gesloten'] as FormStatus[]).map(s => (
+              <button
+                key={s}
+                type="button"
+                role="menuitemradio"
+                aria-checked={saved.status === s}
+                className={`p-menu-item p-evf-status-item${saved.status === s ? ' is-active' : ''}`}
+                onClick={() => { close(); changeStatus(s) }}
+              >
+                <span className={`p-evd-dot p-evd-dot--${s}`} aria-hidden="true" />
+                <span><strong>{STATUS_LABEL[s]}</strong><small>{STATUS_HINT[s]}</small></span>
+              </button>
+            ))}
+          </>
+        )}
+      </PopoverMenu>
     )
   }
 
@@ -492,32 +471,26 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
   }
 
   /* ── Instellingen (kaart naast de bouwer) ────────────────────────── */
-  function renderIban() {
-    if (!otherIban) {
-      return (
-        <div className="p-field">
-          <span className="p-field-label">Rekeningnummer</span>
-          <span className="p-evf-iban">{VZW_IBAN} <span className="p-muted">(vzw)</span></span>
-          <button type="button" className="p-evf-iban-switch" onClick={() => setOtherIban(true)}>Ander rekeningnummer gebruiken</button>
-        </div>
-      )
-    }
-    return (
-      <label className="p-field">
-        <span className="p-field-label">Rekeningnummer</span>
-        <input className="p-input" value={form.bank_iban} maxLength={40} onChange={e => set('bank_iban', e.target.value.toUpperCase())} placeholder="BE.. .... .... ...." />
-        <button type="button" className="p-evf-iban-switch" onClick={() => { set('bank_iban', VZW_IBAN); setOtherIban(false) }}>
-          Rekening van de vzw gebruiken
-        </button>
-      </label>
-    )
-  }
+  /** Het begin van de mededeling ligt vast zodra het formulier open stond of er inschrijvingen zijn. */
+  const prefixLocked = saved.status !== 'concept' || registrationCount > 0
 
   function renderSettings() {
     return (
       <section className="p-card p-section p-evf-settings" aria-label="Instellingen van het formulier">
-        <h2 className="p-section-title">Instellingen</h2>
+        <div className="p-evf-settings-head">
+          <h2 className="p-section-title">Instellingen</h2>
+          <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => setPreview(true)}>
+            <IconLabel icon="fa-solid fa-eye" label="Voorbeeld" />
+          </button>
+        </div>
         <div className="p-form">
+          <div className="p-field">
+            <span className="p-field-label">Status</span>
+            <div className="p-evf-status-row">
+              {renderStatusMenu()}
+              <span className="p-field-hint">{STATUS_HINT[saved.status]}</span>
+            </div>
+          </div>
           <label className="p-field">
             <span className="p-field-label">Link</span>
             <div className="p-ev-slug">
@@ -529,33 +502,55 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
           <label className="p-field">
             <span className="p-field-label">Inschrijven tot en met</span>
             <input type="date" className="p-input" value={form.closes_on ?? ''} onChange={e => set('closes_on', e.target.value || null)} />
-            <span className="p-field-hint">Leeg = geen deadline</span>
           </label>
         </div>
 
         <h3 className="p-evf-settings-sub">Betaling</h3>
         {priced ? (
           <div className="p-form">
-            {renderIban()}
+            <label className="p-field">
+              <span className="p-field-label">Rekeningnummer</span>
+              <div className="p-evf-iban-row">
+                <input className="p-input" value={form.bank_iban} maxLength={40} onChange={e => set('bank_iban', e.target.value.toUpperCase())} placeholder="BE.. .... .... ...." />
+                <button
+                  type="button"
+                  className="p-btn p-btn--secondary p-btn--sm"
+                  onClick={() => set('bank_iban', VZW_IBAN)}
+                  disabled={sameIban(form.bank_iban, VZW_IBAN)}
+                  title={`Rekening van de vzw: ${VZW_IBAN}`}
+                >
+                  VZW
+                </button>
+              </div>
+            </label>
             <label className="p-field">
               <span className="p-field-label">Begin van de mededeling</span>
               <input
                 className="p-input"
                 value={form.ref_prefix}
                 maxLength={10}
-                disabled={registrationCount > 0}
+                disabled={prefixLocked}
                 onChange={e => set('ref_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
               />
-              <span className="p-field-hint">bv. {formatReference(form.ref_prefix || 'BBQ27', 1)}{registrationCount > 0 ? ' · ligt vast' : ''}</span>
+              <span className="p-field-hint">bv. {formatReference(form.ref_prefix || 'BBQ27', 1)}{prefixLocked ? ' · ligt vast' : ' · ligt vast zodra het formulier open staat'}</span>
             </label>
-            <label className="p-check">
-              <input type="checkbox" checked={form.allow_pay_on_site} onChange={e => set('allow_pay_on_site', e.target.checked)} />
-              Ook betalen aan de kassa (cash of Payconiq)
-            </label>
+            <p className="p-field-hint">Betalen kan altijd ook aan de kassa (cash of Payconiq).</p>
           </div>
         ) : (
           <p className="p-field-hint">Geen prijzen in dit formulier: er wordt niets over betalen gevraagd.</p>
         )}
+
+        <div className="p-evf-settings-foot">
+          <button
+            type="button"
+            className="p-btn p-btn--danger-ghost p-btn--sm"
+            disabled={registrationCount > 0}
+            title={registrationCount > 0 ? 'Kan niet: er zijn al inschrijvingen.' : undefined}
+            onClick={() => setConfirmDelete(true)}
+          >
+            <i className="fa-solid fa-trash-can" /> Formulier verwijderen
+          </button>
+        </div>
       </section>
     )
   }
@@ -564,8 +559,6 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
 
   return (
     <div className="p-evf-wrap">
-      {renderToolbar()}
-
       {saved.status === 'open' && problems.length > 0 && (
         <div className="p-alert p-alert--warning" role="alert">
           <i className="fa-solid fa-triangle-exclamation" />

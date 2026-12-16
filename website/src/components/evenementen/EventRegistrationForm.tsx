@@ -296,18 +296,16 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
               <span>Totaal</span>
               <strong>{formatPrice(total)}</strong>
             </div>
-            {form.allow_pay_on_site && (
-              <div className="ev-paychoice" role="radiogroup" aria-label="Betalen">
-                <label className={`ev-opt${payment === 'overschrijving' ? ' is-on' : ''}`}>
-                  <input type="radio" name="payment" checked={payment === 'overschrijving'} onChange={() => setPayment('overschrijving')} />
-                  <span className="ev-opt-label">Vooraf overschrijven</span>
-                </label>
-                <label className={`ev-opt${payment === 'ter_plaatse' ? ' is-on' : ''}`}>
-                  <input type="radio" name="payment" checked={payment === 'ter_plaatse'} onChange={() => setPayment('ter_plaatse')} />
-                  <span className="ev-opt-label">Aan de kassa <small>cash of Payconiq</small></span>
-                </label>
-              </div>
-            )}
+            <div className="ev-paychoice" role="radiogroup" aria-label="Betalen">
+              <label className={`ev-opt${payment === 'overschrijving' ? ' is-on' : ''}`}>
+                <input type="radio" name="payment" checked={payment === 'overschrijving'} onChange={() => setPayment('overschrijving')} />
+                <span className="ev-opt-label">Vooraf overschrijven</span>
+              </label>
+              <label className={`ev-opt${payment === 'ter_plaatse' ? ' is-on' : ''}`}>
+                <input type="radio" name="payment" checked={payment === 'ter_plaatse'} onChange={() => setPayment('ter_plaatse')} />
+                <span className="ev-opt-label">Aan de kassa <small>cash of Payconiq</small></span>
+              </label>
+            </div>
           </>
         )}
 

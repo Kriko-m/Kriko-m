@@ -2201,8 +2201,6 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 .p-evd-tabs .p-tab--add { margin-left: 6px; border: 1.5px dashed rgba(22, 37, 68, 0.35); color: var(--p-navy-2); }
 .p-evd-tabs .p-tab--add:hover { border-color: var(--p-navy-2); background: var(--p-surface); }
 /* Acties van een tab bovenaan die tab zelf. */
-.p-evd-pagebar { justify-content: flex-start; }
-@media (max-width: 767px) { .p-evf-wrap > .p-evd-pagebar { flex-wrap: nowrap; } .p-evd-pagebar .p-btn-label { display: none; } }
 .p-evi-grid { grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); }
 .p-evi-banner { position: sticky; top: calc(var(--p-topbar-h) + 16px); }
 .p-evi-drop { cursor: pointer; max-width: none; }
@@ -2225,8 +2223,13 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 .p-evf-settings { gap: 12px; }
 .p-evf-settings-sub { margin: 6px 0 0; padding-top: 12px; border-top: 1px solid var(--p-line); font-size: 0.95rem; font-weight: 800; color: var(--p-text); }
 .p-evf-settings .p-ev-slug { flex-wrap: nowrap; }
-.p-evf-iban { font-weight: 700; font-variant-numeric: tabular-nums; }
-.p-evf-iban-switch { align-self: flex-start; padding: 0; border: none; background: none; color: var(--p-navy-2); font: inherit; font-size: 0.82rem; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.p-evf-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.p-evf-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.p-evf-status-row .p-evf-status { padding-left: 8px; padding-right: 10px; border: 1px solid var(--p-line); }
+.p-evf-iban-row { display: flex; align-items: center; gap: 6px; }
+.p-evf-iban-row .p-input { flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.p-evf-iban-row .p-btn { flex: none; align-self: stretch; }
+.p-evf-settings-foot { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--p-line); }
 /* Vast blok "Jouw gegevens" en de kop van het tweede deel "Na het inschrijven" */
 .p-evf-gegevens { background: var(--p-surface-2); }
 .p-evf-gegevens-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }

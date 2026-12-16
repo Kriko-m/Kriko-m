@@ -157,8 +157,10 @@ The API guard must match this table; hiding a button in the UI is not enough.
   option with a price); how many to prepare follows from the counts. `counts_people` (choice/getal blocks) adds the
   chosen amounts to `event_registrations.people` (column `jetons` stays 0). Old `sections`/`fields` are converted on
   read (`legacyToBlocks`) and emptied on save.
-  The builder (`FormBuilder.tsx`): status, voorbeeld and ⋮ in a bar on the page; Instellingen (link, deadline,
-  betaling) as a card beside the blocks (above them below 1280 px). New forms get the vzw IBAN (`VZW_IBAN` in
+  The builder (`FormBuilder.tsx`) starts right under the tabs; the Instellingen card beside the blocks (above them
+  below 1280 px) holds status, voorbeeld, link, deadline, betaling (IBAN field + VZW button) and Formulier verwijderen.
+  The ref prefix locks once the form has been open (or has registrations; also enforced in the API). Paying at the
+  kassa is always possible (`allow_pay_on_site` is forced true). New forms get the vzw IBAN (`VZW_IBAN` in
   `lib/evenementen.ts`) unless copied.
   A form without prices asks no IBAN/payment. Shared, pure logic in `lib/evenementen.ts`: `buildRegistration(form,
   values, strict)` is the single price/validation rule (public API strict, portaal not); `values` = `{blockId: …}`,

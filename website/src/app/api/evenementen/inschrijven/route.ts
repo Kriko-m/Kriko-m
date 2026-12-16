@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     const built = buildRegistration(form, body.values, true)
     if (!built.ok) return NextResponse.json({ error: built.error }, { status: 400 })
 
-    const paymentChoice = form.allow_pay_on_site && body.payment_choice === 'ter_plaatse' ? 'ter_plaatse' : 'overschrijving'
+    const paymentChoice = body.payment_choice === 'ter_plaatse' ? 'ter_plaatse' : 'overschrijving'
 
     // Rate limit pas na de goedkope controles (elke inschrijving verstuurt een mail).
     if (!(await checkRateLimit(req, 'evenementen'))) {

@@ -53,7 +53,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       : existing.closes_on,
     ref_prefix: 'ref_prefix' in body ? str(body.ref_prefix, 10).toUpperCase() : existing.ref_prefix,
     bank_iban: 'bank_iban' in body ? str(body.bank_iban, 40).toUpperCase() : existing.bank_iban,
-    allow_pay_on_site: 'allow_pay_on_site' in body ? body.allow_pay_on_site === true : existing.allow_pay_on_site,
+    // Betalen aan de kassa kan altijd.
+    allow_pay_on_site: true,
     blocks: 'blocks' in body ? sanitizeBlocks(body.blocks) : existing.blocks,
   }
 
@@ -70,7 +71,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
-  // De mededeling van bestaande inschrijvingen ligt vast: prefix niet meer wijzigen.
+  // Het begin van de mededeling ligt vast zodra het formulier open stond (of er inschrijvingen zijn).
+  if (next.ref_prefix !== existing.ref_prefix && existing.status !== 'concept') {
+    return NextResponse.json({ error: 'Het formulier stond al open; het begin van de mededeling kan niet meer veranderen.' }, { status: 409 })
+  }
   if (next.ref_prefix !== existing.ref_prefix) {
     const { count } = await admin.from('event_registrations').select('id', { count: 'exact', head: true }).eq('form_id', id)
     if ((count ?? 0) > 0) {
