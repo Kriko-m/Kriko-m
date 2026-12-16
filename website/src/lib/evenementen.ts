@@ -284,6 +284,22 @@ export function isFormOpen(form: Pick<EventForm, 'status' | 'closes_on'>, today 
   return !form.closes_on || today <= form.closes_on
 }
 
+/**
+ * Wat de publieke pagina van een formulier toont: het formulier, "nog niet open" of "te laat".
+ * Een concept is nog niet open, tenzij het evenement al voorbij is; gesloten of na de deadline is te laat.
+ */
+export type FormAvailability = 'open' | 'nog_niet_open' | 'te_laat'
+
+export function formAvailability(
+  form: Pick<EventForm, 'status' | 'closes_on'>,
+  eventEnd: string | null | undefined,
+  today = todayInBrussels(),
+): FormAvailability {
+  if (isFormOpen(form, today)) return 'open'
+  if (form.status === 'concept') return eventEnd && eventEnd < today ? 'te_laat' : 'nog_niet_open'
+  return 'te_laat'
+}
+
 export function roundCents(n: number): number {
   return Math.round(n * 100) / 100
 }

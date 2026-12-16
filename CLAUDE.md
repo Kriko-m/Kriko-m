@@ -162,7 +162,9 @@ The API guard must match this table; hiding a button in the UI is not enough.
   snapshot. The public page, the voorbeeld and "Manueel toevoegen" render the same `FormBlockFields`. After
   registering, the other open forms of the same event get a button (page + mail).
 - Status `concept` (portaal only) → `open` (public page `/evenementen/<slug>` + Inschrijven button on the kalender
-  until `closes_on`) → `gesloten`. No live counters or capacity on the public side.
+  until `closes_on`) → `gesloten`. No live counters or capacity on the public side. The link of a form that is not
+  open never 404s: `formAvailability()` (`lib/evenementen.ts`) shows "nog niet open" for a concept (unless the event is
+  past) and "te laat" for gesloten / past `closes_on`; the page then sends only the header, not intro/blocks/IBAN.
 - Public POST `api/evenementen/inschrijven` (honeypot, timing, rate limit `evenementen`) → numbered atomically
   (`next_event_registration_number`), confirmation mail via Resend. Late registrations: "Manueel toevoegen".
 - Inschrijvingen tab: one search bar (no status/payment filters), sorting by clicking the column headers (Nr, Naam,

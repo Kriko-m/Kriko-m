@@ -63,14 +63,16 @@ export interface PublicEventFormPage {
   event: CalendarEvent | null
 }
 
-/** Publiek formulier op slug (geen concepten). */
+/**
+ * Formulier op slug voor de publieke pagina, ook als het nog een concept is: dan toont de pagina
+ * "nog niet open" (zonder de inhoud van het formulier, die haalt de pagina weg).
+ */
 export const getPublicEventForm = unstable_cache(
   async (slug: string): Promise<PublicEventFormPage | null> => {
     const { data, error } = await createAdminClient()
       .from('event_forms')
       .select(`${EVENT_FORM_PUBLIC_COLUMNS}, calendar:calendar_id (*)`)
       .eq('slug', slug)
-      .neq('status', 'concept')
       .maybeSingle()
     if (error) {
       console.error('getPublicEventForm:', error.message)

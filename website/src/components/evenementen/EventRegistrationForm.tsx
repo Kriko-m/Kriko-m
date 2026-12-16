@@ -31,6 +31,8 @@ interface Result {
   other_forms?: { slug: string; title: string }[]
 }
 
+const CONTACT_EMAIL = 'groepsleiding@kriko-m.be'
+
 /** Wat het formulier van het evenement toont (kalenderitem). */
 export interface EventHeader {
   title: string
@@ -46,6 +48,8 @@ interface Props {
   event: EventHeader | null
   /** Open voor inschrijvingen (status open en deadline niet voorbij). */
   isOpen: boolean
+  /** Niet open: nog niet open (concept) of te laat (gesloten / deadline voorbij). */
+  closedReason?: 'nog_niet_open' | 'te_laat'
   /** Voorbeeld in het portaal: alles werkt behalve versturen. */
   preview?: boolean
 }
@@ -55,7 +59,7 @@ interface Props {
  * en uitleg, één kaart per blok, je gegevens en versturen. Stijl: klassen ev-* in
  * globals.css met vaste merkkleuren, zodat het voorbeeld in het portaal hetzelfde is.
  */
-export default function EventRegistrationForm({ form, event, isOpen, preview = false }: Props) {
+export default function EventRegistrationForm({ form, event, isOpen, closedReason = 'te_laat', preview = false }: Props) {
   const [values, setValues] = useState<FormValues>({})
   const [voornaam, setVoornaam] = useState('')
   const [naam, setNaam] = useState('')
@@ -209,17 +213,31 @@ export default function EventRegistrationForm({ form, event, isOpen, preview = f
     )
   }
 
-  /* ── Gesloten ────────────────────────────────────────────────────── */
+  /* ── Niet open: nog niet open of te laat ──────────────────────────── */
   if (!isOpen && !preview) {
+    const early = closedReason === 'nog_niet_open'
     return (
       <div className="ev-form ev-gf">
         {renderBanner()}
         {renderHead(false)}
-        <div className="ev-card ev-closed">
-          <i className="fa-solid fa-lock" aria-hidden="true" />
+        <div className={`ev-card ev-closed${early ? ' ev-closed--early' : ''}`}>
+          <i className={early ? 'fa-regular fa-clock' : 'fa-solid fa-hourglass-end'} aria-hidden="true" />
           <div>
-            <strong>De inschrijvingen zijn afgesloten.</strong>
-            <p>Wil je toch nog komen? Neem dan rechtstreeks contact op met de groepsleiding.</p>
+            {early ? (
+              <>
+                <strong>De inschrijvingen zijn nog niet open.</strong>
+                <p>Je bent er vroeg bij! Kom later nog eens terug: zodra je kunt inschrijven, staat het formulier op deze pagina.</p>
+              </>
+            ) : (
+              <>
+                <strong>Oei, je bent te laat!</strong>
+                <p>De inschrijvingen zijn afgesloten. Wil je toch nog komen? Neem dan contact op met de groepsleiding:</p>
+                <p className="ev-closed-contact">
+                  <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+                  <CopyButton text={CONTACT_EMAIL} variant="inline">kopiëren</CopyButton>
+                </p>
+              </>
+            )}
           </div>
         </div>
       </div>

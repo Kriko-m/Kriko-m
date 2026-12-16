@@ -9182,6 +9182,9 @@ textarea.ev-input { resize: vertical; }
 .ev-closed { display: flex; gap: 16px; align-items: flex-start; max-width: 720px; }
 .ev-closed i { font-size: 1.4rem; color: var(--ev-primary); margin-top: 3px; }
 .ev-closed p { margin: 4px 0 0; color: var(--ev-muted); }
+.ev-closed--early i { color: var(--ev-muted); }
+.ev-closed-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.ev-closed-contact a { color: var(--ev-primary); font-weight: 600; }
 
 .ev-done-card { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .ev-done-icon { font-size: 2.6rem; color: var(--ev-ok); }
