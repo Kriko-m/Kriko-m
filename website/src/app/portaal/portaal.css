@@ -773,14 +773,16 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
 /* --- Opslagbalk -------------------------------------------------------- */
 .p-savebar {
   position: fixed;
-  left: var(--p-sidebar-w);
-  right: 0;
-  bottom: var(--p-bottombar-h);
+  --p-savebar-gap: 12px;
+  left: calc(var(--p-sidebar-w) + var(--p-savebar-gap));
+  right: var(--p-savebar-gap);
+  bottom: calc(var(--p-bottombar-h) + var(--p-savebar-gap));
   z-index: 90;
   background: var(--p-navy);
   color: #FFFFFF;
-  box-shadow: 0 -6px 20px rgba(22, 37, 68, 0.25);
-  animation: p-slide-up 0.18s ease-out;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(22, 37, 68, 0.32);
+  animation: p-slide-up 0.2s ease-out;
 }
 .p-savebar-inner {
   max-width: calc(var(--p-page-w) + 2 * var(--p-gutter));
@@ -796,8 +798,10 @@ textarea.p-input { height: auto; min-height: 96px; padding: 10px 12px; line-heig
 .p-savebar .p-btn--ghost:hover { background: rgba(255, 255, 255, 0.12); color: #FFFFFF; }
 .p-savebar .p-btn--primary { background: #FFFFFF; color: var(--p-navy); }
 .p-savebar .p-btn--primary:hover { background: var(--p-navy-soft); }
-@keyframes p-slide-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes p-slide-up { from { transform: translateY(calc(100% + 16px)); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 @media (max-width: 767px) {
+  .p-savebar { --p-savebar-gap: 8px; border-radius: 10px; }
+  .p-savebar-inner { padding: 10px 12px; }
   .p-savebar-text { font-size: 0.84rem; }
 }
 
