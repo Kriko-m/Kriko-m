@@ -176,6 +176,8 @@ export interface TabDef<T extends string> {
   label: ReactNode
   count?: number
   icon?: string
+  /** Extra klasse op de tab, bv. een stippelknop of het begin van een groep. */
+  className?: string
 }
 
 export function Tabs<T extends string>({ tabs, value, onChange, block = false, label }: {
@@ -204,7 +206,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, block = false, l
           type="button"
           role="tab"
           aria-selected={value === t.id}
-          className={`p-tab${value === t.id ? ' is-active' : ''}`}
+          className={`p-tab${value === t.id ? ' is-active' : ''}${t.className ? ` ${t.className}` : ''}`}
           onClick={() => onChange(t.id)}
         >
           {t.icon && <i className={t.icon} aria-hidden="true" />}

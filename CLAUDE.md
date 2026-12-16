@@ -137,10 +137,12 @@ The API guard must match this table; hiding a button in the UI is not enough.
 - An evenement is always public with only the tag `groep`: the calendar API forces `audience = ['groep']` whenever
   `is_evenement` is set (Agenda switch "Evenement maken", groepsleiding only).
 - Portaal: `/portaal/evenementen` = the upcoming event large (carousel if several) + past events as small cards;
-  `/portaal/evenementen/<calendar id>?tab=info|formulier|inschrijvingen&formulier=<form id>` is one page per event
-  (components in `portaal/evenementen/_components/`), opening on Info (the calendar row + banner). The tab bar shows
-  each form as its own tab, `+` for a new form; the topbar shows a breadcrumb (`TopbarCrumbs`). Two texts, kept apart:
-  the event `description` is the **short teaser for the kalender** (Info), the form `intro` is the **long uitleg on
+  `/portaal/evenementen/<calendar id>?tab=agenda|formulier|inschrijvingen&formulier=<form id>` is one page per event
+  (components in `portaal/evenementen/_components/`), opening on Agenda-item (the calendar row + banner; old `?tab=info`
+  falls back to it). The grey tab bar shows Agenda-item, then per form a pair Formulier + Inschrijvingen (a dashed
+  "Formulier maken" tab while there is none). The topbar holds only the breadcrumb (`TopbarCrumbs`) and event-wide
+  actions (link kopiëren, ⋮ Nieuw formulier / Evenement verwijderen); actions of one tab sit on that tab itself. Two texts, kept apart:
+  the event `description` is the **short teaser for the kalender** (Agenda-item), the form `intro` is the **long uitleg on
   the inschrijfpagina** (menu, planning, thema). Switching tab or form with unsaved changes asks first.
 - Form = a header (title + intro) and **blocks** (`event_forms.blocks`, Google Forms style), one model for choices
   and questions. Block types: `meerkeuze`, `selectie` (checkboxes; with `quantities` a number per option, shown in the builder as

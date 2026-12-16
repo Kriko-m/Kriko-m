@@ -3,7 +3,7 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs, TopbarActions } from '../../_components/ui'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs } from '../../_components/ui'
 import { formatPrice } from '@/lib/utils'
 import { downloadXlsx } from '@/lib/xlsx'
 import FormBlockFields from '@/components/evenementen/FormBlockFields'
@@ -454,32 +454,10 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
 
   return (
     <>
-      <TopbarActions>
-        <PopoverMenu
-          label="Exporteren"
-          buttonClassName="p-btn p-btn--ghost"
-          trigger={<><IconLabel icon="fa-solid fa-file-export" label="Exporteren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
-        >
-          {close => (
-            <>
-              <button type="button" role="menuitem" className="p-menu-item" disabled={visible.length === 0} onClick={() => { close(); exportXlsx() }}>
-                <i className="fa-solid fa-file-excel" /> Excel-bestand{visible.length !== regs.length ? ` (${visible.length} getoonde rijen)` : ''}
-              </button>
-              <button type="button" role="menuitem" className="p-menu-item" disabled={!sheetToken} onClick={() => { close(); setSheetOpen(true) }}>
-                <i className="fa-brands fa-google-drive" /> Live Google Sheet…
-              </button>
-            </>
-          )}
-        </PopoverMenu>
-        <button type="button" className="p-btn p-btn--primary" onClick={() => { setModalError(''); setDraft(emptyDraft()) }}>
-          <IconLabel icon="fa-solid fa-plus" label="Manueel toevoegen" />
-        </button>
-      </TopbarActions>
-
       {renderSummary()}
 
       <section className="p-section">
-        <div className="p-toolbar">
+        <div className="p-toolbar p-evd-pagebar">
           <div className="p-search">
             <i className="fa-solid fa-magnifying-glass" />
             <input className="p-input" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Zoek op naam, mededeling, e-mail…" aria-label="Zoeken" />
@@ -510,6 +488,26 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
             <option value="nummer">Op nummer</option>
             <option value="nieuwste">Nieuwste eerst</option>
           </select>
+          <span className="p-toolbar-spacer" />
+          <PopoverMenu
+            label="Exporteren"
+            buttonClassName="p-btn p-btn--ghost"
+            trigger={<><IconLabel icon="fa-solid fa-file-export" label="Exporteren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
+          >
+            {close => (
+              <>
+                <button type="button" role="menuitem" className="p-menu-item" disabled={visible.length === 0} onClick={() => { close(); exportXlsx() }}>
+                  <i className="fa-solid fa-file-excel" /> Excel-bestand{visible.length !== regs.length ? ` (${visible.length} getoonde rijen)` : ''}
+                </button>
+                <button type="button" role="menuitem" className="p-menu-item" disabled={!sheetToken} onClick={() => { close(); setSheetOpen(true) }}>
+                  <i className="fa-brands fa-google-drive" /> Live Google Sheet…
+                </button>
+              </>
+            )}
+          </PopoverMenu>
+          <button type="button" className="p-btn p-btn--primary" onClick={() => { setModalError(''); setDraft(emptyDraft()) }}>
+            <IconLabel icon="fa-solid fa-plus" label="Manueel toevoegen" />
+          </button>
         </div>
         {renderTable()}
         {visible.length > 0 && visible.length !== regs.length && (

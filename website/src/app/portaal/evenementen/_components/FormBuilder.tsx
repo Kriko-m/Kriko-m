@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, IconLabel, PopoverMenu, PortaalModal, SaveBar, TopbarActions } from '../../_components/ui'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal, SaveBar } from '../../_components/ui'
 import FormPreviewModal from './FormPreviewModal'
 import FormStatusBadge from './FormStatusBadge'
 import type { CalendarEvent } from '@/lib/types'
@@ -191,20 +191,12 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     onDeleted()
   }
 
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(publicUrl)
-      setToast({ type: 'success', text: saved.status === 'concept' ? 'Link gekopieerd. Hij werkt pas als het formulier open staat.' : 'Link gekopieerd.' })
-    } catch {
-      setToast({ type: 'error', text: 'Kopiëren lukte niet.' })
-    }
-  }
-
-  /* ── Bovenbalk: status, link, voorbeeld, instellingen ────────────── */
+  /* ── Balk bovenaan de pagina: status, voorbeeld, instellingen, ⋮ ─── */
   function renderToolbar() {
     return (
-      <TopbarActions>
+      <div className="p-toolbar p-evd-pagebar">
         <PopoverMenu
+          align="start"
           label="Status van het formulier"
           buttonClassName="p-btn p-btn--ghost p-evf-status"
           trigger={<><FormStatusBadge form={saved} /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
@@ -227,16 +219,28 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
             </>
           )}
         </PopoverMenu>
-        <button type="button" className="p-btn p-btn--ghost p-btn--icon" onClick={copyLink} title="Link kopiëren" aria-label="Link kopiëren">
-          <i className="fa-solid fa-link" />
-        </button>
+        <span className="p-toolbar-spacer" />
         <button type="button" className="p-btn p-btn--ghost" onClick={() => setPreview(true)}>
           <IconLabel icon="fa-solid fa-eye" label="Voorbeeld" />
         </button>
         <button type="button" className="p-btn p-btn--ghost" onClick={() => setSettingsOpen(true)}>
           <IconLabel icon="fa-solid fa-gear" label="Instellingen" />
         </button>
-      </TopbarActions>
+        <PopoverMenu label="Meer acties voor dit formulier" buttonClassName="p-btn p-btn--ghost p-btn--icon">
+          {close => (
+            <button
+              type="button"
+              role="menuitem"
+              className="p-menu-item p-menu-item--danger"
+              disabled={registrationCount > 0}
+              title={registrationCount > 0 ? 'Kan niet: er zijn al inschrijvingen.' : undefined}
+              onClick={() => { close(); setConfirmDelete(true) }}
+            >
+              <i className="fa-solid fa-trash-can" /> Formulier verwijderen
+            </button>
+          )}
+        </PopoverMenu>
+      </div>
     )
   }
 
@@ -484,15 +488,6 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
             <textarea className="p-input" rows={3} maxLength={2000} value={form.confirmation_text} onChange={e => set('confirmation_text', e.target.value)} placeholder="Extra tekst op de bevestiging en in de mail" />
           </label>
 
-          <div className="p-evf-danger">
-            <div>
-              <strong>Formulier verwijderen</strong>
-              <span className="p-muted">{registrationCount > 0 ? 'Kan niet: er zijn al inschrijvingen.' : 'Het formulier en zijn link verdwijnen.'}</span>
-            </div>
-            <button type="button" className="p-btn p-btn--danger-ghost p-btn--sm" disabled={registrationCount > 0} onClick={() => setConfirmDelete(true)}>
-              <i className="fa-solid fa-trash-can" /> Verwijderen
-            </button>
-          </div>
         </div>
       </PortaalModal>
     )

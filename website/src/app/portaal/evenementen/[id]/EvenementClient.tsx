@@ -4,14 +4,14 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, PopoverMenu, PortaalModal, Tabs, TopbarActions, TopbarCrumbs } from '../../_components/ui'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs, TopbarActions, TopbarCrumbs } from '../../_components/ui'
 import EventDetailsEditor from '../_components/EventDetailsEditor'
 import FormBuilder from '../_components/FormBuilder'
 import RegistrationsPanel from '../_components/RegistrationsPanel'
 import type { CalendarEvent } from '@/lib/types'
-import { isFormOpen, type EventForm, type EventRegistration } from '@/lib/evenementen'
+import { type EventForm, type EventRegistration } from '@/lib/evenementen'
 
-export type EvenementTab = 'info' | 'formulier' | 'inschrijvingen'
+export type EvenementTab = 'agenda' | 'formulier' | 'inschrijvingen'
 
 interface Props {
   event: CalendarEvent
@@ -26,26 +26,21 @@ interface Props {
   setupError: string
 }
 
-type Dot = 'concept' | 'open' | 'deadline' | 'gesloten'
-
-function dotOf(f: EventForm): Dot {
-  if (f.status === 'open') return isFormOpen(f) ? 'open' : 'deadline'
-  return f.status
-}
-
-/** Tab-id van een formulier in de tabbalk. */
+/** Tab-ids in de tabbalk: per formulier een tab voor de bouwer en een voor de inschrijvingen. */
 const formTab = (id: string) => `f:${id}`
+const regsTab = (id: string) => `i:${id}`
 
 /**
- * Eén pagina per evenement. Tabbalk: Info · elk formulier apart · + · Inschrijvingen.
- * Welk formulier gekozen is, zit in de URL (?formulier=…).
+ * Eén pagina per evenement. Tabbalk: Agenda-item · per formulier "Formulier" + "Inschrijvingen".
+ * Welk formulier gekozen is, zit in de URL (?formulier=…). Rechtsboven enkel wat voor het hele
+ * evenement geldt (link, nieuw formulier, verwijderen); de acties van een tab staan op die tab zelf.
  */
 export default function EvenementClient({
   event: initialEvent, forms, copySources, counts, selectedFormId, registrations, sheetToken, initialTab, siteUrl, setupError,
 }: Props) {
   const router = useRouter()
   const [event, setEvent] = useState(initialEvent)
-  const [tab, setTab] = useState<EvenementTab>(forms.length === 0 && initialTab !== 'info' ? 'info' : initialTab)
+  const [tab, setTab] = useState<EvenementTab>(forms.length === 0 ? 'agenda' : initialTab)
   const [dirty, setDirty] = useState(false)
   const [pending, setPending] = useState<(() => void) | null>(null)
   const [newFormOpen, setNewFormOpen] = useState(false)
@@ -57,7 +52,7 @@ export default function EvenementClient({
   const selected = forms.find(f => f.id === selectedFormId) ?? null
 
   function urlFor(t: EvenementTab, formId: string | null) {
-    return `/portaal/evenementen/${event.id}?tab=${t}${formId && t !== 'info' ? `&formulier=${formId}` : ''}`
+    return `/portaal/evenementen/${event.id}?tab=${t}${formId && t !== 'agenda' ? `&formulier=${formId}` : ''}`
   }
 
   /** Niet-opgeslagen wijzigingen? Eerst vragen, dan pas wisselen. */
@@ -86,6 +81,7 @@ export default function EvenementClient({
   function onTabChange(id: string) {
     if (id === 'new') startNewForm()
     else if (id.startsWith('f:')) openForm(id.slice(2), 'formulier')
+    else if (id.startsWith('i:')) openForm(id.slice(2), 'inschrijvingen')
     else selectTab(id as EvenementTab)
   }
 
@@ -125,37 +121,62 @@ export default function EvenementClient({
     guard(() => { setCopyFrom(''); setNewFormOpen(true) })
   }
 
-  /** Inschrijvingen bij meer dan één formulier: kiezen van welk formulier je de antwoorden ziet. */
-  function renderFormPicker() {
-    if (forms.length < 2) return null
+  /** De link hoort bij één formulier: dat van de open tab, of kiezen als het niet duidelijk is. */
+  async function copyLink(f: EventForm) {
+    try {
+      await navigator.clipboard.writeText(`${siteUrl}/evenementen/${f.slug}`)
+      setToast({ type: 'success', text: f.status === 'concept' ? 'Link gekopieerd. Hij werkt pas als het formulier open staat.' : 'Link gekopieerd.' })
+    } catch {
+      setToast({ type: 'error', text: 'Kopiëren lukte niet.' })
+    }
+  }
+
+  function renderLinkButton() {
+    if (forms.length === 0) return null
+    const linkForm = tab !== 'agenda' && selected ? selected : forms.length === 1 ? forms[0] : null
+    if (linkForm) {
+      return (
+        <button type="button" className="p-btn p-btn--ghost" onClick={() => copyLink(linkForm)} title={`${siteUrl}/evenementen/${linkForm.slug}`}>
+          <IconLabel icon="fa-solid fa-link" label="Link kopiëren" />
+        </button>
+      )
+    }
     return (
-      <div className="p-chips p-evd-picker" role="group" aria-label="Formulier kiezen">
-        {forms.map(f => (
-          <button
-            key={f.id}
-            type="button"
-            className={`p-chip${f.id === selectedFormId ? ' is-active' : ''}`}
-            aria-pressed={f.id === selectedFormId}
-            onClick={() => f.id !== selectedFormId && openForm(f.id, tab)}
-          >
-            {f.title}
-            <span className="p-chip-count">{counts[f.id] ?? 0}</span>
+      <PopoverMenu
+        label="Link kopiëren"
+        buttonClassName="p-btn p-btn--ghost"
+        trigger={<><IconLabel icon="fa-solid fa-link" label="Link kopiëren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
+      >
+        {close => forms.map(f => (
+          <button key={f.id} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); copyLink(f) }}>
+            <i className="fa-solid fa-file-pen" /> {f.title}
           </button>
         ))}
-      </div>
+      </PopoverMenu>
     )
   }
 
-  const totalCount = forms.reduce((s, f) => s + (counts[f.id] ?? 0), 0)
-  const tabValue = tab === 'formulier' && selected ? formTab(selected.id) : tab
+  const multi = forms.length > 1
+  const tabValue = tab !== 'agenda' && selected ? (tab === 'formulier' ? formTab(selected.id) : regsTab(selected.id)) : tab
 
   return (
     <div className="p-page">
       <TopbarCrumbs crumbs={[{ label: 'Evenementen', href: '/portaal/evenementen' }, { label: event.title }]} />
 
       <TopbarActions>
-        <PopoverMenu label="Meer acties voor dit evenement">
+        {renderLinkButton()}
+        <PopoverMenu label="Meer acties voor dit evenement" buttonClassName="p-btn p-btn--ghost p-btn--icon">
           {close => (
+            <>
+            <button
+              type="button"
+              role="menuitem"
+              className="p-menu-item"
+              disabled={Boolean(setupError)}
+              onClick={() => { close(); startNewForm() }}
+            >
+              <i className="fa-solid fa-plus" /> Nieuw formulier
+            </button>
             <button
               type="button"
               role="menuitem"
@@ -166,6 +187,7 @@ export default function EvenementClient({
             >
               <i className="fa-solid fa-trash-can" /> Evenement verwijderen
             </button>
+            </>
           )}
         </PopoverMenu>
       </TopbarActions>
@@ -183,18 +205,17 @@ export default function EvenementClient({
           onChange={onTabChange}
           label="Onderdelen van het evenement"
           tabs={[
-            { id: 'info', label: 'Info', icon: 'fa-solid fa-circle-info' },
-            ...forms.map(f => ({
-              id: formTab(f.id),
-              label: <><span className={`p-evd-dot p-evd-dot--${dotOf(f)}`} aria-hidden="true" />{forms.length > 1 ? f.title : 'Formulier'}</>,
-            })),
-            { id: 'new', label: forms.length === 0 ? 'Formulier' : <span className="p-sr-only">Nieuw formulier</span>, icon: 'fa-solid fa-plus' },
-            ...(forms.length > 0 ? [{ id: 'inschrijvingen', label: 'Inschrijvingen', icon: 'fa-solid fa-list-check', count: totalCount }] : []),
+            { id: 'agenda', label: 'Agenda-item', icon: 'fa-regular fa-calendar' },
+            ...forms.flatMap(f => [
+              { id: formTab(f.id), label: multi ? `Formulier ${f.title}` : 'Formulier', icon: 'fa-solid fa-file-pen', className: 'p-evd-tab-group' },
+              { id: regsTab(f.id), label: multi ? `Inschrijvingen ${f.title}` : 'Inschrijvingen', icon: 'fa-solid fa-list-check', count: counts[f.id] ?? 0 },
+            ]),
+            ...(forms.length === 0 && !setupError ? [{ id: 'new', label: 'Formulier maken', icon: 'fa-solid fa-plus', className: 'p-tab--add' }] : []),
           ]}
         />
       </div>
 
-      {tab === 'info' && (
+      {tab === 'agenda' && (
         <EventDetailsEditor
           event={event}
           onDirtyChange={setDirty}
@@ -210,26 +231,23 @@ export default function EvenementClient({
           registrationCount={counts[selected.id] ?? 0}
           siteUrl={siteUrl}
           onDirtyChange={setDirty}
-          onDeleted={() => { setDirty(false); router.replace(urlFor('info', null), { scroll: false }); setTab('info'); router.refresh() }}
+          onDeleted={() => { setDirty(false); router.replace(urlFor('agenda', null), { scroll: false }); setTab('agenda'); router.refresh() }}
         />
       )}
 
       {tab === 'inschrijvingen' && (
-        <>
-          {renderFormPicker()}
-          {selected && (
-            <RegistrationsPanel
-              key={selected.id}
-              form={selected}
-              initialRegistrations={registrations}
-              initialSheetToken={sheetToken}
-              siteUrl={siteUrl}
-            />
-          )}
-        </>
+        selected && (
+          <RegistrationsPanel
+            key={selected.id}
+            form={selected}
+            initialRegistrations={registrations}
+            initialSheetToken={sheetToken}
+            siteUrl={siteUrl}
+          />
+        )
       )}
 
-      {tab !== 'info' && !selected && (
+      {tab !== 'agenda' && !selected && (
         <EmptyState
           icon="fa-solid fa-file-pen"
           title="Nog geen formulier"

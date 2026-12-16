@@ -9,7 +9,7 @@ import EvenementClient, { type EvenementTab } from './EvenementClient'
 export const metadata = { title: 'Evenement' }
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.kriko-m.be'
-const TABS: EvenementTab[] = ['info', 'formulier', 'inschrijvingen']
+const TABS: EvenementTab[] = ['agenda', 'formulier', 'inschrijvingen']
 
 type Props = {
   params: Promise<{ id: string }>
@@ -47,8 +47,8 @@ export default async function EvenementPage({ params, searchParams }: Props) {
     selected ? fetchSheetToken(selected.id) : Promise.resolve(''),
   ])
 
-  // Standaard (en voor oude links zoals ?tab=overzicht): Info.
-  const tab = TABS.includes(sp.tab as EvenementTab) ? (sp.tab as EvenementTab) : 'info'
+  // Standaard (en voor oude links zoals ?tab=info of ?tab=overzicht): Agenda-item.
+  const tab = TABS.includes(sp.tab as EvenementTab) ? (sp.tab as EvenementTab) : 'agenda'
 
   return (
     <EvenementClient
