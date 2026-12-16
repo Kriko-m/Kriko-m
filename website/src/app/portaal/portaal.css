@@ -1804,6 +1804,10 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 .p-evi-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 1023px) { .p-evi-grid { grid-template-columns: minmax(0, 1fr); } }
 .p-evi-grid .p-evd-banner { max-width: none; }
+.p-evi-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* Gedeelde agendavelden (ActiviteitVelden): verplicht veld niet ingevuld */
+.p-input.is-invalid { border-color: var(--p-danger); background: var(--p-danger-bg); }
+.p-evt-banner-thumb { width: 120px; height: 50px; object-fit: cover; border-radius: 8px; }
 
 /* Formulier: statusbalk */
 

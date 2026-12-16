@@ -141,7 +141,9 @@ The API guard must match this table; hiding a button in the UI is not enough.
   (components in `portaal/evenementen/_components/`), opening on Agenda-item (the calendar row + banner; old `?tab=info`
   falls back to it). The grey tab bar shows Agenda-item, then per form a pair Formulier + Inschrijvingen (a dashed
   "Formulier maken" tab while there is none). The topbar holds only the breadcrumb (`TopbarCrumbs`) and event-wide
-  actions (link kopiëren, ⋮ Nieuw formulier / Evenement verwijderen); actions of one tab sit on that tab itself. Two texts, kept apart:
+  actions (link kopiëren, ⋮ Nieuw formulier / Evenement verwijderen); actions of one tab sit on that tab itself.
+  The Agenda-item tab and the Agenda pop-up (`KalenderActiviteitModal`) render the same fields from
+  `portaal/_components/ActiviteitVelden.tsx` (draft, validation, payload): a new calendar field goes there, once. Two texts, kept apart:
   the event `description` is the **short teaser for the kalender** (Agenda-item), the form `intro` is the **long uitleg on
   the inschrijfpagina** (menu, planning, thema). Switching tab or form with unsaved changes asks first.
 - Form = a header (title + intro) and **blocks** (`event_forms.blocks`, Google Forms style), one model for choices
