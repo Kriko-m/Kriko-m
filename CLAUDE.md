@@ -153,7 +153,9 @@ The API guard must match this table; hiding a button in the UI is not enough.
   line, e.g. Kubb inschrijfgeld per team). Price per block: `geen`, `per_optie` (price + jetons per option) or
   `zelfde` (one price/jetons). `counts_people` (choice/getal blocks) adds the chosen amounts to
   `event_registrations.people`. Old `sections`/`fields` are converted on read (`legacyToBlocks`) and emptied on save.
-  The builder (`FormBuilder.tsx`): status, link, voorbeeld and Instellingen (pop-up) in the topbar, blocks below.
+  The builder (`FormBuilder.tsx`): status, voorbeeld and ⋮ in a bar on the page; Instellingen (link, deadline,
+  betaling) as a card beside the blocks (above them below 1280 px); "Na het inschrijven" (`confirmation_text`) is the
+  last card under the blocks. New forms get the vzw IBAN (`VZW_IBAN` in `lib/evenementen.ts`) unless copied.
   A form without prices asks no IBAN/payment. Shared, pure logic in `lib/evenementen.ts`: `buildRegistration(form,
   values, strict)` is the single price/validation rule (public API strict, portaal not); `values` = `{blockId: …}`,
   `valuesOf()` rebuilds them from a registration. Lines (choices with their price) and answers are stored as a

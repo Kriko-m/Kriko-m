@@ -3,7 +3,7 @@ import { revalidateTag } from 'next/cache'
 import { requireEvenementen } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase'
 import { toEventForm } from '@/lib/evenementen-db'
-import { EVENT_FORM_PUBLIC_COLUMNS, slugify, suggestPrefix } from '@/lib/evenementen'
+import { EVENT_FORM_PUBLIC_COLUMNS, slugify, suggestPrefix, VZW_IBAN } from '@/lib/evenementen'
 
 // Nieuw inschrijfformulier voor een kalenderitem, leeg of als kopie van een
 // bestaand formulier (bv. dat van vorig jaar). Start altijd als concept.

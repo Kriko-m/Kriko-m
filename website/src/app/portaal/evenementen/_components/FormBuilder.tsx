@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, IconLabel, PopoverMenu, PortaalModal, SaveBar } from '../../_components/ui'
+import { EmptyState, IconLabel, PopoverMenu, SaveBar } from '../../_components/ui'
 import FormPreviewModal from './FormPreviewModal'
 import FormStatusBadge from './FormStatusBadge'
 import type { CalendarEvent } from '@/lib/types'
@@ -17,6 +17,7 @@ import {
   formHasPrices,
   formProblems,
   formatReference,
+  sameIban,
   isChoice,
   newBlock,
   newId,
@@ -29,6 +30,7 @@ import {
   type FormBlock,
   type FormStatus,
   type PriceMode,
+  VZW_IBAN,
 } from '@/lib/evenementen'
 
 interface Props {
@@ -97,7 +99,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [preview, setPreview] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [otherIban, setOtherIban] = useState(() => !sameIban(initialForm.bank_iban, VZW_IBAN))
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved])
@@ -191,7 +193,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     onDeleted()
   }
 
-  /* ── Balk bovenaan de pagina: status, voorbeeld, instellingen, ⋮ ─── */
+  /* ── Balk bovenaan de pagina: status, voorbeeld, ⋮ ────────────── */
   function renderToolbar() {
     return (
       <div className="p-toolbar p-evd-pagebar">
@@ -222,9 +224,6 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
         <span className="p-toolbar-spacer" />
         <button type="button" className="p-btn p-btn--ghost" onClick={() => setPreview(true)}>
           <IconLabel icon="fa-solid fa-eye" label="Voorbeeld" />
-        </button>
-        <button type="button" className="p-btn p-btn--ghost" onClick={() => setSettingsOpen(true)}>
-          <IconLabel icon="fa-solid fa-gear" label="Instellingen" />
         </button>
         <PopoverMenu label="Meer acties voor dit formulier" buttonClassName="p-btn p-btn--ghost p-btn--icon">
           {close => (
@@ -429,72 +428,99 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
     )
   }
 
-  /* ── Instellingen (pop-up) ───────────────────────────────────────── */
-  function renderSettings() {
-    if (!settingsOpen) return null
+  /* ── Instellingen (kaart naast de bouwer) ────────────────────────── */
+  function renderIban() {
+    if (!otherIban) {
+      return (
+        <div className="p-field">
+          <span className="p-field-label">Rekeningnummer</span>
+          <span className="p-evf-iban">{VZW_IBAN} <span className="p-muted">(vzw)</span></span>
+          <button type="button" className="p-evf-iban-switch" onClick={() => setOtherIban(true)}>Ander rekeningnummer gebruiken</button>
+        </div>
+      )
+    }
     return (
-      <PortaalModal
-        title="Instellingen"
-        onClose={() => setSettingsOpen(false)}
-        footer={<><span className="p-modal-foot-spacer" /><button type="button" className="p-btn p-btn--primary" onClick={() => setSettingsOpen(false)}>Klaar</button></>}
-      >
+      <label className="p-field">
+        <span className="p-field-label">Rekeningnummer</span>
+        <input className="p-input" value={form.bank_iban} maxLength={40} onChange={e => set('bank_iban', e.target.value.toUpperCase())} placeholder="BE.. .... .... ...." />
+        <button type="button" className="p-evf-iban-switch" onClick={() => { set('bank_iban', VZW_IBAN); setOtherIban(false) }}>
+          Rekening van de vzw gebruiken
+        </button>
+      </label>
+    )
+  }
+
+  function renderSettings() {
+    return (
+      <section className="p-card p-section p-evf-settings" aria-label="Instellingen van het formulier">
+        <h2 className="p-section-title">Instellingen</h2>
         <div className="p-form">
-          <div className="p-form-row">
+          <label className="p-field">
+            <span className="p-field-label">Link</span>
+            <div className="p-ev-slug">
+              <span className="p-muted">…/evenementen/</span>
+              <input className="p-input" value={form.slug} maxLength={60} onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} onBlur={() => set('slug', slugify(form.slug))} />
+            </div>
+            {saved.status !== 'concept' && form.slug !== saved.slug && <span className="p-field-hint">Wie de oude link kreeg, komt op een foutpagina.</span>}
+          </label>
+          <label className="p-field">
+            <span className="p-field-label">Inschrijven tot en met</span>
+            <input type="date" className="p-input" value={form.closes_on ?? ''} onChange={e => set('closes_on', e.target.value || null)} />
+            <span className="p-field-hint">Leeg = geen deadline</span>
+          </label>
+        </div>
+
+        <h3 className="p-evf-settings-sub">Betaling</h3>
+        {priced ? (
+          <div className="p-form">
+            {renderIban()}
             <label className="p-field">
-              <span className="p-field-label">Link</span>
-              <div className="p-ev-slug">
-                <span className="p-muted">kriko-m.be/evenementen/</span>
-                <input className="p-input" value={form.slug} maxLength={60} onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} onBlur={() => set('slug', slugify(form.slug))} />
-              </div>
-              {saved.status !== 'concept' && form.slug !== saved.slug && <span className="p-field-hint">Wie de oude link kreeg, komt op een foutpagina.</span>}
+              <span className="p-field-label">Begin van de mededeling</span>
+              <input
+                className="p-input"
+                value={form.ref_prefix}
+                maxLength={10}
+                disabled={registrationCount > 0}
+                onChange={e => set('ref_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+              />
+              <span className="p-field-hint">bv. {formatReference(form.ref_prefix || 'BBQ27', 1)}{registrationCount > 0 ? ' · ligt vast' : ''}</span>
             </label>
-            <label className="p-field">
-              <span className="p-field-label">Inschrijven tot en met</span>
-              <input type="date" className="p-input" value={form.closes_on ?? ''} onChange={e => set('closes_on', e.target.value || null)} />
-              <span className="p-field-hint">Leeg = geen deadline</span>
+            <label className="p-check">
+              <input type="checkbox" checked={form.allow_pay_on_site} onChange={e => set('allow_pay_on_site', e.target.checked)} />
+              Ook betalen aan de kassa (cash of Payconiq)
             </label>
           </div>
+        ) : (
+          <p className="p-field-hint">Geen prijzen in dit formulier: er wordt niets over betalen gevraagd.</p>
+        )}
+      </section>
+    )
+  }
 
-          {priced ? (
-            <>
-              <div className="p-form-row">
-                <label className="p-field">
-                  <span className="p-field-label">Rekeningnummer</span>
-                  <input className="p-input" value={form.bank_iban} maxLength={40} onChange={e => set('bank_iban', e.target.value.toUpperCase())} placeholder="BE.. .... .... ...." />
-                </label>
-                <label className="p-field">
-                  <span className="p-field-label">Begin van de mededeling</span>
-                  <input
-                    className="p-input"
-                    value={form.ref_prefix}
-                    maxLength={10}
-                    disabled={registrationCount > 0}
-                    onChange={e => set('ref_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                  />
-                  <span className="p-field-hint">bv. {formatReference(form.ref_prefix || 'BBQ27', 1)}{registrationCount > 0 ? ' · ligt vast' : ''}</span>
-                </label>
-              </div>
-              <label className="p-check">
-                <input type="checkbox" checked={form.allow_pay_on_site} onChange={e => set('allow_pay_on_site', e.target.checked)} />
-                Ook betalen aan de kassa (cash of Payconiq)
-              </label>
-            </>
-          ) : (
-            <p className="p-field-hint">Geen prijzen in dit formulier: er wordt niets over betalen gevraagd.</p>
-          )}
-
-          <label className="p-field">
-            <span className="p-field-label">Na het inschrijven</span>
-            <textarea className="p-input" rows={3} maxLength={2000} value={form.confirmation_text} onChange={e => set('confirmation_text', e.target.value)} placeholder="Extra tekst op de bevestiging en in de mail" />
-          </label>
-
+  /* ── Laatste kaart: wat mensen zien na het inschrijven ───────────── */
+  function renderConfirmation() {
+    return (
+      <section className="p-card p-evf-block p-evf-confirm">
+        <div className="p-evf-confirm-head">
+          <i className="fa-solid fa-circle-check" aria-hidden="true" />
+          <strong>Na het inschrijven</strong>
+          <span className="p-muted">op het scherm en in de bevestigingsmail</span>
         </div>
-      </PortaalModal>
+        <textarea
+          className="p-input"
+          rows={3}
+          maxLength={2000}
+          value={form.confirmation_text}
+          onChange={e => set('confirmation_text', e.target.value)}
+          placeholder="Extra tekst, bv. 'Tot dan! Breng je jetons mee.'"
+          aria-label="Tekst na het inschrijven"
+        />
+      </section>
     )
   }
 
   return (
-    <div className="p-evf">
+    <div className="p-evf-wrap">
       {renderToolbar()}
 
       {saved.status === 'open' && problems.length > 0 && (
@@ -504,15 +530,19 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
         </div>
       )}
 
-      {renderHead()}
-      {form.blocks.length === 0
-        ? <EmptyState icon="fa-solid fa-list" title="Nog geen blokken" text="Voeg een blok toe: een keuze, een vraag of een stuk tekst." />
-        : form.blocks.map(renderBlock)}
-      {renderAddMenu()}
+      <div className="p-evf-layout">
+        <div className="p-evf">
+          {renderHead()}
+          {form.blocks.length === 0
+            ? <EmptyState icon="fa-solid fa-list" title="Nog geen blokken" text="Voeg een blok toe: een keuze, een vraag of een stuk tekst." />
+            : form.blocks.map(renderBlock)}
+          {renderAddMenu()}
+          {renderConfirmation()}
+        </div>
+        <aside className="p-evf-aside">{renderSettings()}</aside>
+      </div>
 
       <SaveBar visible={dirty} saving={saving} onSave={() => save()} onCancel={() => setForm(saved)} />
-
-      {renderSettings()}
 
       {preview && (
         <FormPreviewModal form={form} savedForm={saved} event={event} publicUrl={publicUrl} onClose={() => setPreview(false)} />
