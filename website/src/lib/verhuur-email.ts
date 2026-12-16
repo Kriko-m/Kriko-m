@@ -5,6 +5,7 @@ import {
   formatPeriod,
   nightsLabel,
   REQUEST_STATUS_LABEL,
+  stayTimesLabel,
   type RentalRequest,
 } from './verhuur'
 
@@ -98,9 +99,13 @@ function requestFacts(r: RentalRequest): [string, string][] {
   const persons = r.members + r.leaders
   const facts: [string, string][] = [
     ['Periode', `${formatPeriod(r.arrival, r.departure)} (${nightsLabel(r.price.nights || 0)})`],
+  ]
+  const times = stayTimesLabel(r)
+  if (times) facts.push(['Uren', times])
+  facts.push(
     ['Groep', [r.group_name, r.group_city].filter(Boolean).join(', ')],
     ['Aantal', `${persons} personen (${r.members} leden, ${r.leaders} leiding)`],
-  ]
+  )
   if (r.price.total > 0) facts.push(['Geschatte prijs', formatEuro(r.price.total)])
   if (r.price.deposit > 0) facts.push(['Waarborg', formatEuro(r.price.deposit)])
   if (r.campfire) facts.push(['Kampvuur', 'aangevraagd'])

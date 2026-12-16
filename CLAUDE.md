@@ -205,12 +205,17 @@ The API guard must match this table; hiding a button in the UI is not enough.
   drag (shift-click extends) → Openzetten / Sluiten / Boeking toevoegen; "Reeks" opens or closes from/to + weekdays. Writes: `api/admin/verhuur/nachten`, `api/admin/verhuur/aanvragen[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
   `revalidateTag('verhuur', { expire: 0 })`. Public writes: `api/verhuur/aanvragen` (honeypot, timing, rate limit
   `verhuur`), `api/verhuur/aanvraag/[token]` (intrekken), `api/verhuur/volgen` (rate limit `verhuurVolgen`).
-- Public `/verhuur`: availability calendar (`components/verhuur/BeschikbaarheidKalender.tsx`, styles in
-  `(public)/verhuur/verhuur.css`): each day split diagonally, top-left = the night before, bottom-right = the night
-  that starts (green vrij, orange in optie, red dicht/bezet). Click arrival then departure → Aanvragen; clicking a
-  night in optie offers "Mail me als ze vrijkomt"; the old list of free stretches is folded below. Prices + calculator, FAQ (Live bewerken); request form `/verhuur/aanvragen?aankomst=…&vertrek=…` (dates
-  editable, `checkStay()` shows at once which night is not free). If the tables
-  don't exist the page falls back to the Kampas button.
+- Public `/verhuur` (Kampas-style): banner, then a photo carousel left (`components/verhuur/VerhuurCarousel.tsx`,
+  photos = `site_content` `verhuur.gallery.photos`) and the availability card right (`VerhuurBoeking.tsx` with
+  `BeschikbaarheidKalender.tsx`, one month), below that the info in tabs (`VerhuurTabs.tsx`: Accommodatie, Prijzen,
+  Ligging & buurt, Huishoudelijk reglement, Veelgestelde vragen; `#id` opens a tab). Styles in
+  `(public)/verhuur/verhuur.css`. Each calendar day is split diagonally, top-left = the night before, bottom-right =
+  the night that starts (white vrij, ochre in optie, bordeaux dicht/bezet; the chosen stay is green). Click arrival
+  then departure → Aanvragen opens the **request pop-up** on the same page (`AanvraagForm.tsx`: calendar + dates,
+  required richtuur of arrival/departure `arrival_time`/`departure_time` 'HH:MM', group, contact, akkoord);
+  `/verhuur?aankomst=…&vertrek=…` opens it directly and the old `/verhuur/aanvragen` redirects there. Clicking a night
+  in optie offers "Mail me als ze vrijkomt". Texts via Live bewerken. If the tables don't exist the card falls back to
+  the Kampas button.
 - The site never makes, sends or stores contracts, invoices or annulations: contracts go by mail.
 
 ## 8. Design system

@@ -428,6 +428,9 @@ export interface RentalRequest {
   manual: boolean
   arrival: string
   departure: string
+  /** Richtuur van aankomst en vertrek ('HH:MM'), leeg bij oudere of manuele boekingen. */
+  arrival_time: string
+  departure_time: string
   status: RequestStatus
   group_name: string
   group_type: string
@@ -457,7 +460,7 @@ export interface RentalRequest {
 
 /** Kolommen voor het portaal (zonder de geheime statuscode). */
 export const RENTAL_REQUEST_COLUMNS =
-  'id, reference, manual, arrival, departure, status, group_name, group_type, group_city, members, leaders, ' +
+  'id, reference, manual, arrival, departure, arrival_time, departure_time, status, group_name, group_type, group_city, members, leaders, ' +
   'contact_first, contact_last, contact_email, contact_phone, campfire, remarks, price, huur_betaald, waarborg_betaald, ' +
   'note, approved_at, contract_sent_at, confirmed_at, closed_at, created_at, ' +
   'meter_readings, extra_costs, deposit_settled, settlement_sent_at'
@@ -489,6 +492,8 @@ export function toRentalRequest(row: Record<string, unknown>): RentalRequest {
     manual: row.manual === true,
     arrival: String(row.arrival).slice(0, 10),
     departure: String(row.departure).slice(0, 10),
+    arrival_time: isTimeStr(row.arrival_time) ? row.arrival_time : '',
+    departure_time: isTimeStr(row.departure_time) ? row.departure_time : '',
     status,
     group_name: s(row.group_name),
     group_type: s(row.group_type),
@@ -517,6 +522,31 @@ export function toRentalRequest(row: Record<string, unknown>): RentalRequest {
   }
 }
 
+/** Richtuur van aankomst en vertrek: enkel een hint, buiten het venster mag ook. */
+export const ARRIVAL_WINDOW = { from: '15:00', to: '21:00' } as const
+export const DEPARTURE_WINDOW = { from: '10:00', to: '12:00' } as const
+
+/** 'HH:MM' (00:00 t/m 23:59). */
+export function isTimeStr(v: unknown): v is string {
+  return typeof v === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v)
+}
+
+/** "15:30" → "15u30", "15:00" → "15u". */
+export function formatTime(t: string): string {
+  if (!isTimeStr(t)) return ''
+  const [h, m] = t.split(':')
+  return `${Number(h)}u${m === '00' ? '' : m}`
+}
+
+/** "aankomst rond 15u30, vertrek rond 11u" of '' als er geen uren zijn. */
+export function stayTimesLabel(r: { arrival_time: string; departure_time: string }): string {
+  const parts = [
+    r.arrival_time && `aankomst rond ${formatTime(r.arrival_time)}`,
+    r.departure_time && `vertrek rond ${formatTime(r.departure_time)}`,
+  ].filter(Boolean)
+  return parts.join(', ')
+}
+
 export function isValidEmail(email: string): boolean {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
 }
@@ -524,6 +554,8 @@ export function isValidEmail(email: string): boolean {
 export interface RequestInput {
   arrival: string
   departure: string
+  arrival_time: string
+  departure_time: string
   group_name: string
   group_type: string
   group_city: string
@@ -552,6 +584,10 @@ export function validateRequest(
   if (!isDateStr(arrival) || !isDateStr(departure)) return { error: 'Kies je aankomst- en vertrekdatum.' }
   const stayError = checkStay(arrival, departure, { freeNights: opts.freeNights, minNights: settings.min_nights, today: opts.today })
   if (stayError) return { error: stayError }
+  const arrival_time = body.arrival_time
+  const departure_time = body.departure_time
+  if (!isTimeStr(arrival_time)) return { error: 'Vul het uur van aankomst in.' }
+  if (!isTimeStr(departure_time)) return { error: 'Vul het uur van vertrek in.' }
 
   const group_name = str(body.group_name, LIMITS.groupName)
   if (!group_name) return { error: 'Vul de naam van je groep in.' }
@@ -580,7 +616,7 @@ export function validateRequest(
 
   return {
     value: {
-      arrival, departure, group_name, group_type, group_city, members, leaders,
+      arrival, departure, arrival_time, departure_time, group_name, group_type, group_city, members, leaders,
       contact_first, contact_last, contact_email, contact_phone,
       campfire: body.campfire === true,
       remarks: str(body.remarks, LIMITS.remarks),

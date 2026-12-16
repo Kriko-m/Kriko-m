@@ -20,6 +20,7 @@ import {
   formatPeriod,
   nightsBetween,
   nightsLabel,
+  stayTimesLabel,
   type RentalRequest,
   type RequestStatus,
 } from '@/lib/verhuur'
@@ -252,6 +253,7 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
       ['Gsm', r.contact_phone],
       ['Groep', [r.group_name, r.group_type, r.group_city].filter(Boolean).join(', ')],
       ['Verblijf', `${formatPeriod(r.arrival, r.departure)} (${nightsLabel(nights)})`],
+      ...(stayTimesLabel(r) ? [['Uren', stayTimesLabel(r)] as [string, string]] : []),
       ['Aantal', `${r.members + r.leaders} personen (${r.members} leden, ${r.leaders} leiding)`],
     ]
     if (r.price.price_pp_night > 0) {

@@ -397,6 +397,14 @@ export function legacyToBlocks(rawSections: unknown, rawFields: unknown): FormBl
   return sanitizeBlocks(blocks)
 }
 
+/** Rekening van de vzw: standaard voor elk nieuw formulier (in het formulier aan te passen). */
+export const VZW_IBAN = 'BE28 7370 2296 7320'
+
+/** Zelfde rekeningnummer, los van spaties en hoofdletters? */
+export function sameIban(a: string, b: string): boolean {
+  return a.replace(/\s/g, '').toUpperCase() === b.replace(/\s/g, '').toUpperCase()
+}
+
 /** Kost er iets in dit formulier? Zonder prijzen vallen IBAN en betaalkeuze weg. */
 export function formHasPrices(form: Pick<EventForm, 'blocks'>): boolean {
   return form.blocks.some(b =>
@@ -409,7 +417,7 @@ export function formProblems(form: Pick<EventForm, 'title' | 'blocks' | 'bank_ib
   if (!form.title.trim()) problems.push('Het formulier heeft geen titel.')
   if (!SLUG_RE.test(form.slug)) problems.push('De link (URL) mag enkel kleine letters, cijfers en streepjes bevatten.')
   if (!PREFIX_RE.test(form.ref_prefix)) problems.push('Het begin van de mededeling moet 2 tot 10 hoofdletters of cijfers zijn.')
-  if (formHasPrices(form) && !form.bank_iban.trim()) problems.push('Vul het rekeningnummer in (Instellingen).')
+  if (formHasPrices(form) && !form.bank_iban.trim()) problems.push('Vul het rekeningnummer in (Instellingen, Betaling).')
   if (form.blocks.length === 0) problems.push('Voeg minstens één blok toe.')
   form.blocks.forEach((b, i) => {
     const label = b.title.trim() || `Blok ${i + 1}`

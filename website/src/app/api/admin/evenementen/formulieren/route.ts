@@ -43,12 +43,8 @@ export async function POST(req: NextRequest) {
     source = toEventForm(data)
   }
 
-  // Rekeningnummer: van de kopie, anders van het laatst aangemaakte formulier.
-  let iban = source?.bank_iban ?? ''
-  if (!iban) {
-    const { data: last } = await admin.from('event_forms').select('bank_iban').order('created_at', { ascending: false }).limit(1).maybeSingle()
-    iban = (last?.bank_iban as string) ?? ''
-  }
+  // Rekeningnummer: van de kopie, anders de rekening van de vzw.
+  const iban = source?.bank_iban || VZW_IBAN
 
   const year = String(event.date ?? '').slice(0, 4) || String(new Date().getFullYear())
   const title = String(event.title ?? '').trim() || 'Inschrijving'

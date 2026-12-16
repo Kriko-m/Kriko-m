@@ -14,6 +14,7 @@ import {
   formatPeriod,
   nightsBetween,
   nightsLabel,
+  stayTimesLabel,
   toRentalRequest,
   type RentalRequest,
 } from '@/lib/verhuur'
@@ -91,6 +92,7 @@ export default async function AanvraagStatusPage({ params }: Params) {
 
               <dl className="vh-req-facts">
                 <dt>Periode</dt><dd>{formatPeriod(r.arrival, r.departure)} ({nightsLabel(nights)})</dd>
+                {stayTimesLabel(r) && <><dt>Uren</dt><dd>{stayTimesLabel(r)}</dd></>}
                 <dt>Groep</dt><dd>{[r.group_name, r.group_city].filter(Boolean).join(', ')}</dd>
                 <dt>Aantal</dt><dd>{r.members + r.leaders} personen ({r.members} leden, {r.leaders} leiding)</dd>
                 <dt>Contact</dt><dd>{r.contact_first} {r.contact_last}</dd>
