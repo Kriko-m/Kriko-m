@@ -44,7 +44,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     title: 'title' in body ? str(body.title, LIMITS.title) : existing.title,
     slug: 'slug' in body ? str(body.slug, 60).toLowerCase() : existing.slug,
     intro: 'intro' in body ? str(body.intro, LIMITS.intro) : existing.intro,
-    confirmation_text: 'confirmation_text' in body ? str(body.confirmation_text, LIMITS.confirmation) : existing.confirmation_text,
+    // De bevestigingstekst zit nu als tekstblok onder "Na het inschrijven" in de blokken
+    // (zie sanitizeBlocks); wie blokken opslaat, maakt de oude kolom leeg.
+    confirmation_text: 'blocks' in body ? '' : existing.confirmation_text,
     status: 'status' in body && STATUSES.includes(body.status) ? body.status as FormStatus : existing.status,
     closes_on: 'closes_on' in body
       ? (typeof body.closes_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.closes_on) ? body.closes_on : null)

@@ -606,11 +606,11 @@ interface EventRegistrationConfirmationParams {
   lines: { name: string; quantity: number; price: number }[]
   answers: { label: string; value: string }[]
   total: number
-  jetons: number
   paymentChoice: 'overschrijving' | 'ter_plaatse'
   bankIban: string
   bankHolder: string
-  confirmationText: string
+  /** Tekstblokken onder "Na het inschrijven" in het formulier. */
+  afterTexts: { title: string; text: string }[]
   pageUrl: string
   /** Andere open formulieren van hetzelfde evenement (bv. Kubb-toernooi bij de BBQ). */
   otherForms?: { title: string; url: string }[]
@@ -625,8 +625,9 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
 
   const {
     to, eventTitle, formTitle, eventWhen, eventLocation, reference, voornaam, naam, lines, answers,
-    total, jetons, paymentChoice, bankIban, bankHolder, confirmationText, pageUrl, otherForms = [],
+    total, paymentChoice, bankIban, bankHolder, afterTexts, pageUrl, otherForms = [],
   } = params
+  const extras = afterTexts.filter(t => t.title.trim() || t.text.trim())
   const onSite = paymentChoice === 'ter_plaatse'
   const filledAnswers = answers.filter(a => a.value.trim())
 
@@ -670,8 +671,8 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
         ${lines.length || total > 0 ? `<h3 style="margin:0 0 8px;font-size:14px;color:#162544;text-transform:uppercase;letter-spacing:0.04em;">Je inschrijving</h3>` : ''}
         <table style="width:100%;border-collapse:collapse;margin-bottom:8px;font-size:14px;">
           ${lineRows}
-          ${total > 0 || jetons > 0 ? `<tr>
-            <td style="padding:12px 0 0;font-weight:bold;font-size:15px;color:#162544;">Totaal${jetons > 0 ? ` <span style="font-weight:normal;color:#666;font-size:13px;">(${jetons} jetons)</span>` : ''}</td>
+          ${total > 0 ? `<tr>
+            <td style="padding:12px 0 0;font-weight:bold;font-size:15px;color:#162544;">Totaal</td>
             <td style="padding:12px 0 0;text-align:right;font-weight:bold;font-size:16px;color:#650B19;">${euro(total)}</td>
           </tr>` : ''}
         </table>
@@ -682,7 +683,7 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
 
         ${paymentHtml}
 
-        ${confirmationText.trim() ? `<div style="background:#FAF6EE;border:1px solid #EADECC;border-radius:8px;padding:14px 18px;margin-top:20px;font-size:13px;color:#444;line-height:1.55;white-space:pre-wrap;">${esc(confirmationText.trim())}</div>` : ''}
+        ${extras.map(t => `<div style="background:#FAF6EE;border:1px solid #EADECC;border-radius:8px;padding:14px 18px;margin-top:20px;font-size:13px;color:#444;line-height:1.55;">${t.title.trim() ? `<strong style="display:block;margin-bottom:4px;color:#162544;font-size:14px;">${esc(t.title.trim())}</strong>` : ''}${t.text.trim() ? `<div style="white-space:pre-wrap;">${esc(t.text.trim())}</div>` : ''}</div>`).join('')}
 
         ${otherForms.map(f => `<p style="margin:16px 0 0;"><a href="${esc(f.url)}" style="display:inline-block;background:#650B19;color:#FFFFFF;text-decoration:none;font-weight:bold;font-size:13px;padding:10px 16px;border-radius:8px;">Ook inschrijven: ${esc(f.title)}</a></p>`).join('')}
 
@@ -708,7 +709,7 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
     eventLocation ? `Waar: ${eventLocation}` : '',
     ``,
     ...lines.map(l => `${l.quantity}x ${l.name}: ${euro(l.price * l.quantity)}`),
-    `Totaal: ${euro(total)}${jetons > 0 ? ` (${jetons} jetons)` : ''}`,
+    `Totaal: ${euro(total)}`,
     ...(filledAnswers.length ? ['', ...filledAnswers.map(a => `${a.label}: ${a.value}`)] : []),
     ``,
     ...(total > 0
@@ -716,7 +717,7 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
         ? [`Je betaalt ${euro(total)} aan de kassa (cash of Payconiq).`, `Toch vooraf overschrijven: ${bankIban}, mededeling ${reference}.`]
         : [`Betalen via overschrijving:`, `IBAN: ${bankIban}${bankHolder ? ` (${bankHolder})` : ''}`, `Bedrag: ${euro(total)}`, `Mededeling: ${reference}`]
       : []),
-    ...(confirmationText.trim() ? ['', confirmationText.trim()] : []),
+    ...extras.flatMap(t => ['', ...[t.title.trim(), t.text.trim()].filter(Boolean)]),
     ...otherForms.map(f => `Ook inschrijven voor ${f.title}: ${f.url}`),
     ``,
     `Iets aanpassen? Antwoord gewoon op deze mail.`,

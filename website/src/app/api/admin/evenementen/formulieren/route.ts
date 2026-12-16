@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
       slug,
       title: `Inschrijving ${title}`.slice(0, 120),
       intro: source?.intro ?? '',
-      confirmation_text: source?.confirmation_text ?? '',
+      confirmation_text: '',
       status: 'concept',
       closes_on: null,
       ref_prefix: prefix,

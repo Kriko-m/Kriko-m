@@ -32,7 +32,7 @@ interface Props {
 }
 
 /** Sorteren via de kolomkoppen; nog eens klikken draait de volgorde om. */
-type SortKey = 'nummer' | 'naam' | 'jetons' | 'totaal' | 'betaling' | 'status'
+type SortKey = 'nummer' | 'naam' | 'totaal' | 'betaling' | 'status'
 type SortDir = 'asc' | 'desc'
 const STATUS_ORDER: Record<RegistrationStatus, number> = { open: 0, betaald: 1, geannuleerd: 2 }
 
@@ -89,17 +89,15 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
   const active = useMemo(() => regs.filter(r => r.status !== 'geannuleerd'), [regs])
   /** Zonder prijzen gaat het niet over betalen: geen bedragen, betaalfilters of betaalstatus. */
   const priced = formHasPrices(form) || regs.some(r => r.total > 0)
-  const anyJetons = regs.some(r => r.jetons > 0)
 
   /* ── Aantallen bovenaan ──────────────────────────────────────────── */
   const stats = useMemo(() => {
     const total = active.reduce((s, r) => s + r.total, 0)
     const paid = active.filter(r => r.status === 'betaald').reduce((s, r) => s + r.total, 0)
-    const jetons = active.reduce((s, r) => s + r.jetons, 0)
     const people = active.reduce((s, r) => s + r.people, 0)
     const perItem = new Map<string, number>()
     for (const r of active) for (const l of r.lines) perItem.set(l.item_id, (perItem.get(l.item_id) ?? 0) + l.quantity)
-    return { count: active.length, total, paid, open: total - paid, jetons, people, perItem }
+    return { count: active.length, total, paid, open: total - paid, people, perItem }
   }, [active])
 
   const countsPeople = form.blocks.some(b => b.counts_people) || stats.people > 0
@@ -128,7 +126,6 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     const compare = (a: EventRegistration, b: EventRegistration): number => {
       switch (sort.key) {
         case 'nummer': return a.number - b.number
-        case 'jetons': return a.jetons - b.jetons
         case 'totaal': return a.total - b.total
         case 'betaling': return PAYMENT_CHOICE_LABEL[a.payment_choice].localeCompare(PAYMENT_CHOICE_LABEL[b.payment_choice], 'nl')
         case 'status': return STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
@@ -242,7 +239,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
             <strong>{stats.count}</strong> {plural(stats.count, 'inschrijving', 'inschrijvingen')}
             {countsPeople && <> <span className="p-evr-dot" aria-hidden="true">&middot;</span> <strong>{stats.people}</strong> {plural(stats.people, 'persoon', 'personen')}</>}
           </p>
-          {(priced || anyJetons || cancelled > 0) && (
+          {(priced || cancelled > 0) && (
             <p className="p-evr-small">
               {priced && (
                 <>
@@ -251,7 +248,6 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
                   <span>Nog open <strong className={stats.open > 0 ? 'is-warn' : ''}>{formatPrice(stats.open)}</strong></span>
                 </>
               )}
-              {anyJetons && <span><strong>{stats.jetons}</strong> {plural(stats.jetons, 'jeton', 'jetons')}</span>}
               {cancelled > 0 && <span className="p-muted">zonder {cancelled} {plural(cancelled, 'geannuleerde', 'geannuleerde')}</span>}
             </p>
           )}
@@ -338,7 +334,6 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
                 {renderSortHead('nummer', 'Nr')}
                 {renderSortHead('naam', 'Naam')}
                 {columns.map(c => <th key={c.key} className={c.kind === 'qty' ? 'is-center' : undefined} title={c.label}>{c.label}</th>)}
-                {anyJetons && renderSortHead('jetons', 'Jetons', 'is-num')}
                 {priced && renderSortHead('totaal', 'Totaal', 'is-num')}
                 {priced && renderSortHead('betaling', 'Betaling')}
                 {renderSortHead('status', 'Status')}
@@ -355,7 +350,6 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
                     if (c.kind === 'qty') return <td key={c.key} className="is-center">{Number(v) > 0 ? <strong>{v}</strong> : <span className="p-ev-zero">&middot;</span>}</td>
                     return <td key={c.key} className="p-ev-answer" title={String(v)}>{v}</td>
                   })}
-                  {anyJetons && <td className="is-num">{r.jetons || ''}</td>}
                   {priced && <td className="is-num"><strong>{formatPrice(r.total)}</strong></td>}
                   {priced && <td>{PAYMENT_CHOICE_LABEL[r.payment_choice]}</td>}
                   <td onClick={e => e.stopPropagation()}>{renderStatusCell(r)}</td>
@@ -373,7 +367,6 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     if (!draft) return null
     const preview = buildRegistration(form, draft.values, false)
     const total = preview.ok ? preview.value.total : 0
-    const jetons = preview.ok ? preview.value.jetons : 0
     const existing = draft.id ? regs.find(r => r.id === draft.id) : null
     const setD = (patch: Partial<Draft>) => setDraft(d => (d ? { ...d, ...patch } : d))
     const setValue = (id: string, v: unknown) => setDraft(d => (d ? { ...d, values: { ...d.values, [id]: v } } : d))
@@ -391,7 +384,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
               </button>
             )}
             <span className="p-modal-foot-spacer" />
-            {(priced || jetons > 0) && <span className="p-ev-modal-total">{priced ? formatPrice(total) : ''}{priced && jetons > 0 ? ' · ' : ''}{jetons > 0 ? `${jetons} ${plural(jetons, 'jeton', 'jetons')}` : ''}</span>}
+            {priced && <span className="p-ev-modal-total">{formatPrice(total)}</span>}
             <button type="button" className="p-btn p-btn--ghost" onClick={() => setDraft(null)}>Annuleren</button>
             <button type="button" className="p-btn p-btn--primary" onClick={saveDraft} disabled={saving}>{saving ? 'Bezig…' : 'Opslaan'}</button>
           </>
@@ -407,14 +400,19 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
           ) : (
             <p className="p-field-hint"><i className="fa-regular fa-envelope" /> Er wordt geen bevestigingsmail gestuurd.</p>
           )}
-          <div className="p-form-row">
-            <label className="p-field"><span className="p-field-label">Voornaam *</span><input className="p-input" value={draft.voornaam} maxLength={80} onChange={e => setD({ voornaam: e.target.value })} /></label>
-            <label className="p-field"><span className="p-field-label">Naam *</span><input className="p-input" value={draft.naam} maxLength={80} onChange={e => setD({ naam: e.target.value })} /></label>
-            <label className="p-field"><span className="p-field-label">E-mailadres</span><input className="p-input" type="email" value={draft.email} maxLength={160} placeholder="Optioneel" onChange={e => setD({ email: e.target.value })} /></label>
-          </div>
-
           <div className="ev-form ev-gf ev-gf--embed">
-            <FormBlockFields blocks={form.blocks} values={draft.values} onChange={setValue} />
+            <FormBlockFields
+              blocks={form.blocks}
+              values={draft.values}
+              onChange={setValue}
+              renderGegevens={() => (
+                <div className="ev-grid-2 ev-q-body">
+                  <label className="ev-field"><span>Voornaam <span className="ev-req">*</span></span><input className="ev-input" value={draft.voornaam} maxLength={80} onChange={e => setD({ voornaam: e.target.value })} /></label>
+                  <label className="ev-field"><span>Naam <span className="ev-req">*</span></span><input className="ev-input" value={draft.naam} maxLength={80} onChange={e => setD({ naam: e.target.value })} /></label>
+                  <label className="ev-field"><span>E-mailadres</span><input className="ev-input" type="email" value={draft.email} maxLength={160} placeholder="Optioneel" onChange={e => setD({ email: e.target.value })} /></label>
+                </div>
+              )}
+            />
           </div>
 
           {priced ? (

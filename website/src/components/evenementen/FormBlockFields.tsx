@@ -1,8 +1,10 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { formatPrice } from '@/lib/utils'
 import {
   MAX_QTY,
+  formBlocks,
   optionPrice,
   type BlockOption,
   type FormBlock,
@@ -13,22 +15,19 @@ interface Props {
   blocks: FormBlock[]
   values: FormValues
   onChange: (blockId: string, value: unknown) => void
+  /** Inhoud van het vaste blok "Jouw gegevens" (voornaam, naam, e-mail): de ouder houdt die bij. */
+  renderGegevens: () => ReactNode
 }
 
 /**
- * De blokken van een inschrijfformulier als kaarten (zoals Google Forms).
+ * De blokken van een inschrijfformulier als kaarten (zoals Google Forms), zonder "Na het inschrijven".
  * Gebruikt door het publieke formulier, het voorbeeld en "Manueel toevoegen" in het portaal.
  */
-export default function FormBlockFields({ blocks, values, onChange }: Props) {
+export default function FormBlockFields({ blocks, values, onChange, renderGegevens }: Props) {
   function priceTag(block: FormBlock, option?: BlockOption) {
-    const { price, jetons } = option ? optionPrice(block, option) : { price: block.price, jetons: block.jetons }
-    if (block.price_mode === 'geen' || (price <= 0 && jetons <= 0)) return null
-    return (
-      <span className="ev-opt-price">
-        {price > 0 && formatPrice(price)}
-        {jetons > 0 && <small>{jetons} {jetons === 1 ? 'jeton' : 'jetons'}</small>}
-      </span>
-    )
+    const price = option ? optionPrice(block, option) : block.price
+    if (block.price_mode === 'geen' || price <= 0) return null
+    return <span className="ev-opt-price">{formatPrice(price)}</span>
   }
 
   function renderStepper(label: string, value: number, set: (n: number) => void) {
@@ -87,7 +86,7 @@ export default function FormBlockFields({ blocks, values, onChange }: Props) {
             <select className="ev-input" value={text} onChange={e => onChange(block.id, e.target.value)} aria-labelledby={titleId}>
               <option value="">Kies…</option>
               {block.options.map(o => {
-                const { price } = optionPrice(block, o)
+                const price = optionPrice(block, o)
                 return <option key={o.id} value={o.id}>{o.label}{price > 0 ? ` (${formatPrice(price)})` : ''}</option>
               })}
             </select>
@@ -179,8 +178,16 @@ export default function FormBlockFields({ blocks, values, onChange }: Props) {
 
   return (
     <>
-      {blocks.map(block => {
+      {formBlocks(blocks).map(block => {
         const titleId = `q-${block.id}`
+        if (block.type === 'gegevens') {
+          return (
+            <section key={block.id} className="ev-card ev-q" role="group" aria-labelledby={titleId}>
+              <h2 className="ev-q-title" id={titleId}>Jouw gegevens</h2>
+              {renderGegevens()}
+            </section>
+          )
+        }
         return (
           <section key={block.id} className={`ev-card ev-q${block.type === 'tekst' ? ' ev-q--text' : ''}`}>
             {block.title && (

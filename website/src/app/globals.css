@@ -9191,6 +9191,8 @@ textarea.ev-input { resize: vertical; }
 .ev-done-title { margin: 0; font-family: var(--font-nunito), sans-serif; font-size: 1.6rem; font-weight: 800; color: var(--ev-primary-dark); }
 .ev-done-sub { margin: 0; color: #3A2F31; line-height: 1.5; }
 .ev-done-extra { margin: 0; padding: 14px 16px; border-radius: 12px; background: #FAF6EE; border: 1px solid #EADECC; white-space: pre-wrap; line-height: 1.55; }
+.ev-done-extra p { margin: 0; }
+.ev-done-extra-title { display: block; margin-bottom: 4px; color: #162544; }
 .ev-done-more { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 4px; }
 .ev-btn {
     display: inline-flex; align-items: center; gap: 8px;

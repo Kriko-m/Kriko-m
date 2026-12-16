@@ -4,6 +4,7 @@ import { checkRateLimit } from '@/lib/rate-limit'
 import { sendEventRegistrationConfirmation } from '@/lib/email'
 import { insertRegistration, toEventForm } from '@/lib/evenementen-db'
 import {
+  afterBlocks,
   EVENT_FORM_PUBLIC_COLUMNS,
   LIMITS,
   buildRegistration,
@@ -118,11 +119,10 @@ export async function POST(req: NextRequest) {
         lines: registration.lines,
         answers: registration.answers,
         total: registration.total,
-        jetons: registration.jetons,
         paymentChoice,
         bankIban: form.bank_iban,
         bankHolder,
-        confirmationText: form.confirmation_text,
+        afterTexts: afterBlocks(form.blocks).map(b => ({ title: b.title, text: b.description })),
         pageUrl: `${SITE_URL}/evenementen/${form.slug}`,
         otherForms,
       })
@@ -134,12 +134,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       reference: registration.reference,
       total: registration.total,
-      jetons: registration.jetons,
       lines: registration.lines,
       payment_choice: paymentChoice,
       bank_iban: form.bank_iban,
       bank_holder: bankHolder,
-      confirmation_text: form.confirmation_text,
       mail_sent: mailSent,
       other_forms: otherForms.map(({ slug, title }) => ({ slug, title })),
     })

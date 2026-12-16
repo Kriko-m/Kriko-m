@@ -6,6 +6,7 @@ import CopyButton from '@/components/CopyButton'
 import { formatPrice } from '@/lib/utils'
 import FormBlockFields from './FormBlockFields'
 import {
+  afterBlocks,
   buildRegistration,
   formHasPrices,
   formatDayLong,
@@ -20,12 +21,10 @@ import {
 interface Result {
   reference: string
   total: number
-  jetons: number
   lines: RegistrationLine[]
   payment_choice: PaymentChoice
   bank_iban: string
   bank_holder: string
-  confirmation_text: string
   mail_sent: boolean
   /** Andere open formulieren van hetzelfde evenement (bv. Kubb-toernooi bij de BBQ). */
   other_forms?: { slug: string; title: string }[]
@@ -74,7 +73,6 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
   const summary = useMemo(() => buildRegistration(form, values, false), [form, values])
   const lines = summary.ok ? summary.value.lines.filter(l => l.price > 0) : []
   const total = summary.ok ? summary.value.total : 0
-  const jetons = summary.ok ? summary.value.jetons : 0
 
   function setValue(blockId: string, value: unknown) {
     setError('')
@@ -123,6 +121,27 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
   }
 
   const when = [formatDateShort(event?.date, event?.datum_tot), event?.time].filter(Boolean).join(' · ')
+
+  function renderGegevens() {
+    return (
+      <>
+        <div className="ev-grid-2 ev-q-body">
+          <label className="ev-field">
+            <span>Voornaam <span className="ev-req">*</span></span>
+            <input className="ev-input" value={voornaam} onChange={e => setVoornaam(e.target.value)} autoComplete="given-name" maxLength={80} />
+          </label>
+          <label className="ev-field">
+            <span>Naam <span className="ev-req">*</span></span>
+            <input className="ev-input" value={naam} onChange={e => setNaam(e.target.value)} autoComplete="family-name" maxLength={80} />
+          </label>
+        </div>
+        <label className="ev-field">
+          <span>E-mailadres <span className="ev-req">*</span></span>
+          <input className="ev-input" type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" maxLength={160} />
+        </label>
+      </>
+    )
+  }
 
   function renderBanner() {
     if (!event?.banner_image) return null
@@ -179,8 +198,8 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
               ))}
             </ul>
           )}
-          {(result.total > 0 || result.jetons > 0) && (
-            <div className="ev-sum-total"><span>Totaal{result.jetons > 0 ? ` (${result.jetons} ${result.jetons === 1 ? 'jeton' : 'jetons'})` : ''}</span><strong>{formatPrice(result.total)}</strong></div>
+          {result.total > 0 && (
+            <div className="ev-sum-total"><span>Totaal</span><strong>{formatPrice(result.total)}</strong></div>
           )}
 
           {result.total > 0 && (onSite ? (
@@ -197,7 +216,12 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
             </div>
           ))}
 
-          {result.confirmation_text.trim() && <p className="ev-done-extra">{result.confirmation_text}</p>}
+          {afterBlocks(form.blocks).filter(b => b.title.trim() || b.description.trim()).map(b => (
+            <div key={b.id} className="ev-done-extra">
+              {b.title.trim() && <strong className="ev-done-extra-title">{b.title}</strong>}
+              {b.description.trim() && <p>{b.description}</p>}
+            </div>
+          ))}
 
           {(result.other_forms ?? []).length > 0 && (
             <div className="ev-done-more">
@@ -250,31 +274,13 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
       {renderBanner()}
       {renderHead(true)}
 
-      <FormBlockFields blocks={form.blocks} values={values} onChange={setValue} />
+      <FormBlockFields blocks={form.blocks} values={values} onChange={setValue} renderGegevens={renderGegevens} />
 
-      <section className="ev-card ev-q" role="group" aria-labelledby={`gegevens-${form.id}`}>
-        <h2 className="ev-q-title" id={`gegevens-${form.id}`}>Jouw gegevens</h2>
-        <div className="ev-grid-2 ev-q-body">
-          <label className="ev-field">
-            <span>Voornaam <span className="ev-req">*</span></span>
-            <input className="ev-input" value={voornaam} onChange={e => setVoornaam(e.target.value)} autoComplete="given-name" maxLength={80} />
-          </label>
-          <label className="ev-field">
-            <span>Naam <span className="ev-req">*</span></span>
-            <input className="ev-input" value={naam} onChange={e => setNaam(e.target.value)} autoComplete="family-name" maxLength={80} />
-          </label>
-        </div>
-        <label className="ev-field">
-          <span>E-mailadres <span className="ev-req">*</span></span>
-          <input className="ev-input" type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" maxLength={160} />
-        </label>
-
-        {/* Honeypot tegen bots */}
-        <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, overflow: 'hidden', opacity: 0, pointerEvents: 'none' }}>
-          <label htmlFor={`hp-${form.id}`}>Niet invullen</label>
-          <input type="text" id={`hp-${form.id}`} name="kriko_hp_verify" tabIndex={-1} autoComplete="off" data-lpignore="true" data-1p-ignore="true" />
-        </div>
-      </section>
+      {/* Honeypot tegen bots */}
+      <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, overflow: 'hidden', opacity: 0, pointerEvents: 'none' }}>
+        <label htmlFor={`hp-${form.id}`}>Niet invullen</label>
+        <input type="text" id={`hp-${form.id}`} name="kriko_hp_verify" tabIndex={-1} autoComplete="off" data-lpignore="true" data-1p-ignore="true" />
+      </div>
 
       <section className="ev-card ev-gf-sum" aria-label="Versturen">
         {priced && (
@@ -287,7 +293,7 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
               </ul>
             )}
             <div className="ev-sum-total">
-              <span>Totaal{jetons > 0 ? ` (${jetons} ${jetons === 1 ? 'jeton' : 'jetons'})` : ''}</span>
+              <span>Totaal</span>
               <strong>{formatPrice(total)}</strong>
             </div>
             {form.allow_pay_on_site && (

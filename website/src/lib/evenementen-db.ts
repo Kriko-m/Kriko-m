@@ -35,10 +35,12 @@ export function toEventForm(row: any): EventForm {
     ref_prefix: row.ref_prefix ?? '',
     bank_iban: row.bank_iban ?? '',
     allow_pay_on_site: row.allow_pay_on_site !== false,
-    // Oude formulieren (rubrieken + vragen) worden bij het lezen omgezet naar blokken.
-    blocks: Array.isArray(row.blocks) && row.blocks.length > 0
-      ? sanitizeBlocks(row.blocks)
-      : legacyToBlocks(row.sections, row.fields),
+    // Oude formulieren (rubrieken + vragen) worden bij het lezen omgezet naar blokken;
+    // een oude bevestigingstekst wordt een blok onder "Na het inschrijven".
+    blocks: sanitizeBlocks(
+      Array.isArray(row.blocks) && row.blocks.length > 0 ? row.blocks : legacyToBlocks(row.sections, row.fields),
+      row.confirmation_text ?? '',
+    ),
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -52,7 +54,6 @@ export function toRegistration(row: any): EventRegistration {
     lines: Array.isArray(row.lines) ? row.lines : [],
     answers: Array.isArray(row.answers) ? row.answers : [],
     total: Number(row.total) || 0,
-    jetons: Number(row.jetons) || 0,
     people: Number(row.people) || 0,
   }
 }
@@ -82,7 +83,8 @@ export const getPublicEventForm = unstable_cache(
     const { calendar, ...form } = data as Record<string, unknown>
     return { form: toEventForm(form), event: (calendar as CalendarEvent) ?? null }
   },
-  ['event-form-by-slug'],
+  // v2: blokken met "Jouw gegevens" en "Na het inschrijven" (oude cache niet hergebruiken).
+  ['event-form-by-slug-v2'],
   { revalidate: 3600, tags: ['event-forms', 'calendar'] }
 )
 
@@ -158,11 +160,11 @@ export async function fetchRegistrationCounts(): Promise<Record<string, number>>
 /** Cijfers per formulier voor het Overzicht van een evenement (geannuleerde tellen niet mee). */
 export async function fetchRegistrationStats(formIds: string[]): Promise<Record<string, FormStats>> {
   const stats: Record<string, FormStats> = {}
-  for (const id of formIds) stats[id] = { count: 0, total: 0, paid: 0, unpaid: 0, jetons: 0 }
+  for (const id of formIds) stats[id] = { count: 0, total: 0, paid: 0, unpaid: 0 }
   if (formIds.length === 0) return stats
   const { data, error } = await createAdminClient()
     .from('event_registrations')
-    .select('form_id, total, jetons, status')
+    .select('form_id, total, status')
     .in('form_id', formIds)
     .neq('status', 'geannuleerd')
   if (error) return stats
@@ -172,7 +174,6 @@ export async function fetchRegistrationStats(formIds: string[]): Promise<Record<
     const total = Number(row.total) || 0
     s.count += 1
     s.total = roundCents(s.total + total)
-    s.jetons += Number(row.jetons) || 0
     if (row.status === 'betaald') s.paid = roundCents(s.paid + total)
     else s.unpaid = roundCents(s.unpaid + total)
   }
@@ -209,7 +210,6 @@ export async function insertRegistration(form: Pick<EventForm, 'id' | 'ref_prefi
       lines: reg.built.lines,
       answers: reg.built.answers,
       total: reg.built.total,
-      jetons: reg.built.jetons,
       people: reg.built.people,
       payment_choice: reg.payment_choice,
       status: reg.status ?? 'open',

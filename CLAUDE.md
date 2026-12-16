@@ -147,15 +147,19 @@ The API guard must match this table; hiding a button in the UI is not enough.
   the event `description` is the **short teaser for the kalender** (Agenda-item), the form `intro` is the **long uitleg on
   the inschrijfpagina** (menu, planning, thema). Switching tab or form with unsaved changes asks first.
 - Form = a header (title + intro) and **blocks** (`event_forms.blocks`, Google Forms style), one model for choices
-  and questions. Block types: `meerkeuze`, `selectie` (checkboxes; with `quantities` a number per option, shown in the builder as
-  its own type "Aantal per optie", e.g. Eten),
-  `keuzelijst`, `getal`, `kort`, `lang`, `telefoon`, `email`, `datum`, `tekst` (text only; with a price it is a fixed
-  line, e.g. Kubb inschrijfgeld per team). Price per block: `geen`, `per_optie` (price + jetons per option) or
-  `zelfde` (one price/jetons). `counts_people` (choice/getal blocks) adds the chosen amounts to
-  `event_registrations.people`. Old `sections`/`fields` are converted on read (`legacyToBlocks`) and emptied on save.
+  and questions. The builder offers only what the forms use: "Aantal per optie" (`selectie` with `quantities`, e.g.
+  Eten), `meerkeuze`, `keuzelijst`, `kort`, `lang`, `tekst` (`BUILDER_BLOCK_TYPES`); older types (`selectie` without
+  quantities, `getal`, `telefoon`, `email`, `datum`) still work in existing forms. Every form has exactly one fixed
+  block `gegevens` (voornaam, naam, e-mail; movable, not removable). Blocks with `after: true` (text only) form the part
+  **"Na het inschrijven"**, shown on the confirmation screen and in the mail; the old `confirmation_text` is turned into
+  such a block on read (`sanitizeBlocks(blocks, confirmation_text)`) and emptied on save. Price per block: `geen`,
+  `per_optie` or `zelfde` ("Vaste prijs"). **No jetons in the model:** jetons are bought with money ("10 jetons" = an
+  option with a price); how many to prepare follows from the counts. `counts_people` (choice/getal blocks) adds the
+  chosen amounts to `event_registrations.people` (column `jetons` stays 0). Old `sections`/`fields` are converted on
+  read (`legacyToBlocks`) and emptied on save.
   The builder (`FormBuilder.tsx`): status, voorbeeld and ⋮ in a bar on the page; Instellingen (link, deadline,
-  betaling) as a card beside the blocks (above them below 1280 px); "Na het inschrijven" (`confirmation_text`) is the
-  last card under the blocks. New forms get the vzw IBAN (`VZW_IBAN` in `lib/evenementen.ts`) unless copied.
+  betaling) as a card beside the blocks (above them below 1280 px). New forms get the vzw IBAN (`VZW_IBAN` in
+  `lib/evenementen.ts`) unless copied.
   A form without prices asks no IBAN/payment. Shared, pure logic in `lib/evenementen.ts`: `buildRegistration(form,
   values, strict)` is the single price/validation rule (public API strict, portaal not); `values` = `{blockId: …}`,
   `valuesOf()` rebuilds them from a registration. Lines (choices with their price) and answers are stored as a

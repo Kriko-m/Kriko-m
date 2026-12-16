@@ -37,7 +37,7 @@ export function answerColumns(form: Pick<EventForm, 'blocks'>, regs: EventRegist
   const duplicate = (label: string) => optionLabels.filter(l => l === label.trim().toLowerCase()).length > 1
 
   for (const b of form.blocks) {
-    if (b.type === 'tekst') continue
+    if (b.type === 'tekst' || b.type === 'gegevens' || b.after) continue
     if (b.type === 'selectie') {
       for (const o of b.options) {
         seenLines.add(o.id)
@@ -107,14 +107,14 @@ export function registrationSheet(form: Pick<EventForm, 'blocks'>, regs: EventRe
     'Mededeling', 'Naam', 'Voornaam', 'E-mail',
     ...(withPeople ? ['Personen'] : []),
     ...cols.map(c => c.label),
-    'Jetons', 'Totaal (EUR)', 'Betaalkeuze', 'Status', 'Betaald via',
+    'Totaal (EUR)', 'Betaalkeuze', 'Status', 'Betaald via',
     'Notitie', 'Ingeschreven op', 'Bron',
   ]
   const rows = regs.map((r): Cell[] => [
     r.reference, r.naam, r.voornaam, r.email,
     ...(withPeople ? [r.people] : []),
     ...cols.map(c => cellOf(r, c)),
-    r.jetons, r.total,
+    r.total,
     PAYMENT_CHOICE_LABEL[r.payment_choice] ?? r.payment_choice,
     REGISTRATION_STATUS_LABEL[r.status] ?? r.status,
     r.paid_via ? (PAID_VIA_LABEL[r.paid_via] ?? r.paid_via) : '',

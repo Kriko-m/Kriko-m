@@ -61,7 +61,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     update.lines = built.value.lines
     update.answers = built.value.answers
     update.total = built.value.total
-    update.jetons = built.value.jetons
     update.people = built.value.people
   }
 
