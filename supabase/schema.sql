@@ -482,6 +482,8 @@ CREATE TABLE public.rental_requests (
                          ) STORED,
   arrival                date          NOT NULL,
   departure              date          NOT NULL,
+  arrival_time           text          NOT NULL DEFAULT '',  -- richtuur 'HH:MM', '' = niet opgegeven
+  departure_time         text          NOT NULL DEFAULT '',
   status                 text          NOT NULL DEFAULT 'nieuw',
   group_name             text          NOT NULL,
   group_type             text          NOT NULL DEFAULT '',
@@ -519,6 +521,10 @@ CREATE TABLE public.rental_requests (
   CONSTRAINT rental_requests_number_key UNIQUE (number),
   CONSTRAINT rental_requests_status_token_key UNIQUE (status_token),
   CONSTRAINT rental_requests_dates_check CHECK (departure > arrival),
+  CONSTRAINT rental_requests_times_check CHECK (
+    (arrival_time = '' OR arrival_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    AND (departure_time = '' OR departure_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
+  ),
   CONSTRAINT rental_requests_status_check CHECK (status IN
     ('nieuw', 'goedgekeurd', 'contract_verstuurd', 'bevestigd', 'afgehandeld', 'geweigerd', 'ingetrokken')),
   -- Twee lopende aanvragen hebben nooit dezelfde nacht (foutcode 23P01). '[)' = vertrekdag telt niet mee.
@@ -599,6 +605,7 @@ BEGIN
   INSERT INTO public.rental_requests (
     arrival, departure, status, manual, group_name, group_type, group_city, members, leaders,
     contact_first, contact_last, contact_email, contact_phone, campfire, remarks, note, price,
+    arrival_time, departure_time,
     reglement_accepted_at, approved_at, contract_sent_at, confirmed_at
   ) VALUES (
     p_arrival, p_departure, v_status, v_manual,
@@ -609,6 +616,7 @@ BEGIN
     COALESCE((p_data->>'campfire')::boolean, false), COALESCE(p_data->>'remarks', ''),
     COALESCE(p_data->>'note', ''),
     COALESCE(p_data->'price', '{}'::jsonb),
+    COALESCE(p_data->>'arrival_time', ''), COALESCE(p_data->>'departure_time', ''),
     CASE WHEN v_manual THEN NULL ELSE now() END,
     CASE WHEN v_status <> 'nieuw' THEN now() END,
     CASE WHEN v_status = 'contract_verstuurd' THEN now() END,

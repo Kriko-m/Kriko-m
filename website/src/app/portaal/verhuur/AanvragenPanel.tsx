@@ -26,6 +26,8 @@ import {
 } from '@/lib/verhuur'
 
 interface Props {
+  /** Aanvragen = enkel nieuwe; Verhuringen = goedgekeurd tot afgehandeld. */
+  view: 'aanvragen' | 'verhuringen'
   requests: RentalRequest[]
   egwRates: EgwRate[]
   bankIban: string
@@ -66,10 +68,37 @@ const BADGE: Record<RequestStatus, string> = {
 const NEXT: Partial<Record<RequestStatus, { status: RequestStatus; label: string; icon: string }>> = {
   nieuw: { status: 'goedgekeurd', label: 'Goedkeuren', icon: 'fa-solid fa-check' },
   goedgekeurd: { status: 'contract_verstuurd', label: 'Contract verstuurd', icon: 'fa-solid fa-paper-plane' },
-  contract_verstuurd: { status: 'bevestigd', label: 'Contract terug: bevestigen', icon: 'fa-solid fa-file-signature' },
+  contract_verstuurd: { status: 'bevestigd', label: 'Getekend contract ontvangen', icon: 'fa-solid fa-file-signature' },
 }
 
-const OPEN: RequestStatus[] = ['nieuw', 'goedgekeurd', 'contract_verstuurd']
+/** Statussen van een verhuur (na goedkeuren, voor afgehandeld). */
+const RENTAL: RequestStatus[] = ['goedgekeurd', 'contract_verstuurd', 'bevestigd']
+
+const MON = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec']
+const MONTH_LONG = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december']
+const WD = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za']
+
+function dateParts(d: string) {
+  const [y, m, day] = d.split('-').map(Number)
+  return { y, m, day, wd: new Date(Date.UTC(y, m - 1, day)).getUTCDay() }
+}
+
+/** "25–27 dec" of "30 dec – 2 jan": groot in de lijst. */
+function bigDates(arrival: string, departure: string): string {
+  const a = dateParts(arrival)
+  const b = dateParts(departure)
+  return a.m === b.m && a.y === b.y
+    ? `${a.day}–${b.day} ${MON[b.m - 1]}`
+    : `${a.day} ${MON[a.m - 1]} – ${b.day} ${MON[b.m - 1]}`
+}
+
+function monthTitle(ym: string): string {
+  const [y, m] = ym.split('-').map(Number)
+  return `${MONTH_LONG[m - 1]} ${y}`
+}
+
+const byArrival = (a: RentalRequest, b: RentalRequest) => a.arrival.localeCompare(b.arrival)
+const byArrivalDesc = (a: RentalRequest, b: RentalRequest) => b.arrival.localeCompare(a.arrival)
 
 function daysSince(iso: string | null, today: string): number {
   if (!iso) return 0
@@ -97,7 +126,7 @@ function closeMessage(r: RentalRequest, kind: CloseKind, siteUrl: string): strin
 
 const numText = (n: number | null) => (n === null ? '' : String(n).replace('.', ','))
 
-export default function AanvragenPanel({ requests, egwRates, bankIban, contractDays, siteUrl, today, onChange, onToast }: Props) {
+export default function AanvragenPanel({ view, requests, egwRates, bankIban, contractDays, siteUrl, today, onChange, onToast }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [settling, setSettling] = useState<SettleDraft | null>(null)
   const years = [...new Set(requests.filter(r => ['bevestigd', 'afgehandeld'].includes(r.status)).map(r => r.arrival.slice(0, 4)))].sort().reverse()
@@ -105,13 +134,27 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
   const [closing, setClosing] = useState<CloseDraft | null>(null)
   const [deleting, setDeleting] = useState<RentalRequest | null>(null)
   const [notes, setNotes] = useState<Record<string, string>>({})
+  const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const open = requests.filter(r => OPEN.includes(r.status))
-  const toSettle = requests.filter(r => r.status === 'bevestigd' && r.departure <= today)
-  const confirmed = requests.filter(r => r.status === 'bevestigd' && r.departure > today)
-  const archive = requests
-    .filter(r => !OPEN.includes(r.status) && r.status !== 'bevestigd')
-    .sort((a, b) => b.arrival.localeCompare(a.arrival))
+  // Aanvragen: nieuw (eerstvolgende verblijf eerst) + archief geweigerd/ingetrokken.
+  const inbox = requests.filter(r => r.status === 'nieuw').sort(byArrival)
+  const refused = requests.filter(r => r.status === 'geweigerd' || r.status === 'ingetrokken').sort(byArrivalDesc)
+  // Verhuringen: voorbij en nog niet afgehandeld bovenaan, dan de komende per maand, dan het archief.
+  const rentals = requests.filter(r => RENTAL.includes(r.status))
+  const toSettle = rentals.filter(r => r.departure <= today).sort(byArrival)
+  const upcoming = rentals.filter(r => r.departure > today).sort(byArrival)
+  const done = requests.filter(r => r.status === 'afgehandeld').sort(byArrivalDesc)
+  const byMonth: [string, RentalRequest[]][] = []
+  for (const r of upcoming) {
+    const ym = r.arrival.slice(0, 7)
+    const last = byMonth[byMonth.length - 1]
+    if (last && last[0] === ym) last[1].push(r)
+    else byMonth.push([ym, [r]])
+  }
+
+  function isLate(r: RentalRequest) {
+    return r.status === 'contract_verstuurd' && daysSince(r.contract_sent_at, today) > contractDays
+  }
 
   async function patch(r: RentalRequest, body: Record<string, unknown>, success?: string) {
     setBusyId(r.id)
@@ -141,7 +184,10 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
   }
 
   function setStatus(r: RentalRequest, status: RequestStatus) {
-    return patch(r, { status }, `${r.reference}: ${REQUEST_STATUS_LABEL[status]}.`)
+    const text = status === 'goedgekeurd'
+      ? `${r.reference} goedgekeurd. Stuur nu het contract; de verhuur staat voortaan bij Verhuringen.`
+      : `${r.reference}: ${REQUEST_STATUS_LABEL[status]}.`
+    return patch(r, { status }, text)
   }
 
   function startClose(r: RentalRequest, kind: CloseKind) {
@@ -171,6 +217,7 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
       return
     }
     onChange(null, target.id)
+    if (selectedId === target.id) setSelectedId(null)
     onToast({ type: 'success', text: `${target.reference} verwijderd.` })
   }
 
@@ -275,7 +322,11 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
     return (
       <div className="vhp-contract">
         <div className="vhp-contract-head">
-          <h4 className="vhp-contract-title"><i className="fa-solid fa-file-contract" aria-hidden="true" /> Contract sturen naar</h4>
+          <h4 className="vhp-contract-title">
+            {r.status === 'goedgekeurd'
+              ? <><i className="fa-solid fa-file-contract" aria-hidden="true" /> Contract sturen naar</>
+              : <><i className="fa-regular fa-address-card" aria-hidden="true" /> Gegevens</>}
+          </h4>
           <div className="p-row">
             <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={() => copy(all, 'Alle gegevens')}>
               <i className="fa-regular fa-copy" /> Alles kopiëren
@@ -302,136 +353,254 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
     )
   }
 
-  function renderRequest(r: RentalRequest) {
-    const nights = nightsBetween(r.arrival, r.departure)
-    const next = NEXT[r.status]
-    const busy = busyId === r.id
-    const sentDays = daysSince(r.contract_sent_at, today)
-    const late = r.status === 'contract_verstuurd' && sentDays > contractDays
+  // ── Lijst ───────────────────────────────────────────────────────────────
+
+  function renderDates(r: RentalRequest) {
+    const a = dateParts(r.arrival)
+    const b = dateParts(r.departure)
+    return (
+      <span className="vhp-item-date">
+        <strong>{bigDates(r.arrival, r.departure)}</strong>
+        <span>
+          {WD[a.wd]} – {WD[b.wd]} · {nightsLabel(nightsBetween(r.arrival, r.departure))}
+          {a.y !== Number(today.slice(0, 4)) && ` · ${a.y}`}
+        </span>
+      </span>
+    )
+  }
+
+  function renderPeople(r: RentalRequest) {
+    if (r.members + r.leaders === 0) return r.manual ? 'Manueel toegevoegd' : 'Aantal niet opgegeven'
+    return `${r.members} leden + ${r.leaders} leiding`
+  }
+
+  function renderContractState(r: RentalRequest) {
+    if (r.status === 'goedgekeurd') return <span className="p-badge p-badge--warning">Niet verstuurd</span>
+    if (r.status === 'contract_verstuurd') {
+      const days = daysSince(r.contract_sent_at, today)
+      return <span className={`p-badge ${isLate(r) ? 'p-badge--danger' : 'p-badge--info'}`}>Verstuurd · {days} d</span>
+    }
+    return <span className="p-badge p-badge--success">Getekend</span>
+  }
+
+  function renderPaid(ok: boolean, label: string) {
+    return (
+      <span className={`vhp-paid${ok ? ' is-ok' : ''}`}>
+        <i className={ok ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle'} aria-hidden="true" /> {label}
+        <span className="p-sr-only">{ok ? ' betaald' : ' niet betaald'}</span>
+      </span>
+    )
+  }
+
+  function renderSettleState(r: RentalRequest) {
+    const st = computeSettlement(r)
+    const started = r.meter_readings.some(m => m.start !== null) || r.extra_costs.length > 0
+    if (r.status !== 'bevestigd') return <span className="p-badge p-badge--warning">Contract niet rond</span>
+    if (!started || !st.complete) return <span className="p-badge p-badge--warning">Afrekening invullen</span>
+    if (!r.settlement_sent_at) return <span className="p-badge p-badge--info">Afrekening mailen</span>
+    return (
+      <span className="p-badge p-badge--info">
+        {st.balance >= 0 ? `${formatEuro(st.balance)} terugstorten` : `${formatEuro(-st.balance)} te ontvangen`}
+      </span>
+    )
+  }
+
+  function renderItem(r: RentalRequest, kind: 'nieuw' | 'komend' | 'voorbij' | 'archief') {
+    return (
+      <li key={r.id}>
+        <button type="button" className={`vhp-item${isLate(r) ? ' is-late' : ''}`} onClick={() => setSelectedId(r.id)}>
+          {renderDates(r)}
+          <span className="vhp-item-main">
+            <strong className="vhp-item-group">{r.group_name}</strong>
+            <span className="vhp-item-sub">{[r.group_type, r.group_city].filter(Boolean).join(', ')}</span>
+            <span className="vhp-item-sub">{renderPeople(r)}</span>
+          </span>
+          {kind === 'nieuw' && (
+            <span className="vhp-item-cols">
+              <span className="vhp-item-col">
+                <span className="vhp-item-label">Aangevraagd</span>
+                <span>{daysSince(r.created_at, today) === 0 ? 'vandaag' : `${daysSince(r.created_at, today)} d geleden`}</span>
+              </span>
+            </span>
+          )}
+          {(kind === 'komend' || kind === 'voorbij') && (
+            <span className="vhp-item-cols">
+              <span className="vhp-item-col">
+                <span className="vhp-item-label">{kind === 'voorbij' ? 'Te doen' : 'Contract'}</span>
+                {kind === 'voorbij' ? renderSettleState(r) : renderContractState(r)}
+              </span>
+              <span className="vhp-item-col">
+                <span className="vhp-item-label">Betaald</span>
+                <span className="vhp-paids">
+                  {renderPaid(r.waarborg_betaald, 'Waarborg')}
+                  {renderPaid(r.huur_betaald, 'Huur')}
+                </span>
+              </span>
+            </span>
+          )}
+          {kind === 'archief' && (
+            <span className="vhp-item-cols">
+              <span className={`p-badge ${BADGE[r.status]}`}>{REQUEST_STATUS_LABEL[r.status]}</span>
+            </span>
+          )}
+          <i className="fa-solid fa-chevron-right vhp-item-go" aria-hidden="true" />
+        </button>
+      </li>
+    )
+  }
+
+  // ── Detail (pop-up) ─────────────────────────────────────────────────────
+
+  function renderMenu(r: RentalRequest) {
     const isActive = ACTIVE_REQUEST_STATUSES.includes(r.status)
     const canDelete = ['geweigerd', 'ingetrokken', 'afgehandeld'].includes(r.status)
-    const stayed = r.departure <= today
-    const note = notes[r.id] ?? r.note
+    if (!isActive && !canDelete) return null
     return (
-      <li key={r.id} className={`p-card vhp-req${late ? ' is-late' : ''}`}>
-        <div className="vhp-req-head">
-          <div className="vhp-req-main">
-            <span className="vhp-req-title">
-              <strong>{r.group_name}</strong>
-              <span className="p-muted vhp-req-ref">{r.reference}</span>
-            </span>
-            <span className="vhp-req-meta">
-              {formatPeriod(r.arrival, r.departure)} · {nightsLabel(nights)}
-              {r.members + r.leaders > 0 && ` · ${r.members + r.leaders} pers.`}
-              {r.price.total > 0 && ` · ${formatEuro(r.price.total)}`}
-            </span>
-            <span className="p-muted vhp-req-meta">
-              {r.manual
-                ? <><i className="fa-solid fa-pen-to-square" aria-hidden="true" /> Manueel toegevoegd {formatDateTime(r.created_at)}</>
-                : <>{r.group_type}{r.group_city && `, ${r.group_city}`} · aangevraagd {formatDateTime(r.created_at)}</>}
-            </span>
-          </div>
-          <div className="vhp-req-side">
-            <span className={`p-badge ${BADGE[r.status]}`}>{REQUEST_STATUS_LABEL[r.status]}</span>
-            <PopoverMenu label={`Acties voor ${r.reference}`}>
-              {close => (
-                <>
-                  {isActive && ACTIVE_REQUEST_STATUSES.filter(s => s !== r.status).map(s => (
-                    <button key={s} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); setStatus(r, s) }}>
-                      Zet op: {REQUEST_STATUS_LABEL[s]}
-                    </button>
-                  ))}
-                  {isActive && (
-                    <>
-                      <button type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); startClose(r, 'ingetrokken') }}>
-                        <i className="fa-solid fa-rotate-left" /> Intrekken
-                      </button>
-                      <button type="button" role="menuitem" className="p-menu-item p-menu-item--danger" onClick={() => { close(); startClose(r, 'geweigerd') }}>
-                        <i className="fa-solid fa-ban" /> Weigeren
-                      </button>
-                    </>
-                  )}
-                  {canDelete && (
-                    <button type="button" role="menuitem" className="p-menu-item p-menu-item--danger" onClick={() => { close(); setDeleting(r) }}>
-                      <i className="fa-solid fa-trash" /> Verwijderen
-                    </button>
-                  )}
-                </>
-              )}
-            </PopoverMenu>
-          </div>
-        </div>
-
-        {late && (
-          <div className="p-alert p-alert--warning">
-            <i className="fa-solid fa-hourglass-half" />
-            <span>Contract al {sentDays} dagen onderweg (termijn {contractDays} dagen). Bel of mail de groep, of trek de aanvraag in.</span>
-          </div>
-        )}
-
-        {(next || r.status === 'nieuw') && (
-          <div className="p-row vhp-req-actions">
-            {next && (
-              <button type="button" className="p-btn p-btn--primary p-btn--sm" disabled={busy} onClick={() => setStatus(r, next.status)}>
-                <i className={next.icon} /> {next.label}
+      <PopoverMenu label={`Acties voor ${r.reference}`}>
+        {close => (
+          <>
+            {isActive && ACTIVE_REQUEST_STATUSES.filter(s => s !== r.status).map(s => (
+              <button key={s} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); setStatus(r, s) }}>
+                Zet op: {REQUEST_STATUS_LABEL[s]}
+              </button>
+            ))}
+            {isActive && r.status !== 'nieuw' && (
+              <button type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); startClose(r, 'ingetrokken') }}>
+                <i className="fa-solid fa-rotate-left" /> Intrekken
               </button>
             )}
+            {isActive && r.status !== 'nieuw' && (
+              <button type="button" role="menuitem" className="p-menu-item p-menu-item--danger" onClick={() => { close(); startClose(r, 'geweigerd') }}>
+                <i className="fa-solid fa-ban" /> Weigeren
+              </button>
+            )}
+            {canDelete && (
+              <button type="button" role="menuitem" className="p-menu-item p-menu-item--danger" onClick={() => { close(); setDeleting(r) }}>
+                <i className="fa-solid fa-trash" /> Verwijderen
+              </button>
+            )}
+          </>
+        )}
+      </PopoverMenu>
+    )
+  }
+
+  function renderSteps(r: RentalRequest) {
+    const steps: { label: string; done: boolean; when: string | null }[] = [
+      { label: 'Goedgekeurd', done: true, when: r.approved_at },
+      { label: 'Contract verstuurd', done: r.status !== 'goedgekeurd', when: r.contract_sent_at },
+      { label: 'Getekend ontvangen', done: r.status === 'bevestigd' || r.status === 'afgehandeld', when: r.confirmed_at },
+    ]
+    return (
+      <ol className="vhp-steps">
+        {steps.map(s => (
+          <li key={s.label} className={s.done ? 'is-done' : ''}>
+            <i className={s.done ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle'} aria-hidden="true" />
+            <span>
+              <strong>{s.label}</strong>
+              {s.done && s.when && <span className="p-muted">{formatDateTime(s.when)}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+    )
+  }
+
+  function renderDetail() {
+    const r = requests.find(x => x.id === selectedId)
+    if (!r) return null
+    const next = NEXT[r.status]
+    const busy = busyId === r.id
+    const late = isLate(r)
+    const stayed = r.departure <= today
+    const note = notes[r.id] ?? r.note
+    const isRental = RENTAL.includes(r.status) || r.status === 'afgehandeld'
+    const times = stayTimesLabel(r)
+    return (
+      <PortaalModal
+        size="lg"
+        title={r.group_name}
+        onClose={() => setSelectedId(null)}
+        headerExtra={
+          <div className="vhp-detail-actions">
             {r.status === 'nieuw' && (
               <button type="button" className="p-btn p-btn--ghost p-btn--sm" disabled={busy} onClick={() => startClose(r, 'geweigerd')}>
                 <i className="fa-solid fa-ban" /> Weigeren
               </button>
             )}
-            {late && (
-              <button type="button" className="p-btn p-btn--ghost p-btn--sm" disabled={busy} onClick={() => startClose(r, 'ingetrokken')}>
-                <i className="fa-solid fa-rotate-left" /> Intrekken
+            {next && (
+              <button type="button" className="p-btn p-btn--primary p-btn--sm" disabled={busy} onClick={() => setStatus(r, next.status)}>
+                <i className={next.icon} /> {next.label}
               </button>
             )}
-
+            {!next && <span className={`p-badge ${BADGE[r.status]}`}>{REQUEST_STATUS_LABEL[r.status]}</span>}
+            {renderMenu(r)}
           </div>
-        )}
-
-        {isActive && (
-          <div className="vhp-req-pay">
-            <label className="p-check">
-              <input type="checkbox" checked={r.huur_betaald} disabled={busy} onChange={e => patch(r, { huur_betaald: e.target.checked })} />
-              <span>Huur betaald</span>
-            </label>
-            <label className="p-check">
-              <input type="checkbox" checked={r.waarborg_betaald} disabled={busy} onChange={e => patch(r, { waarborg_betaald: e.target.checked })} />
-              <span>Waarborg betaald</span>
-            </label>
+        }
+      >
+        <div className="vhp-detail">
+          <div className="vhp-detail-top">
+            {renderDates(r)}
+            <dl className="vhp-detail-facts">
+              <div><dt>Aanvraag</dt><dd>{r.reference}{r.manual && ' · manueel'}</dd></div>
+              {times && <div><dt>Uren</dt><dd>{times}</dd></div>}
+              <div><dt>Groep</dt><dd>{renderPeople(r)}</dd></div>
+              {r.price.total > 0 && <div><dt>Huur</dt><dd>{formatEuro(r.price.total)}{r.price.deposit > 0 && ` + waarborg ${formatEuro(r.price.deposit)}`}</dd></div>}
+            </dl>
           </div>
-        )}
 
-        {(r.status === 'bevestigd' || r.status === 'afgehandeld') && renderSettlementSummary(r, stayed, busy)}
+          {late && (
+            <div className="p-alert p-alert--warning">
+              <i className="fa-solid fa-hourglass-half" />
+              <span>Contract al {daysSince(r.contract_sent_at, today)} dagen onderweg (termijn {contractDays} dagen). Bel of mail de groep, of trek de aanvraag in.</span>
+            </div>
+          )}
 
-        <details className="p-details vhp-req-details">
-          <summary>{r.manual ? 'Notitie' : 'Gegevens en contract'}</summary>
-          <div className="vhp-req-body">
-            {!r.manual && renderContract(r)}
-            <label className="p-field">
-              <span className="p-field-label">Interne notitie</span>
-              <textarea
-                className="p-input"
-                rows={2}
-                maxLength={1500}
-                value={note}
-                placeholder="bv. contract verstuurd op 3/1, gebeld op 10/1"
-                onChange={e => setNotes(n => ({ ...n, [r.id]: e.target.value }))}
-                onBlur={() => { if (note !== r.note) patch(r, { note }, 'Notitie bewaard.') }}
-              />
-            </label>
-            <p className="p-muted vhp-req-stamps">
-              {[
-                r.approved_at && `Goedgekeurd ${formatDateTime(r.approved_at)}`,
-                r.contract_sent_at && `contract verstuurd ${formatDateTime(r.contract_sent_at)}`,
-                r.confirmed_at && `bevestigd ${formatDateTime(r.confirmed_at)}`,
-                r.closed_at && `${REQUEST_STATUS_LABEL[r.status].toLowerCase()} ${formatDateTime(r.closed_at)}`,
-              ].filter(Boolean).join(' · ')}
-            </p>
-          </div>
-        </details>
-      </li>
+          {isRental && (
+            <div className="vhp-follow">
+              <section className="vhp-follow-col">
+                <h3 className="vhp-settle-title">Contract</h3>
+                {renderSteps(r)}
+              </section>
+              <section className="vhp-follow-col">
+                <h3 className="vhp-settle-title">Betalingen</h3>
+                <label className="p-check">
+                  <input type="checkbox" checked={r.waarborg_betaald} disabled={busy || r.status === 'afgehandeld'} onChange={e => patch(r, { waarborg_betaald: e.target.checked })} />
+                  <span>Waarborg betaald{r.price.deposit > 0 && ` (${formatEuro(r.price.deposit)})`}</span>
+                </label>
+                <label className="p-check">
+                  <input type="checkbox" checked={r.huur_betaald} disabled={busy || r.status === 'afgehandeld'} onChange={e => patch(r, { huur_betaald: e.target.checked })} />
+                  <span>Huur betaald{r.price.total > 0 && ` (${formatEuro(r.price.total)})`}</span>
+                </label>
+                <p className="p-muted vhp-req-stamps">Waarborg terugstorten doe je bij de afrekening, na het verblijf.</p>
+              </section>
+            </div>
+          )}
+
+          {(r.status === 'bevestigd' || r.status === 'afgehandeld') && renderSettlementSummary(r, stayed, busy)}
+
+          {!r.manual && renderContract(r)}
+
+          <label className="p-field">
+            <span className="p-field-label">Interne notitie</span>
+            <textarea
+              className="p-input"
+              rows={2}
+              maxLength={1500}
+              value={note}
+              placeholder="bv. contract verstuurd op 3/1, gebeld op 10/1"
+              onChange={e => setNotes(n => ({ ...n, [r.id]: e.target.value }))}
+              onBlur={() => { if (note !== r.note) patch(r, { note }, 'Notitie bewaard.') }}
+            />
+          </label>
+          <p className="p-muted vhp-req-stamps">
+            {[
+              r.manual ? `Manueel toegevoegd ${formatDateTime(r.created_at)}` : `Aangevraagd ${formatDateTime(r.created_at)}`,
+              r.closed_at && `${REQUEST_STATUS_LABEL[r.status].toLowerCase()} ${formatDateTime(r.closed_at)}`,
+            ].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+      </PortaalModal>
     )
   }
 
@@ -618,66 +787,101 @@ export default function AanvragenPanel({ requests, egwRates, bankIban, contractD
     )
   }
 
-  return (
-    <>
-      {years.length > 0 && (
-        <TopbarActions>
-          <select className="p-input vhp-year" aria-label="Jaar voor de export" value={exportYear} onChange={e => setExportYear(e.target.value)}>
-            {years.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
-          <button type="button" className="p-btn p-btn--secondary" onClick={exportYearXlsx}>
-            <IconLabel icon="fa-solid fa-file-excel" label="Exporteren" />
-          </button>
-        </TopbarActions>
-      )}
-      {requests.length === 0 ? (
-        <EmptyState
-          icon="fa-solid fa-inbox"
-          title="Nog geen aanvragen"
-          text="Groepen vragen vrije nachten aan op de verhuurpagina. Hier volg je ze op. Boekingen via Kampas of mail voeg je toe in de Kalender."
-        />
-      ) : (
-        <>
-          <section className="p-section">
+  function renderInbox() {
+    return (
+      <>
+        <section className="p-section">
+          <div className="p-section-head">
+            <div>
+              <h2 className="p-section-title">Nieuwe aanvragen <span className="p-section-count">{inbox.length}</span></h2>
+              <p className="p-section-sub">Klik op een aanvraag om alles te zien en ze goed te keuren of te weigeren.</p>
+            </div>
+          </div>
+          {inbox.length === 0 ? (
+            <EmptyState
+              icon="fa-solid fa-inbox"
+              title="Geen nieuwe aanvragen"
+              text="Groepen vragen vrije nachten aan op de verhuurpagina. Goedgekeurde aanvragen vind je bij Verhuringen. Boekingen via Kampas of mail voeg je toe in de Kalender."
+            />
+          ) : (
+            <ul className="vhp-list">{inbox.map(r => renderItem(r, 'nieuw'))}</ul>
+          )}
+        </section>
+
+        {refused.length > 0 && (
+          <details className="p-details vhp-past">
+            <summary>Geweigerd en ingetrokken <span className="p-section-count">{refused.length}</span></summary>
+            <ul className="vhp-list">{refused.map(r => renderItem(r, 'archief'))}</ul>
+          </details>
+        )}
+      </>
+    )
+  }
+
+  function renderRentals() {
+    return (
+      <>
+        {years.length > 0 && (
+          <TopbarActions>
+            <select className="p-input vhp-year" aria-label="Jaar voor de export" value={exportYear} onChange={e => setExportYear(e.target.value)}>
+              {years.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <button type="button" className="p-btn p-btn--secondary" onClick={exportYearXlsx}>
+              <IconLabel icon="fa-solid fa-file-excel" label="Exporteren" />
+            </button>
+          </TopbarActions>
+        )}
+
+        {toSettle.length > 0 && (
+          <section className="p-section vhp-urgent">
             <div className="p-section-head">
               <div>
-                <h2 className="p-section-title">Op te volgen <span className="p-section-count">{open.length}</span></h2>
-                <p className="p-section-sub">Goedkeuren, contract per mail sturen, en bevestigen als het getekende contract terug is.</p>
+                <h2 className="p-section-title">Af te handelen <span className="p-section-count">{toSettle.length}</span></h2>
+                <p className="p-section-sub">Voorbije verblijven: meterstanden en kosten invullen, de afrekening mailen en de waarborg terugstorten. Zo snel mogelijk.</p>
               </div>
             </div>
-            {open.length === 0 ? <p className="p-muted">Niets op te volgen.</p> : <ul className="vhp-list">{open.map(renderRequest)}</ul>}
+            <ul className="vhp-list">{toSettle.map(r => renderItem(r, 'voorbij'))}</ul>
           </section>
+        )}
 
-          {toSettle.length > 0 && (
-            <section className="p-section">
-              <div className="p-section-head">
-                <div>
-                  <h2 className="p-section-title">Af te rekenen <span className="p-section-count">{toSettle.length}</span></h2>
-                  <p className="p-section-sub">Meterstanden en kosten invullen, de afrekening mailen, en afvinken als de waarborg teruggestort is.</p>
-                </div>
+        <section className="p-section">
+          <div className="p-section-head">
+            <div>
+              <h2 className="p-section-title">Komende verhuringen <span className="p-section-count">{upcoming.length}</span></h2>
+              <p className="p-section-sub">Contract sturen, getekend contract en betalingen opvolgen. Klik voor alle gegevens.</p>
+            </div>
+          </div>
+          {byMonth.length === 0 ? (
+            <EmptyState
+              icon="fa-solid fa-house-flag"
+              title="Geen komende verhuringen"
+              text="Een aanvraag die je goedkeurt, komt hier te staan tot ze afgehandeld is."
+            />
+          ) : (
+            byMonth.map(([ym, list]) => (
+              <div key={ym} className="vhp-month">
+                <h3 className="vhp-month-title">{monthTitle(ym)}</h3>
+                <ul className="vhp-list">{list.map(r => renderItem(r, 'komend'))}</ul>
               </div>
-              <ul className="vhp-list">{toSettle.map(renderRequest)}</ul>
-            </section>
+            ))
           )}
+        </section>
 
-          {confirmed.length > 0 && (
-            <section className="p-section">
-              <div className="p-section-head">
-                <h2 className="p-section-title">Bevestigd <span className="p-section-count">{confirmed.length}</span></h2>
-              </div>
-              <ul className="vhp-list">{confirmed.map(renderRequest)}</ul>
-            </section>
-          )}
+        {done.length > 0 && (
+          <details className="p-details vhp-past">
+            <summary>Afgehandeld <span className="p-section-count">{done.length}</span></summary>
+            <ul className="vhp-list">{done.map(r => renderItem(r, 'archief'))}</ul>
+          </details>
+        )}
+      </>
+    )
+  }
 
-          {archive.length > 0 && (
-            <details className="p-details vhp-past">
-              <summary>Archief <span className="p-section-count">{archive.length}</span></summary>
-              <ul className="vhp-list">{archive.map(renderRequest)}</ul>
-            </details>
-          )}
-        </>
-      )}
+  return (
+    <>
+      {view === 'aanvragen' ? renderInbox() : renderRentals()}
 
+      {renderDetail()}
       {renderSettleModal()}
       {renderCloseModal()}
 

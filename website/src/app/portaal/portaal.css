@@ -1838,6 +1838,77 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 .vhp-past { margin-top: 20px; }
 .vhp-past > .vhp-list { padding: 4px 14px 16px; }
 
+/* Lijst van aanvragen en verhuringen: grote data, groep, status. Klik = pop-up. */
+.vhp-item {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--p-line);
+  border-radius: var(--p-r);
+  background: #FFFFFF;
+  color: var(--p-text, #162544);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.vhp-item:hover { border-color: var(--p-navy-2); box-shadow: 0 2px 10px rgba(22, 37, 68, 0.08); }
+.vhp-item:focus-visible { outline: 2px solid var(--p-navy-2); outline-offset: 2px; }
+.vhp-item.is-late { border-left: 4px solid var(--p-warning); }
+.vhp-item-date { display: flex; flex-direction: column; gap: 2px; }
+.vhp-item-date > strong { font-size: 1.3rem; font-weight: 800; line-height: 1.15; color: var(--p-navy); white-space: nowrap; }
+.vhp-item-date > span { font-size: 0.8rem; color: var(--p-muted); }
+.vhp-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vhp-item-group { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vhp-item-sub { font-size: 0.85rem; color: var(--p-muted); }
+.vhp-item-sub:empty { display: none; }
+.vhp-item-cols { display: flex; align-items: center; gap: 24px; }
+.vhp-item-col { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 120px; font-size: 0.85rem; }
+.vhp-item-label { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--p-muted); }
+.vhp-item-go { color: var(--p-muted); }
+.vhp-paids { display: flex; gap: 12px; }
+.vhp-paid { display: inline-flex; align-items: center; gap: 5px; font-size: 0.85rem; color: var(--p-muted); white-space: nowrap; }
+.vhp-paid.is-ok { color: var(--p-success); font-weight: 700; }
+.vhp-month + .vhp-month { margin-top: 16px; }
+.vhp-month-title { margin: 0 0 8px; font-size: 0.8rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--p-muted); }
+.vhp-urgent .vhp-item { border-left: 4px solid var(--p-warning); }
+@media (max-width: 767px) {
+  .vhp-item { grid-template-columns: minmax(0, 1fr) 16px; gap: 8px 12px; }
+  .vhp-item-date { grid-column: 1; }
+  .vhp-item-main { grid-column: 1; }
+  .vhp-item-cols { grid-column: 1; flex-wrap: wrap; gap: 8px 20px; }
+  .vhp-item-go { grid-column: 2; grid-row: 1 / span 3; }
+  .vhp-item-col { min-width: 0; }
+}
+
+/* Detail-pop-up van een aanvraag of verhuur */
+.vhp-detail-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.vhp-detail { display: flex; flex-direction: column; gap: 16px; }
+.vhp-detail-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: start; padding: 14px 16px; border-radius: var(--p-r); background: var(--p-navy-soft); }
+.vhp-detail-top .vhp-item-date > strong { font-size: 1.6rem; }
+.vhp-detail-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; }
+.vhp-detail-facts dt { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--p-muted); }
+.vhp-detail-facts dd { margin: 2px 0 0; font-weight: 600; font-size: 0.9rem; }
+.vhp-follow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.vhp-follow-col { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--p-line); border-radius: var(--p-r); }
+.vhp-follow-col .vhp-settle-title { margin: 0; }
+.vhp-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vhp-steps li { display: flex; gap: 8px; align-items: flex-start; font-size: 0.88rem; color: var(--p-muted); }
+.vhp-steps li > i { margin-top: 3px; }
+.vhp-steps li > span { display: flex; flex-direction: column; }
+.vhp-steps li .p-muted { font-size: 0.78rem; }
+.vhp-steps li.is-done { color: var(--p-text, #162544); }
+.vhp-steps li.is-done > i { color: var(--p-success); }
+@media (max-width: 767px) {
+  .vhp-detail-top { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .vhp-follow { grid-template-columns: minmax(0, 1fr); }
+  .p-modal-head:has(.vhp-detail-actions) { flex-wrap: wrap; }
+  .p-modal-head:has(.vhp-detail-actions) .vhp-detail-actions { order: 3; width: 100%; justify-content: flex-start; }
+}
+
 /* Kalender: elke dag = de nacht die dan begint. Dicht = rood, open = groen,
    in optie = oranje, bezet = navy. Slepen selecteert, dus geen tekstselectie. */
 .vhk-month { margin-bottom: 12px; }

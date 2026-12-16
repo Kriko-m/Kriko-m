@@ -8,7 +8,7 @@ export const metadata = { title: 'Verhuur' }
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.kriko-m.be'
 
-const TABS: VerhuurTab[] = ['aanvragen', 'kalender', 'tarieven']
+const TABS: VerhuurTab[] = ['aanvragen', 'verhuringen', 'kalender', 'tarieven']
 
 export default async function VerhuurPortaalPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   await requirePortalPage('verhuur')

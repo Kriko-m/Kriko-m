@@ -22,7 +22,7 @@ import {
   type RentalSettings,
 } from '@/lib/verhuur'
 
-export type VerhuurTab = 'aanvragen' | 'kalender' | 'tarieven'
+export type VerhuurTab = 'aanvragen' | 'verhuringen' | 'kalender' | 'tarieven'
 
 interface Props {
   initialRequests: RentalRequest[]
@@ -73,9 +73,11 @@ export default function VerhuurClient({ initialRequests, initialOpenNights, init
   const today = toLocalDateStr(new Date())
   const settingsDirty = JSON.stringify(draft) !== JSON.stringify(editablePart(saved))
 
-  // Teller op het tabblad: op te volgen + af te rekenen.
-  const openRequests = requests.filter(r =>
-    ['nieuw', 'goedgekeurd', 'contract_verstuurd'].includes(r.status) || (r.status === 'bevestigd' && r.departure <= today)
+  // Tellers op de tabbladen: nieuwe aanvragen, en verhuringen waar iets voor te doen is
+  // (contract nog te sturen of verblijf voorbij en nog niet afgehandeld).
+  const newRequests = requests.filter(r => r.status === 'nieuw').length
+  const rentalTodo = requests.filter(r =>
+    r.status === 'goedgekeurd' || (['contract_verstuurd', 'bevestigd'].includes(r.status) && r.departure <= today)
   ).length
 
   function onRequestChange(updated: RentalRequest | null, removedId?: string) {
@@ -356,14 +358,17 @@ export default function VerhuurClient({ initialRequests, initialOpenNights, init
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: 'aanvragen', label: 'Aanvragen', icon: 'fa-solid fa-inbox', count: openRequests },
+          { id: 'aanvragen', label: 'Aanvragen', icon: 'fa-solid fa-inbox', count: newRequests || undefined },
+          { id: 'verhuringen', label: 'Verhuringen', icon: 'fa-solid fa-house-flag', count: rentalTodo || undefined },
           { id: 'kalender', label: 'Kalender', icon: 'fa-regular fa-calendar-days' },
           { id: 'tarieven', label: 'Tarieven en info', icon: 'fa-solid fa-sliders' },
         ]}
       />
 
-      {tab === 'aanvragen' && (
+      {(tab === 'aanvragen' || tab === 'verhuringen') && (
         <AanvragenPanel
+          key={tab}
+          view={tab}
           requests={requests}
           egwRates={saved.egw_rates}
           bankIban={saved.bank_iban}
