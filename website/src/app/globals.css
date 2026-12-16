@@ -9205,7 +9205,6 @@ textarea.ev-input { resize: vertical; }
 select.ev-input { cursor: pointer; }
 .ev-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; letter-spacing: 0.03em; }
 .ev-pay { padding: 16px 18px; border-radius: 12px; background: #F0ECE4; border: 1px solid #E2D8CB; display: flex; flex-direction: column; gap: 8px; }
-.ev-pay--site { background: var(--ev-ok-bg); border-color: #C2D9C9; }
 .ev-pay p { margin: 0; font-size: 0.92rem; line-height: 1.5; }
 .ev-pay-note { color: var(--ev-muted); }
 .ev-paydl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 0.95rem; }
@@ -9321,6 +9320,16 @@ fieldset.ev-q { margin: 0; }
 .ev-fixed { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: #FAF6EE; font-weight: 600; }
 .ev-gf-sum { display: flex; flex-direction: column; gap: 12px; }
 .ev-gf-sum > .ev-sum-total:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+/* Stap 2: overzicht voor het inschrijven */
+.ev-steps { display: flex; gap: 14px; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ev-muted); }
+.ev-steps .is-on { color: var(--ev-primary); }
+.ev-review-title { margin: 0; font-family: var(--font-nunito), sans-serif; font-size: 1.35rem; font-weight: 800; color: var(--ev-primary-dark); }
+.ev-review-who { display: grid; grid-template-columns: minmax(90px, max-content) 1fr; gap: 6px 16px; margin: 0; font-size: 0.95rem; }
+.ev-review-who dt { color: var(--ev-muted); }
+.ev-review-who dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ev-review-actions { display: flex; gap: 10px; align-items: stretch; }
+.ev-review-actions .ev-btn { flex: none; border-radius: 12px; cursor: pointer; font: inherit; font-weight: 700; }
+.ev-review-actions .ev-submit { flex: 1 1 auto; width: auto; }
 
 @container (max-width: 600px) {
     .ev-gf .ev-card { padding: 18px 16px; }

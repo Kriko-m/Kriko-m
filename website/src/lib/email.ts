@@ -606,7 +606,6 @@ interface EventRegistrationConfirmationParams {
   lines: { name: string; quantity: number; price: number }[]
   answers: { label: string; value: string }[]
   total: number
-  paymentChoice: 'overschrijving' | 'ter_plaatse'
   bankIban: string
   bankHolder: string
   /** Tekstblokken onder "Na het inschrijven" in het formulier. */
@@ -625,10 +624,9 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
 
   const {
     to, eventTitle, formTitle, eventWhen, eventLocation, reference, voornaam, naam, lines, answers,
-    total, paymentChoice, bankIban, bankHolder, afterTexts, pageUrl, otherForms = [],
+    total, bankIban, bankHolder, afterTexts, pageUrl, otherForms = [],
   } = params
   const extras = afterTexts.filter(t => t.title.trim() || t.text.trim())
-  const onSite = paymentChoice === 'ter_plaatse'
   const filledAnswers = answers.filter(a => a.value.trim())
 
   const lineRows = lines.map(l => `<tr>
@@ -638,21 +636,15 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
 
   const paymentHtml = total <= 0
     ? ''
-    : onSite
-      ? `<div style="background:#EEF5F1;border:1.5px solid #C2D9C9;border-radius:10px;padding:16px 20px;margin-top:18px;">
-          <h3 style="margin:0 0 6px;font-size:15px;color:#1A3D2A;">Betalen aan de kassa</h3>
-          <p style="margin:0;font-size:13px;color:#1A3D2A;line-height:1.5;">Je betaalt <strong>${euro(total)}</strong> bij aankomst aan de kassa (cash of Payconiq). Liever toch vooraf overschrijven? Dat kan nog altijd met de gegevens hieronder.</p>
-          <p style="margin:10px 0 0;font-size:13px;color:#1A3D2A;">IBAN <strong style="font-family:monospace;">${esc(bankIban)}</strong> &middot; mededeling <strong style="font-family:monospace;">${esc(reference)}</strong></p>
-        </div>`
-      : `<div style="background:#F0ECE4;border:1.5px solid #E2E8F0;border-radius:10px;padding:16px 20px;margin-top:18px;">
-          <h3 style="margin:0 0 10px;font-size:15px;color:#162544;">Betalen via overschrijving</h3>
+    : `<div style="background:#F0ECE4;border:1.5px solid #E2E8F0;border-radius:10px;padding:16px 20px;margin-top:18px;">
+          <h3 style="margin:0 0 10px;font-size:15px;color:#162544;">Gelieve ${euro(total)} over te schrijven</h3>
           <table style="width:100%;border-collapse:collapse;font-size:13px;">
             ${bankHolder ? `<tr><td style="padding:4px 0;color:#666;width:120px;">Begunstigde:</td><td style="padding:4px 0;font-weight:bold;color:#162544;">${esc(bankHolder)}</td></tr>` : ''}
             <tr><td style="padding:4px 0;color:#666;width:120px;">IBAN:</td><td style="padding:4px 0;font-family:monospace;font-weight:bold;color:#162544;letter-spacing:0.05em;">${esc(bankIban)}</td></tr>
             <tr><td style="padding:4px 0;color:#666;">Bedrag:</td><td style="padding:4px 0;font-weight:bold;font-size:15px;color:#162544;">${euro(total)}</td></tr>
             <tr><td style="padding:4px 0;color:#666;">Mededeling:</td><td style="padding:4px 0;font-family:monospace;font-weight:bold;font-size:15px;color:#162544;letter-spacing:0.05em;">${esc(reference)}</td></tr>
           </table>
-          <p style="margin:10px 0 0;font-size:12px;color:#666;">Vermeld zeker de mededeling, zo vinden we je betaling meteen terug. Niet betaald voor het evenement? Dan betaal je gewoon aan de kassa.</p>
+          <p style="margin:10px 0 0;font-size:12px;color:#666;">Vermeld zeker de mededeling, zo vinden we je betaling meteen terug.</p>
         </div>`
 
   const html = `<!doctype html><html><body style="margin:0;background:#F0ECE4;font-family:Arial,Helvetica,sans-serif;color:#2b2b2b;">
@@ -713,9 +705,7 @@ export async function sendEventRegistrationConfirmation(params: EventRegistratio
     ...(filledAnswers.length ? ['', ...filledAnswers.map(a => `${a.label}: ${a.value}`)] : []),
     ``,
     ...(total > 0
-      ? onSite
-        ? [`Je betaalt ${euro(total)} aan de kassa (cash of Payconiq).`, `Toch vooraf overschrijven: ${bankIban}, mededeling ${reference}.`]
-        : [`Betalen via overschrijving:`, `IBAN: ${bankIban}${bankHolder ? ` (${bankHolder})` : ''}`, `Bedrag: ${euro(total)}`, `Mededeling: ${reference}`]
+      ? [`Gelieve ${euro(total)} over te schrijven:`, `IBAN: ${bankIban}${bankHolder ? ` (${bankHolder})` : ''}`, `Bedrag: ${euro(total)}`, `Mededeling: ${reference}`]
       : []),
     ...extras.flatMap(t => ['', ...[t.title.trim(), t.text.trim()].filter(Boolean)]),
     ...otherForms.map(f => `Ook inschrijven voor ${f.title}: ${f.url}`),

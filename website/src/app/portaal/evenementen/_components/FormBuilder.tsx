@@ -16,14 +16,12 @@ import {
   canCountPeople,
   formHasPrices,
   formProblems,
-  formatReference,
   sameIban,
   isChoice,
   newBlock,
   newId,
   newOption,
   priceModesFor,
-  slugify,
   type BlockOption,
   type BlockType,
   type EventForm,
@@ -194,6 +192,15 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
       return
     }
     onDeleted()
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(publicUrl)
+      setToast({ type: 'success', text: saved.status === 'concept' ? 'Link gekopieerd. Hij werkt pas als het formulier open staat.' : 'Link gekopieerd.' })
+    } catch {
+      setToast({ type: 'error', text: 'Kopiëren lukte niet.' })
+    }
   }
 
   /* ── Status (keuzemenu bovenaan de instellingen) ─────────────────── */
@@ -488,17 +495,11 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
             <span className="p-field-label">Status</span>
             <div className="p-evf-status-row">
               {renderStatusMenu()}
-              <span className="p-field-hint">{STATUS_HINT[saved.status]}</span>
+              <button type="button" className="p-btn p-btn--secondary p-evf-link-btn" onClick={copyLink} title={publicUrl}>
+                <IconLabel icon="fa-solid fa-link" label="Link kopiëren" />
+              </button>
             </div>
           </div>
-          <label className="p-field">
-            <span className="p-field-label">Link</span>
-            <div className="p-ev-slug">
-              <span className="p-muted">…/evenementen/</span>
-              <input className="p-input" value={form.slug} maxLength={60} onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} onBlur={() => set('slug', slugify(form.slug))} />
-            </div>
-            {saved.status !== 'concept' && form.slug !== saved.slug && <span className="p-field-hint">Wie de oude link kreeg, komt op een foutpagina.</span>}
-          </label>
           <label className="p-field">
             <span className="p-field-label">Inschrijven tot en met</span>
             <input type="date" className="p-input" value={form.closes_on ?? ''} onChange={e => set('closes_on', e.target.value || null)} />
@@ -514,7 +515,7 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
                 <input className="p-input" value={form.bank_iban} maxLength={40} onChange={e => set('bank_iban', e.target.value.toUpperCase())} placeholder="BE.. .... .... ...." />
                 <button
                   type="button"
-                  className="p-btn p-btn--secondary p-btn--sm"
+                  className="p-btn p-btn--secondary"
                   onClick={() => set('bank_iban', VZW_IBAN)}
                   disabled={sameIban(form.bank_iban, VZW_IBAN)}
                   title={`Rekening van de vzw: ${VZW_IBAN}`}
@@ -530,11 +531,10 @@ export default function FormBuilder({ initialForm, event, registrationCount, sit
                 value={form.ref_prefix}
                 maxLength={10}
                 disabled={prefixLocked}
+                title={prefixLocked ? 'Ligt vast: het formulier stond al open.' : 'Ligt vast zodra het formulier open staat.'}
                 onChange={e => set('ref_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
               />
-              <span className="p-field-hint">bv. {formatReference(form.ref_prefix || 'BBQ27', 1)}{prefixLocked ? ' · ligt vast' : ' · ligt vast zodra het formulier open staat'}</span>
             </label>
-            <p className="p-field-hint">Betalen kan altijd ook aan de kassa (cash of Payconiq).</p>
           </div>
         ) : (
           <p className="p-field-hint">Geen prijzen in dit formulier: er wordt niets over betalen gevraagd.</p>

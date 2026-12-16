@@ -76,7 +76,8 @@ export async function POST(req: NextRequest) {
     const built = buildRegistration(form, body.values, true)
     if (!built.ok) return NextResponse.json({ error: built.error }, { status: 400 })
 
-    const paymentChoice = body.payment_choice === 'ter_plaatse' ? 'ter_plaatse' : 'overschrijving'
+    // Betalen gebeurt altijd met een overschrijving (wie het vergeet, betaalt aan de kassa).
+    const paymentChoice = 'overschrijving' as const
 
     // Rate limit pas na de goedkope controles (elke inschrijving verstuurt een mail).
     if (!(await checkRateLimit(req, 'evenementen'))) {
@@ -119,7 +120,6 @@ export async function POST(req: NextRequest) {
         lines: registration.lines,
         answers: registration.answers,
         total: registration.total,
-        paymentChoice,
         bankIban: form.bank_iban,
         bankHolder,
         afterTexts: afterBlocks(form.blocks).map(b => ({ title: b.title, text: b.description })),

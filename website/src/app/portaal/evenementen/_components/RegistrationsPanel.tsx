@@ -10,7 +10,6 @@ import { downloadXlsx } from '@/lib/xlsx'
 import FormBlockFields from '@/components/evenementen/FormBlockFields'
 import {
   PAID_VIA_LABEL,
-  PAYMENT_CHOICE_LABEL,
   REGISTRATION_STATUS_LABEL,
   buildRegistration,
   formHasPrices,
@@ -20,7 +19,6 @@ import {
   type FormValues,
   type EventRegistration,
   type PaidVia,
-  type PaymentChoice,
   type RegistrationStatus,
 } from '@/lib/evenementen'
 import { answerColumns, byName, cellOf, registrationSheet, type AnswerColumn } from '@/lib/evenementen-table'
@@ -33,7 +31,7 @@ interface Props {
 }
 
 /** Sorteren via de kolomkoppen; nog eens klikken draait de volgorde om. */
-type SortKey = 'nummer' | 'naam' | 'totaal' | 'betaling' | 'status'
+type SortKey = 'nummer' | 'naam' | 'totaal' | 'status'
 type SortDir = 'asc' | 'desc'
 const STATUS_ORDER: Record<RegistrationStatus, number> = { open: 0, betaald: 1, geannuleerd: 2 }
 
@@ -43,28 +41,28 @@ interface Draft {
   naam: string
   email: string
   values: FormValues
-  payment_choice: PaymentChoice
   status: RegistrationStatus
   paid_via: PaidVia | ''
   note: string
 }
 
 function emptyDraft(): Draft {
-  return { id: null, voornaam: '', naam: '', email: '', values: {}, payment_choice: 'ter_plaatse', status: 'open', paid_via: '', note: '' }
+  return { id: null, voornaam: '', naam: '', email: '', values: {}, status: 'open', paid_via: '', note: '' }
 }
 
 function draftOf(form: EventForm, r: EventRegistration): Draft {
   return {
     id: r.id, voornaam: r.voornaam, naam: r.naam, email: r.email,
     values: valuesOf(form, r),
-    payment_choice: r.payment_choice, status: r.status, paid_via: r.paid_via ?? '', note: r.note,
+    status: r.status, paid_via: r.paid_via ?? '', note: r.note,
   }
 }
 
+/** Korte status in de tabel: "Betaald", of "/" zolang er niet betaald is. */
 function statusBadge(r: EventRegistration, priced: boolean) {
-  if (r.status === 'betaald') return <span className="p-badge p-badge--success">Betaald{r.paid_via ? ` · ${PAID_VIA_LABEL[r.paid_via]}` : ''}</span>
-  if (r.status === 'geannuleerd') return <span className="p-badge p-badge--neutral">Geannuleerd</span>
-  return priced ? <span className="p-badge p-badge--warning">Niet betaald</span> : <span className="p-badge p-badge--info">Ingeschreven</span>
+  if (r.status === 'betaald') return <span className="p-ev-st p-ev-st--paid" title={r.paid_via ? `Betaald via ${PAID_VIA_LABEL[r.paid_via].toLowerCase()}` : 'Betaald'}>Betaald</span>
+  if (r.status === 'geannuleerd') return <span className="p-ev-st p-ev-st--cancel">Geannuleerd</span>
+  return priced ? <span className="p-ev-st p-ev-st--open" title="Nog niet betaald">/</span> : <span className="p-ev-st p-ev-st--open">Ingeschreven</span>
 }
 
 const plural = (n: number, one: string, more: string) => (n === 1 ? one : more)
@@ -126,7 +124,6 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
       switch (sort.key) {
         case 'nummer': return a.number - b.number
         case 'totaal': return a.total - b.total
-        case 'betaling': return PAYMENT_CHOICE_LABEL[a.payment_choice].localeCompare(PAYMENT_CHOICE_LABEL[b.payment_choice], 'nl')
         case 'status': return STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
         default: return byName(a, b)
       }
@@ -170,7 +167,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
         form_id: form.id,
         voornaam: draft.voornaam, naam: draft.naam, email: draft.email,
         values: draft.values,
-        payment_choice: draft.payment_choice, status: draft.status,
+        status: draft.status,
         paid_via: draft.status === 'betaald' ? (draft.paid_via || null) : null,
         note: draft.note,
       }
@@ -321,15 +318,48 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
   const twoRows = columnGroups.some(g => g.title !== null)
   const span = twoRows ? 2 : undefined
 
+  function renderToolbar() {
+    return (
+      <div className="p-ev-regbar">
+        <div className="p-search p-ev-regbar-search">
+          <i className="fa-solid fa-magnifying-glass" />
+          <input className="p-input" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Zoek op naam, mededeling, e-mail…" aria-label="Zoeken" />
+        </div>
+        <div className="p-ev-regbar-actions">
+          <PopoverMenu
+            label="Exporteren"
+            buttonClassName="p-btn p-btn--ghost"
+            trigger={<><IconLabel icon="fa-solid fa-file-export" label="Exporteren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
+          >
+            {close => (
+              <>
+                <button type="button" role="menuitem" className="p-menu-item" disabled={visible.length === 0} onClick={() => { close(); exportXlsx() }}>
+                  <i className="fa-solid fa-file-excel" /> Excel-bestand{visible.length !== regs.length ? ` (${visible.length} getoonde rijen)` : ''}
+                </button>
+                <button type="button" role="menuitem" className="p-menu-item" disabled={!sheetToken} onClick={() => { close(); setSheetOpen(true) }}>
+                  <i className="fa-brands fa-google-drive" /> Live Google Sheet…
+                </button>
+              </>
+            )}
+          </PopoverMenu>
+          <button type="button" className="p-btn p-btn--primary" onClick={() => { setModalError(''); setDraft(emptyDraft()) }}>
+            <IconLabel icon="fa-solid fa-plus" label="Manueel toevoegen" />
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   function renderTable() {
     if (regs.length === 0) {
-      return <EmptyState icon="fa-solid fa-inbox" title="Nog geen inschrijvingen" text={form.status === 'open' ? 'Zodra iemand inschrijft, verschijnt die hier.' : 'Zet het formulier op Open om inschrijvingen te ontvangen.'} />
+      return <div className="p-card p-ev-table-card">{renderToolbar()}<EmptyState icon="fa-solid fa-inbox" title="Nog geen inschrijvingen" text={form.status === 'open' ? 'Zodra iemand inschrijft, verschijnt die hier.' : 'Zet het formulier op Open om inschrijvingen te ontvangen.'} /></div>
     }
     if (visible.length === 0) {
-      return <EmptyState icon="fa-solid fa-magnifying-glass" title="Niets gevonden" text="Pas je zoekterm aan." />
+      return <div className="p-card p-ev-table-card">{renderToolbar()}<EmptyState icon="fa-solid fa-magnifying-glass" title="Niets gevonden" text="Pas je zoekterm aan." /></div>
     }
     return (
       <div className="p-card p-card--flush p-ev-table-card">
+        {renderToolbar()}
         <StickyHScroll>
           <table className="p-table p-ev-table">
             <thead>
@@ -340,7 +370,6 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
                   ? <th key={g.key} colSpan={g.cols.length} className="p-ev-group" title={g.title}>{g.title}</th>
                   : <th key={g.key} rowSpan={span} className={g.cols[0].kind === 'qty' ? 'is-center p-ev-qtyhead' : 'p-ev-anshead'} title={g.cols[0].label}>{g.cols[0].label}</th>))}
                 {priced && renderSortHead('totaal', 'Totaal', 'is-num', span)}
-                {priced && renderSortHead('betaling', 'Betaling', undefined, span)}
                 {renderSortHead('status', 'Status', undefined, span)}
                 <th rowSpan={span} aria-label="Notitie" />
               </tr>
@@ -356,7 +385,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
               {visible.map(r => (
                 <tr key={r.id} className={`is-clickable${r.status === 'geannuleerd' ? ' is-cancelled' : ''}`} onClick={() => { setModalError(''); setDraft(draftOf(form, r)) }}>
                   <td className="p-ev-ref p-ev-stick1">{r.reference}</td>
-                  <td className="p-ev-name p-ev-stick2"><strong>{r.naam}</strong> {r.voornaam}{r.source === 'manueel' && <span className="p-ev-manual" title="Manueel toegevoegd"> M</span>}</td>
+                  <td className="p-ev-name p-ev-stick2">{r.naam} {r.voornaam}{r.source === 'manueel' && <span className="p-ev-manual" title="Manueel toegevoegd"> M</span>}</td>
                   {columnGroups.flatMap(g => g.cols.map((c, i) => {
                     const v = cellOf(r, c)
                     const start = g.title !== null && i === 0 ? ' is-groupstart' : ''
@@ -364,7 +393,6 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
                     return <td key={c.key} className="p-ev-answer" title={String(v)}>{v}</td>
                   }))}
                   {priced && <td className="is-num"><strong>{formatPrice(r.total)}</strong></td>}
-                  {priced && <td>{PAYMENT_CHOICE_LABEL[r.payment_choice]}</td>}
                   <td onClick={e => e.stopPropagation()}>{renderStatusCell(r)}</td>
                   <td>{r.note && <i className="fa-regular fa-note-sticky" title={r.note} />}</td>
                 </tr>
@@ -431,20 +459,13 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
           {priced ? (
             <div className="p-form-row">
               <label className="p-field">
-                <span className="p-field-label">Betaalkeuze</span>
-                <select className="p-input" value={draft.payment_choice} onChange={e => setD({ payment_choice: e.target.value === 'overschrijving' ? 'overschrijving' : 'ter_plaatse' })}>
-                  <option value="overschrijving">Overschrijving</option>
-                  <option value="ter_plaatse">Aan de kassa</option>
-                </select>
-              </label>
-              <label className="p-field">
                 <span className="p-field-label">Status</span>
                 <select
                   className="p-input"
                   value={draft.status}
                   onChange={e => {
                     const status = e.target.value as RegistrationStatus
-                    setD({ status, paid_via: status === 'betaald' && !draft.paid_via ? (draft.payment_choice === 'overschrijving' ? 'overschrijving' : 'cash') : draft.paid_via })
+                    setD({ status, paid_via: status === 'betaald' && !draft.paid_via ? 'overschrijving' : draft.paid_via })
                   }}
                 >
                   <option value="open">Niet betaald</option>
@@ -486,34 +507,7 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     <>
       {renderSummary()}
 
-      <section className="p-section">
-        <div className="p-ev-regbar">
-          <div className="p-search p-ev-regbar-search">
-            <i className="fa-solid fa-magnifying-glass" />
-            <input className="p-input" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Zoek op naam, mededeling, e-mail…" aria-label="Zoeken" />
-          </div>
-          <div className="p-ev-regbar-actions">
-            <PopoverMenu
-              label="Exporteren"
-              buttonClassName="p-btn p-btn--ghost"
-              trigger={<><IconLabel icon="fa-solid fa-file-export" label="Exporteren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
-            >
-              {close => (
-                <>
-                  <button type="button" role="menuitem" className="p-menu-item" disabled={visible.length === 0} onClick={() => { close(); exportXlsx() }}>
-                    <i className="fa-solid fa-file-excel" /> Excel-bestand{visible.length !== regs.length ? ` (${visible.length} getoonde rijen)` : ''}
-                  </button>
-                  <button type="button" role="menuitem" className="p-menu-item" disabled={!sheetToken} onClick={() => { close(); setSheetOpen(true) }}>
-                    <i className="fa-brands fa-google-drive" /> Live Google Sheet…
-                  </button>
-                </>
-              )}
-            </PopoverMenu>
-            <button type="button" className="p-btn p-btn--primary" onClick={() => { setModalError(''); setDraft(emptyDraft()) }}>
-              <IconLabel icon="fa-solid fa-plus" label="Manueel toevoegen" />
-            </button>
-          </div>
-        </div>
+      <section className="p-section p-ev-wide">
         {renderTable()}
         {visible.length > 0 && visible.length !== regs.length && (
           <p className="p-field-hint">{visible.length} van {regs.length} inschrijvingen getoond. Exporteren neemt enkel de getoonde rijen mee.</p>

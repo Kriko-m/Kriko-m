@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs, TopbarActions, TopbarCrumbs } from '../../_components/ui'
+import { EmptyState, IconLabel, PortaalModal, Tabs, TopbarActions, TopbarCrumbs } from '../../_components/ui'
 import EventDetailsEditor from '../_components/EventDetailsEditor'
 import FormBuilder from '../_components/FormBuilder'
 import RegistrationsPanel from '../_components/RegistrationsPanel'
@@ -121,41 +121,6 @@ export default function EvenementClient({
     guard(() => { setCopyFrom(''); setNewFormOpen(true) })
   }
 
-  /** De link hoort bij één formulier: dat van de open tab, of kiezen als het niet duidelijk is. */
-  async function copyLink(f: EventForm) {
-    try {
-      await navigator.clipboard.writeText(`${siteUrl}/evenementen/${f.slug}`)
-      setToast({ type: 'success', text: f.status === 'concept' ? 'Link gekopieerd. Hij werkt pas als het formulier open staat.' : 'Link gekopieerd.' })
-    } catch {
-      setToast({ type: 'error', text: 'Kopiëren lukte niet.' })
-    }
-  }
-
-  function renderLinkButton() {
-    if (forms.length === 0) return null
-    const linkForm = tab !== 'agenda' && selected ? selected : forms.length === 1 ? forms[0] : null
-    if (linkForm) {
-      return (
-        <button type="button" className="p-btn p-btn--ghost" onClick={() => copyLink(linkForm)} title={`${siteUrl}/evenementen/${linkForm.slug}`}>
-          <IconLabel icon="fa-solid fa-link" label="Link kopiëren" />
-        </button>
-      )
-    }
-    return (
-      <PopoverMenu
-        label="Link kopiëren"
-        buttonClassName="p-btn p-btn--ghost"
-        trigger={<><IconLabel icon="fa-solid fa-link" label="Link kopiëren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
-      >
-        {close => forms.map(f => (
-          <button key={f.id} type="button" role="menuitem" className="p-menu-item" onClick={() => { close(); copyLink(f) }}>
-            <i className="fa-solid fa-file-pen" /> {f.title}
-          </button>
-        ))}
-      </PopoverMenu>
-    )
-  }
-
   const multi = forms.length > 1
   const tabValue = tab !== 'agenda' && selected ? (tab === 'formulier' ? formTab(selected.id) : regsTab(selected.id)) : tab
 
@@ -164,32 +129,19 @@ export default function EvenementClient({
       <TopbarCrumbs crumbs={[{ label: 'Evenementen', href: '/portaal/evenementen' }, { label: event.title }]} />
 
       <TopbarActions>
-        {renderLinkButton()}
-        <PopoverMenu label="Meer acties voor dit evenement" buttonClassName="p-btn p-btn--ghost p-btn--icon">
-          {close => (
-            <>
-            <button
-              type="button"
-              role="menuitem"
-              className="p-menu-item"
-              disabled={Boolean(setupError)}
-              onClick={() => { close(); startNewForm() }}
-            >
-              <i className="fa-solid fa-plus" /> Nieuw formulier
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="p-menu-item p-menu-item--danger"
-              disabled={forms.length > 0}
-              title={forms.length > 0 ? 'Verwijder eerst de formulieren van dit evenement.' : undefined}
-              onClick={() => { close(); setConfirmDelete(true) }}
-            >
-              <i className="fa-solid fa-trash-can" /> Evenement verwijderen
-            </button>
-            </>
-          )}
-        </PopoverMenu>
+        <button type="button" className="p-btn p-btn--primary" disabled={Boolean(setupError)} onClick={startNewForm}>
+          <IconLabel icon="fa-solid fa-plus" label="Nieuw formulier" />
+        </button>
+        <button
+          type="button"
+          className="p-btn p-btn--danger-ghost p-btn--icon"
+          disabled={forms.length > 0}
+          aria-label="Evenement verwijderen"
+          title={forms.length > 0 ? 'Verwijder eerst de formulieren van dit evenement.' : 'Evenement verwijderen'}
+          onClick={() => setConfirmDelete(true)}
+        >
+          <i className="fa-solid fa-trash-can" />
+        </button>
       </TopbarActions>
 
       {setupError && (

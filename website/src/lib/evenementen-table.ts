@@ -3,7 +3,6 @@
 
 import {
   PAID_VIA_LABEL,
-  PAYMENT_CHOICE_LABEL,
   REGISTRATION_STATUS_LABEL,
   isChoice,
   type EventForm,
@@ -114,7 +113,7 @@ export function registrationSheet(form: Pick<EventForm, 'blocks'>, regs: EventRe
     'Mededeling', 'Naam', 'Voornaam', 'E-mail',
     ...(withPeople ? ['Personen'] : []),
     ...cols.map(c => c.label),
-    'Totaal (EUR)', 'Betaalkeuze', 'Status', 'Betaald via',
+    'Totaal (EUR)', 'Status', 'Betaald via',
     'Notitie', 'Ingeschreven op', 'Bron',
   ]
   const rows = regs.map((r): Cell[] => [
@@ -122,7 +121,6 @@ export function registrationSheet(form: Pick<EventForm, 'blocks'>, regs: EventRe
     ...(withPeople ? [r.people] : []),
     ...cols.map(c => cellOf(r, c)),
     r.total,
-    PAYMENT_CHOICE_LABEL[r.payment_choice] ?? r.payment_choice,
     REGISTRATION_STATUS_LABEL[r.status] ?? r.status,
     r.paid_via ? (PAID_VIA_LABEL[r.paid_via] ?? r.paid_via) : '',
     r.note, dateTime(r.created_at), r.source === 'manueel' ? 'Manueel' : 'Online',

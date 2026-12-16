@@ -35,7 +35,8 @@ group's communication channels.
     (not a `+++…+++` structured reference), matched manually in KBC;
   - **cash or Payconiq at pickup** (webshop only, `payment_method = 'cash'`).
   - Evenementen: transfer to the IBAN set per form (in practice `BE28 7370 2296 7320`) with free reference
-    `PREFIX-001` (e.g. `BBQ27-042`), or cash/Payconiq at the kassa on the day.
+    `PREFIX-001` (e.g. `BBQ27-042`). There is **no "pay at the kassa" choice**: only people who forgot to transfer
+    pay at the kassa, and leiding then mark them Betaald.
 
 **Verhuur (see `PLAN_VERHUUR.md`, §7c):** in-house since fase 1–3 (availability, requests, waarborg
 afrekening). Not yet pushed/launched. Don't block this work because older docs said "redirect to Kampas".
@@ -141,7 +142,7 @@ The API guard must match this table; hiding a button in the UI is not enough.
   (components in `portaal/evenementen/_components/`), opening on Agenda-item (the calendar row + banner; old `?tab=info`
   falls back to it). The grey tab bar shows Agenda-item, then per form a pair Formulier + Inschrijvingen (a dashed
   "Formulier maken" tab while there is none). The topbar holds only the breadcrumb (`TopbarCrumbs`) and event-wide
-  actions (link kopiëren, ⋮ Nieuw formulier / Evenement verwijderen); actions of one tab sit on that tab itself.
+  actions (button Nieuw formulier + a trash icon for Evenement verwijderen); actions of one tab sit on that tab itself.
   The Agenda-item tab and the Agenda pop-up (`KalenderActiviteitModal`) render the same fields from
   `portaal/_components/ActiviteitVelden.tsx` (draft, validation, payload): a new calendar field goes there, once. Two texts, kept apart:
   the event `description` is the **short teaser for the kalender** (Agenda-item), the form `intro` is the **long uitleg on
@@ -158,14 +159,17 @@ The API guard must match this table; hiding a button in the UI is not enough.
   chosen amounts to `event_registrations.people` (column `jetons` stays 0). Old `sections`/`fields` are converted on
   read (`legacyToBlocks`) and emptied on save.
   The builder (`FormBuilder.tsx`) starts right under the tabs; the Instellingen card beside the blocks (above them
-  below 1280 px) holds status, voorbeeld, link, deadline, betaling (IBAN field + VZW button) and Formulier verwijderen.
-  The ref prefix locks once the form has been open (or has registrations; also enforced in the API). Paying at the
-  kassa is always possible (`allow_pay_on_site` is forced true). New forms get the vzw IBAN (`VZW_IBAN` in
+  below 1280 px) holds voorbeeld, status + Link kopiëren on one line, deadline, betaling (IBAN field + VZW button,
+  prefix) and Formulier verwijderen. The ref prefix locks once the form has been open (or has registrations; also
+  enforced in the API) and then shows as a greyed-out field. Payment is always a transfer: `payment_choice` is always
+  `overschrijving` and `allow_pay_on_site` is a legacy column (forced true, unused). New forms get the vzw IBAN (`VZW_IBAN` in
   `lib/evenementen.ts`) unless copied.
   A form without prices asks no IBAN/payment. Shared, pure logic in `lib/evenementen.ts`: `buildRegistration(form,
   values, strict)` is the single price/validation rule (public API strict, portaal not); `values` = `{blockId: …}`,
   `valuesOf()` rebuilds them from a registration. Lines (choices with their price) and answers are stored as a
-  snapshot. The public page, the voorbeeld and "Manueel toevoegen" render the same `FormBlockFields`. After
+  snapshot. The public page, the voorbeeld and "Manueel toevoegen" render the same `FormBlockFields`. The public page
+  has two steps: 1. the form ("Verder"), 2. an overzicht (choices, total, "Gelieve €X over te schrijven naar IBAN";
+  Vorige / Inschrijven); only Inschrijven registers, and the reference is shown after that (page + mail). After
   registering, the other open forms of the same event get a button (page + mail).
 - Status `concept` (portaal only) → `open` (public page `/evenementen/<slug>` + Inschrijven button on the kalender
   until `closes_on`) → `gesloten`. No live counters or capacity on the public side. The link of a form that is not
@@ -173,11 +177,13 @@ The API guard must match this table; hiding a button in the UI is not enough.
   past) and "te laat" for gesloten / past `closes_on`; the page then sends only the header, not intro/blocks/IBAN.
 - Public POST `api/evenementen/inschrijven` (honeypot, timing, rate limit `evenementen`) → numbered atomically
   (`next_event_registration_number`), confirmation mail via Resend. Late registrations: "Manueel toevoegen".
-- Inschrijvingen tab: overzicht per vraag (counts, personen; no money totals), one search bar (no status/payment
-  filters), sorting by clicking the column headers (Nr, Naam, Totaal, Betaling, Status; again = reverse); geannuleerd
-  rows always last. The table runs with the page (no inner vertical scroll), zebra rows, a header row per block above
-  its option columns, Nr + Naam sticky on the left, and a horizontal scrollbar that sticks to the bottom of the screen
-  (`portaal/_components/StickyHScroll.tsx`).
+- Inschrijvingen tab: overzicht per vraag (counts, personen; no money totals), then one card holding the toolbar
+  (search, Exporteren, Manueel toevoegen) and the table; from 1024 px that card may be wider than the page (up to the
+  screen edges, `.p-ev-wide`). Sorting by clicking the column headers (Nr, Naam, Totaal, Status; again = reverse);
+  geannuleerd rows always last. Columns: Nr, Naam, answers (a header row per block above its option columns), Totaal,
+  Status (short: "/" = niet betaald, "Betaald"); no payment column. The table runs with the page (no inner vertical
+  scroll), zebra rows, Nr + Naam sticky on the left, and a floating horizontal scrollbar at the bottom of the screen
+  (`portaal/_components/StickyHScroll.tsx`: whoever the user moves leads, positions mapped by ratio).
 - Exports: `.xlsx` from the portaal (`lib/xlsx.ts`, no dependency) and a read-only CSV feed
   `api/evenementen/sheet/<sheet_token>` for Google Sheets `IMPORTDATA`. The token is a secret per form
   (regenerable), never in public pages.

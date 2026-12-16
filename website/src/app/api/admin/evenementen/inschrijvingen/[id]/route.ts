@@ -41,7 +41,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     update.email = email
   }
   if ('note' in body) update.note = str(body.note, LIMITS.note)
-  if ('payment_choice' in body) update.payment_choice = body.payment_choice === 'ter_plaatse' ? 'ter_plaatse' : 'overschrijving'
 
   if ('status' in body) {
     if (!STATUSES.includes(body.status)) return NextResponse.json({ error: 'Ongeldige status.' }, { status: 400 })

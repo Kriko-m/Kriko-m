@@ -1774,30 +1774,43 @@ label.p-btn.is-disabled { opacity: 0.6; pointer-events: none; }
 /* Inschrijvingen */
 
 .p-ev-select { width: auto; max-width: 100%; }
-/* Brede inhoud met een horizontale scrollbalk die onderaan het scherm plakt (StickyHScroll) */
+/* Brede inhoud met een zwevende horizontale scrollbalk onderaan het scherm (StickyHScroll) */
 .p-hscroll { position: relative; min-width: 0; }
-.p-hscroll-box { overflow-x: auto; overflow-y: visible; scrollbar-width: none; }
+.p-hscroll-box { overflow-x: auto; scrollbar-width: none; }
 .p-hscroll-box::-webkit-scrollbar { display: none; }
 .p-hscroll-bar {
-  display: none; position: sticky; bottom: var(--p-bottombar-h); z-index: 3;
-  height: 16px; overflow-x: auto; overflow-y: hidden;
-  background: var(--p-surface-2); border-top: 1px solid var(--p-line);
-  scrollbar-width: auto; scrollbar-color: var(--p-navy-2) var(--p-surface-2);
+  display: none; position: sticky; z-index: 3;
+  bottom: calc(var(--p-bottombar-h) + 14px);
+  width: min(640px, calc(100% - 48px)); margin: 10px auto 12px;
+  height: 18px; overflow-x: auto; overflow-y: hidden;
+  background: rgba(255, 255, 255, 0.96); border: 1px solid var(--p-line); border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(22, 37, 68, 0.18);
+  scrollbar-width: thin; scrollbar-color: var(--p-navy-2) transparent;
 }
 .p-hscroll-bar > div { height: 1px; }
 .p-hscroll.has-overflow .p-hscroll-bar { display: block; }
-.p-hscroll-bar::-webkit-scrollbar { height: 12px; }
-.p-hscroll-bar::-webkit-scrollbar-track { background: var(--p-surface-2); }
-.p-hscroll-bar::-webkit-scrollbar-thumb { background: var(--p-navy-2); border-radius: 6px; border: 2px solid var(--p-surface-2); }
+.p-hscroll-bar::-webkit-scrollbar { height: 16px; }
+.p-hscroll-bar::-webkit-scrollbar-track { background: transparent; }
+.p-hscroll-bar::-webkit-scrollbar-thumb { background: var(--p-navy-2); border-radius: 999px; border: 4px solid transparent; background-clip: padding-box; }
+.p-hscroll-bar::-webkit-scrollbar-thumb:hover { background-color: var(--p-navy); }
 
-/* Inschrijvingentabel: loopt mee met de pagina, rijen om en om getint, Nr en Naam blijven links staan */
+/* Inschrijvingen: zoekbalk, tabel en knoppen in één kaart die breder mag dan de pagina
+   (tot aan de schermranden, met de gewone marge). */
+@media (min-width: 1024px) {
+  .p-ev-wide {
+    align-self: center;
+    width: max(100%, calc(100vw - var(--p-sidebar-w) - 2 * var(--p-gutter) - 16px));
+  }
+}
 .p-ev-table-card { overflow: visible; }
-.p-ev-table-card .p-hscroll-box { border-radius: inherit; }
+.p-ev-table-card .p-ev-regbar { margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--p-line); }
+.p-ev-table-card .p-hscroll-box { border-radius: 0 0 var(--p-r-lg) var(--p-r-lg); }
+.p-ev-table-card .p-hscroll.has-overflow .p-hscroll-box { border-radius: 0; }
 .p-ev-table { width: max-content; min-width: 100%; }
 .p-ev-table th { white-space: nowrap; }
 .p-ev-table td { background: #FFFFFF; }
-.p-ev-table tbody tr:nth-child(even) td { background: #F3F6FA; }
-.p-ev-table tbody tr.is-clickable:hover td { background: #E7EDF6; }
+.p-ev-table tbody tr:nth-child(even) td { background: #F8FAFC; }
+.p-ev-table tbody tr.is-clickable:hover td { background: #EDF1F7; }
 .p-ev-stick1, .p-ev-stick2 { position: sticky; z-index: 1; }
 .p-ev-stick1 { left: 0; width: 96px; min-width: 96px; max-width: 96px; }
 .p-ev-stick2 { left: 96px; box-shadow: inset -1px 0 0 var(--p-line); }
@@ -1811,6 +1824,10 @@ th.p-ev-stick1, th.p-ev-stick2 { z-index: 2; }
   text-transform: none !important; letter-spacing: 0 !important; font-size: 0.76rem !important; vertical-align: bottom;
 }
 .p-ev-anshead { max-width: 200px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.p-ev-st { font-size: 0.84rem; font-weight: 600; }
+.p-ev-st--paid { color: var(--p-success); }
+.p-ev-st--open { color: var(--p-muted); font-weight: 500; }
+.p-ev-st--cancel { color: var(--p-muted); }
 .p-ev-table .is-groupstart { border-left: 1px solid var(--p-line); }
 /* Inschrijvingen: zoekbalk in het midden, acties rechts; sorteren via de kolomkoppen */
 .p-ev-regbar { display: grid; grid-template-columns: 1fr minmax(240px, 440px) 1fr; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -2262,6 +2279,8 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 .p-evf-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .p-evf-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .p-evf-status-row .p-evf-status { padding-left: 8px; padding-right: 10px; border: 1px solid var(--p-line); }
+.p-evf-status-row { justify-content: space-between; }
+.p-evf-settings .p-input:disabled { background: #EEF1F5; color: var(--p-muted); border-color: var(--p-line); cursor: not-allowed; }
 .p-evf-iban-row { display: flex; align-items: center; gap: 6px; }
 .p-evf-iban-row .p-input { flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
 .p-evf-iban-row .p-btn { flex: none; align-self: stretch; }

@@ -53,7 +53,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       : existing.closes_on,
     ref_prefix: 'ref_prefix' in body ? str(body.ref_prefix, 10).toUpperCase() : existing.ref_prefix,
     bank_iban: 'bank_iban' in body ? str(body.bank_iban, 40).toUpperCase() : existing.bank_iban,
-    // Betalen aan de kassa kan altijd.
+    // Oude kolom: er is geen keuze meer, betalen gaat via overschrijving.
     allow_pay_on_site: true,
     blocks: 'blocks' in body ? sanitizeBlocks(body.blocks) : existing.blocks,
   }

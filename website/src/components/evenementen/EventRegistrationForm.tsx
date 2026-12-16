@@ -14,7 +14,6 @@ import {
   isValidEmail,
   type EventForm,
   type FormValues,
-  type PaymentChoice,
   type RegistrationLine,
 } from '@/lib/evenementen'
 
@@ -22,7 +21,6 @@ interface Result {
   reference: string
   total: number
   lines: RegistrationLine[]
-  payment_choice: PaymentChoice
   bank_iban: string
   bank_holder: string
   mail_sent: boolean
@@ -63,7 +61,8 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
   const [voornaam, setVoornaam] = useState('')
   const [naam, setNaam] = useState('')
   const [email, setEmail] = useState('')
-  const [payment, setPayment] = useState<PaymentChoice>('overschrijving')
+  /** Stap 1: het formulier invullen. Stap 2: overzicht en betaalgegevens, dan pas inschrijven. */
+  const [step, setStep] = useState<'formulier' | 'overzicht'>('formulier')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<Result | null>(null)
@@ -71,7 +70,8 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
 
   const priced = formHasPrices(form)
   const summary = useMemo(() => buildRegistration(form, values, false), [form, values])
-  const lines = summary.ok ? summary.value.lines.filter(l => l.price > 0) : []
+  const lines = summary.ok ? summary.value.lines : []
+  const answers = summary.ok ? summary.value.answers.filter(a => a.value.trim()) : []
   const total = summary.ok ? summary.value.total : 0
 
   function setValue(blockId: string, value: unknown) {
@@ -79,17 +79,32 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
     setValues(v => ({ ...v, [blockId]: value }))
   }
 
+  function scrollTop() {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  /** Stap 1 → 2: eerst alles nakijken, dan het overzicht tonen. */
+  function toOverview(): boolean {
+    const check = buildRegistration(form, values, true)
+    if (!check.ok) { setError(check.error); return false }
+    if (!voornaam.trim() || !naam.trim()) { setError('Vul je voornaam en naam in.'); return false }
+    if (!isValidEmail(email.trim())) { setError('Vul een geldig e-mailadres in, zodat we je een bevestiging kunnen sturen.'); return false }
+    setError('')
+    setStep('overzicht')
+    scrollTop()
+    return true
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError('')
+    if (step === 'formulier') { toOverview(); return }
     if (preview) {
-      setError('Dit is een voorbeeld: versturen kan hier niet.')
+      setError('Dit is een voorbeeld: inschrijven kan hier niet.')
       return
     }
     const check = buildRegistration(form, values, true)
-    if (!check.ok) { setError(check.error); return }
-    if (!voornaam.trim() || !naam.trim()) { setError('Vul je voornaam en naam in.'); return }
-    if (!isValidEmail(email.trim())) { setError('Vul een geldig e-mailadres in, zodat we je een bevestiging kunnen sturen.'); return }
+    if (!check.ok) { setError(check.error); setStep('formulier'); return }
 
     const fd = new FormData(e.currentTarget)
     setSending(true)
@@ -101,7 +116,6 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
           slug: form.slug,
           voornaam, naam, email,
           values,
-          payment_choice: payment,
           kriko_hp_verify: fd.get('kriko_hp_verify'),
           _sec_token: loadedAt,
         }),
@@ -112,7 +126,7 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
         return
       }
       setResult(data as Result)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      scrollTop()
     } catch {
       setError('Geen verbinding. Controleer je internet en probeer opnieuw.')
     } finally {
@@ -179,7 +193,6 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
 
   /* ── Bevestiging ─────────────────────────────────────────────────── */
   if (result) {
-    const onSite = result.payment_choice === 'ter_plaatse'
     return (
       <div className="ev-form ev-gf">
         {renderBanner()}
@@ -202,19 +215,13 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
             <div className="ev-sum-total"><span>Totaal</span><strong>{formatPrice(result.total)}</strong></div>
           )}
 
-          {result.total > 0 && (onSite ? (
-            <div className="ev-pay ev-pay--site">
-              <strong>Betalen aan de kassa</strong>
-              <p>Je betaalt {formatPrice(result.total)} bij aankomst (cash of Payconiq). Toch liever vooraf overschrijven? Dat kan met de gegevens hieronder.</p>
-              <PayDetails iban={result.bank_iban} holder={result.bank_holder} total={result.total} reference={result.reference} />
-            </div>
-          ) : (
+          {result.total > 0 && (
             <div className="ev-pay">
-              <strong>Betalen via overschrijving</strong>
+              <strong>Gelieve {formatPrice(result.total)} over te schrijven</strong>
               <PayDetails iban={result.bank_iban} holder={result.bank_holder} total={result.total} reference={result.reference} />
-              <p className="ev-pay-note">Vermeld zeker de mededeling. Niet betaald voor het evenement? Dan betaal je gewoon aan de kassa.</p>
+              <p className="ev-pay-note">Vermeld zeker de mededeling, zo weten we dat het jouw betaling is.</p>
             </div>
-          ))}
+          )}
 
           {afterBlocks(form.blocks).filter(b => b.title.trim() || b.description.trim()).map(b => (
             <div key={b.id} className="ev-done-extra">
@@ -268,13 +275,56 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
     )
   }
 
-  /* ── Formulier ───────────────────────────────────────────────────── */
+  /* ── Stap 2: overzicht ───────────────────────────────────────────── */
+  function renderOverview() {
+    return (
+      <section className="ev-card ev-gf-sum ev-review" aria-label="Overzicht van je inschrijving">
+        <div className="ev-steps" aria-hidden="true"><span>1. Formulier</span><span className="is-on">2. Overzicht</span></div>
+        <h2 className="ev-review-title">Kijk je inschrijving na</h2>
+        <dl className="ev-review-who">
+          <dt>Naam</dt><dd>{voornaam} {naam}</dd>
+          <dt>E-mail</dt><dd>{email}</dd>
+          {answers.map(a => <FragmentRow key={a.id} label={a.label} value={a.value} />)}
+        </dl>
+        {lines.length > 0 && (
+          <ul className="ev-sum-lines">
+            {lines.map(l => (
+              <li key={`${l.section_id}-${l.item_id}`}><span>{l.quantity}&times; {l.name}</span><span>{l.price > 0 ? formatPrice(l.price * l.quantity) : ''}</span></li>
+            ))}
+          </ul>
+        )}
+        {priced && (
+          <>
+            <div className="ev-sum-total"><span>Totaal</span><strong>{formatPrice(total)}</strong></div>
+            {total > 0 && (
+              <div className="ev-pay">
+                <strong>Gelieve {formatPrice(total)} over te schrijven</strong>
+                <p>naar <span className="ev-mono">{form.bank_iban}</span>. De mededeling (je inschrijvingsnummer) krijg je meteen na het inschrijven, ook per mail.</p>
+              </div>
+            )}
+          </>
+        )}
+
+        {error && <p className="ev-error" role="alert"><i className="fa-solid fa-circle-exclamation" /> {error}</p>}
+
+        <div className="ev-review-actions">
+          <button type="button" className="ev-btn ev-btn--ghost" onClick={() => { setError(''); setStep('formulier'); scrollTop() }}>
+            <i className="fa-solid fa-arrow-left" aria-hidden="true" /> Vorige
+          </button>
+          <button type="submit" className="ev-submit" disabled={sending}>
+            {sending ? <><i className="fa-solid fa-spinner fa-spin" /> Bezig…</> : <><i className="fa-solid fa-check" /> Inschrijven</>}
+          </button>
+        </div>
+        <p className="ev-deadline">Pas na &lsquo;Inschrijven&rsquo; is je inschrijving bevestigd.</p>
+      </section>
+    )
+  }
+
+  /* ── Stap 1: formulier ───────────────────────────────────────────── */
   return (
     <form className="ev-form ev-gf" onSubmit={handleSubmit} noValidate>
       {renderBanner()}
-      {renderHead(true)}
-
-      <FormBlockFields blocks={form.blocks} values={values} onChange={setValue} renderGegevens={renderGegevens} />
+      {renderHead(step === 'formulier')}
 
       {/* Honeypot tegen bots */}
       <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, overflow: 'hidden', opacity: 0, pointerEvents: 'none' }}>
@@ -282,42 +332,33 @@ export default function EventRegistrationForm({ form, event, isOpen, closedReaso
         <input type="text" id={`hp-${form.id}`} name="kriko_hp_verify" tabIndex={-1} autoComplete="off" data-lpignore="true" data-1p-ignore="true" />
       </div>
 
-      <section className="ev-card ev-gf-sum" aria-label="Versturen">
-        {priced && (
-          <>
-            {lines.length > 0 && (
-              <ul className="ev-sum-lines">
-                {lines.map(l => (
-                  <li key={`${l.section_id}-${l.item_id}`}><span>{l.quantity}&times; {l.name}</span><span>{formatPrice(l.price * l.quantity)}</span></li>
-                ))}
-              </ul>
+      {step === 'overzicht' ? renderOverview() : (
+        <>
+          <FormBlockFields blocks={form.blocks} values={values} onChange={setValue} renderGegevens={renderGegevens} />
+
+          <section className="ev-card ev-gf-sum" aria-label="Verder">
+            {priced && (
+              <div className="ev-sum-total">
+                <span>Totaal</span>
+                <strong>{formatPrice(total)}</strong>
+              </div>
             )}
-            <div className="ev-sum-total">
-              <span>Totaal</span>
-              <strong>{formatPrice(total)}</strong>
-            </div>
-            <div className="ev-paychoice" role="radiogroup" aria-label="Betalen">
-              <label className={`ev-opt${payment === 'overschrijving' ? ' is-on' : ''}`}>
-                <input type="radio" name="payment" checked={payment === 'overschrijving'} onChange={() => setPayment('overschrijving')} />
-                <span className="ev-opt-label">Vooraf overschrijven</span>
-              </label>
-              <label className={`ev-opt${payment === 'ter_plaatse' ? ' is-on' : ''}`}>
-                <input type="radio" name="payment" checked={payment === 'ter_plaatse'} onChange={() => setPayment('ter_plaatse')} />
-                <span className="ev-opt-label">Aan de kassa <small>cash of Payconiq</small></span>
-              </label>
-            </div>
-          </>
-        )}
 
-        {error && <p className="ev-error" role="alert"><i className="fa-solid fa-circle-exclamation" /> {error}</p>}
+            {error && <p className="ev-error" role="alert"><i className="fa-solid fa-circle-exclamation" /> {error}</p>}
 
-        <button type="submit" className="ev-submit" disabled={sending}>
-          {sending ? <><i className="fa-solid fa-spinner fa-spin" /> Bezig…</> : <><i className="fa-solid fa-check" /> Inschrijven</>}
-        </button>
-        {form.closes_on && <p className="ev-deadline">Inschrijven kan tot en met {formatDayLong(form.closes_on)}.</p>}
-      </section>
+            <button type="submit" className="ev-submit">
+              Verder <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+            </button>
+            {form.closes_on && <p className="ev-deadline">Inschrijven kan tot en met {formatDayLong(form.closes_on)}.</p>}
+          </section>
+        </>
+      )}
     </form>
   )
+}
+
+function FragmentRow({ label, value }: { label: string; value: string }) {
+  return <><dt>{label}</dt><dd>{value}</dd></>
 }
 
 function PayDetails({ iban, holder, total, reference }: { iban: string; holder: string; total: number; reference: string }) {

@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
     const reg = await insertRegistration(form, {
       voornaam, naam, email,
       built: built.value,
-      payment_choice: body.payment_choice === 'overschrijving' ? 'overschrijving' : 'ter_plaatse',
+      payment_choice: 'overschrijving',
       status,
       paid_via: paidVia,
       note: str(body.note, LIMITS.note),
