@@ -165,6 +165,8 @@ The API guard must match this table; hiding a button in the UI is not enough.
   until `closes_on`) → `gesloten`. No live counters or capacity on the public side.
 - Public POST `api/evenementen/inschrijven` (honeypot, timing, rate limit `evenementen`) → numbered atomically
   (`next_event_registration_number`), confirmation mail via Resend. Late registrations: "Manueel toevoegen".
+- Inschrijvingen tab: one search bar (no status/payment filters), sorting by clicking the column headers (Nr, Naam,
+  Jetons, Totaal, Betaling, Status; again = reverse); geannuleerd rows always last.
 - Exports: `.xlsx` from the portaal (`lib/xlsx.ts`, no dependency) and a read-only CSV feed
   `api/evenementen/sheet/<sheet_token>` for Google Sheets `IMPORTDATA`. The token is a secret per form
   (regenerable), never in public pages.

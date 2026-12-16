@@ -3,7 +3,7 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import ConfirmDialog from '../../_components/ConfirmDialog'
 import PortaalToast, { type ToastState } from '../../_components/PortaalToast'
-import { EmptyState, IconLabel, PopoverMenu, PortaalModal, Tabs } from '../../_components/ui'
+import { EmptyState, IconLabel, PopoverMenu, PortaalModal } from '../../_components/ui'
 import { formatPrice } from '@/lib/utils'
 import { downloadXlsx } from '@/lib/xlsx'
 import FormBlockFields from '@/components/evenementen/FormBlockFields'
@@ -31,9 +31,10 @@ interface Props {
   siteUrl: string
 }
 
-type StatusFilter = 'alle' | RegistrationStatus
-type PayFilter = 'alle' | PaymentChoice
-type SortKey = 'naam' | 'nummer' | 'nieuwste'
+/** Sorteren via de kolomkoppen; nog eens klikken draait de volgorde om. */
+type SortKey = 'nummer' | 'naam' | 'jetons' | 'totaal' | 'betaling' | 'status'
+type SortDir = 'asc' | 'desc'
+const STATUS_ORDER: Record<RegistrationStatus, number> = { open: 0, betaald: 1, geannuleerd: 2 }
 
 interface Draft {
   id: string | null
@@ -74,9 +75,7 @@ function normalize(s: string) {
 export default function RegistrationsPanel({ form, initialRegistrations, initialSheetToken, siteUrl }: Props) {
   const [regs, setRegs] = useState(initialRegistrations)
   const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('alle')
-  const [payFilter, setPayFilter] = useState<PayFilter>('alle')
-  const [sort, setSort] = useState<SortKey>('naam')
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'naam', dir: 'asc' })
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const [modalError, setModalError] = useState('')
@@ -118,27 +117,35 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     return []
   }), [form, stats, active])
 
-  /* ── Filteren en sorteren ────────────────────────────────────────── */
+  /* ── Zoeken en sorteren ──────────────────────────────────────────── */
   const visible = useMemo(() => {
     const q = normalize(query.trim())
     const list = regs.filter(r => {
-      if (statusFilter !== 'alle' && r.status !== statusFilter) return false
-      if (payFilter !== 'alle' && r.payment_choice !== payFilter) return false
       if (!q) return true
       const hay = normalize([r.voornaam, r.naam, r.email, r.reference, r.note, ...r.answers.map(a => a.value)].join(' '))
       return q.split(/\s+/).every(part => hay.includes(part))
     })
-    if (sort === 'naam') return [...list].sort(byName)
-    if (sort === 'nieuwste') return [...list].sort((a, b) => b.number - a.number)
-    return [...list].sort((a, b) => a.number - b.number)
-  }, [regs, query, statusFilter, payFilter, sort])
+    const compare = (a: EventRegistration, b: EventRegistration): number => {
+      switch (sort.key) {
+        case 'nummer': return a.number - b.number
+        case 'jetons': return a.jetons - b.jetons
+        case 'totaal': return a.total - b.total
+        case 'betaling': return PAYMENT_CHOICE_LABEL[a.payment_choice].localeCompare(PAYMENT_CHOICE_LABEL[b.payment_choice], 'nl')
+        case 'status': return STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
+        default: return byName(a, b)
+      }
+    }
+    const sign = sort.dir === 'asc' ? 1 : -1
+    // Geannuleerde inschrijvingen altijd onderaan, wat de sortering ook is.
+    return [...list].sort((a, b) =>
+      Number(a.status === 'geannuleerd') - Number(b.status === 'geannuleerd')
+      || sign * compare(a, b)
+      || a.number - b.number)
+  }, [regs, query, sort])
 
-  const statusCounts = useMemo(() => ({
-    alle: regs.length,
-    open: regs.filter(r => r.status === 'open').length,
-    betaald: regs.filter(r => r.status === 'betaald').length,
-    geannuleerd: regs.filter(r => r.status === 'geannuleerd').length,
-  }), [regs])
+  function toggleSort(key: SortKey) {
+    setSort(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
+  }
 
   /* ── Acties ──────────────────────────────────────────────────────── */
   function replace(reg: EventRegistration) {
@@ -303,12 +310,24 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
     )
   }
 
+  function renderSortHead(key: SortKey, label: string, className?: string) {
+    const on = sort.key === key
+    return (
+      <th className={className} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+        <button type="button" className={`p-ev-sort${on ? ' is-active' : ''}`} onClick={() => toggleSort(key)}>
+          {label}
+          <i className={`fa-solid ${on ? (sort.dir === 'asc' ? 'fa-arrow-up' : 'fa-arrow-down') : 'fa-sort'}`} aria-hidden="true" />
+        </button>
+      </th>
+    )
+  }
+
   function renderTable() {
     if (regs.length === 0) {
       return <EmptyState icon="fa-solid fa-inbox" title="Nog geen inschrijvingen" text={form.status === 'open' ? 'Zodra iemand inschrijft, verschijnt die hier.' : 'Zet het formulier op Open om inschrijvingen te ontvangen.'} />
     }
     if (visible.length === 0) {
-      return <EmptyState icon="fa-solid fa-magnifying-glass" title="Niets gevonden" text="Pas je zoekterm of filters aan." />
+      return <EmptyState icon="fa-solid fa-magnifying-glass" title="Niets gevonden" text="Pas je zoekterm aan." />
     }
     return (
       <div className="p-card p-card--flush">
@@ -316,13 +335,13 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
           <table className="p-table p-ev-table">
             <thead>
               <tr>
-                <th>Nr</th>
-                <th>Naam</th>
+                {renderSortHead('nummer', 'Nr')}
+                {renderSortHead('naam', 'Naam')}
                 {columns.map(c => <th key={c.key} className={c.kind === 'qty' ? 'is-center' : undefined} title={c.label}>{c.label}</th>)}
-                {anyJetons && <th className="is-num">Jetons</th>}
-                {priced && <th className="is-num">Totaal</th>}
-                {priced && <th>Betaling</th>}
-                <th>Status</th>
+                {anyJetons && renderSortHead('jetons', 'Jetons', 'is-num')}
+                {priced && renderSortHead('totaal', 'Totaal', 'is-num')}
+                {priced && renderSortHead('betaling', 'Betaling')}
+                {renderSortHead('status', 'Status')}
                 <th aria-label="Notitie" />
               </tr>
             </thead>
@@ -457,57 +476,32 @@ export default function RegistrationsPanel({ form, initialRegistrations, initial
       {renderSummary()}
 
       <section className="p-section">
-        <div className="p-toolbar p-evd-pagebar">
-          <div className="p-search">
+        <div className="p-ev-regbar">
+          <div className="p-search p-ev-regbar-search">
             <i className="fa-solid fa-magnifying-glass" />
             <input className="p-input" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Zoek op naam, mededeling, e-mail…" aria-label="Zoeken" />
           </div>
-          <Tabs<StatusFilter>
-            value={statusFilter}
-            onChange={setStatusFilter}
-            label="Status"
-            tabs={priced ? [
-              { id: 'alle', label: 'Alle', count: statusCounts.alle },
-              { id: 'open', label: 'Niet betaald', count: statusCounts.open },
-              { id: 'betaald', label: 'Betaald', count: statusCounts.betaald },
-              { id: 'geannuleerd', label: 'Geannuleerd', count: statusCounts.geannuleerd },
-            ] : [
-              { id: 'alle', label: 'Alle', count: statusCounts.alle },
-              { id: 'geannuleerd', label: 'Geannuleerd', count: statusCounts.geannuleerd },
-            ]}
-          />
-          {priced && form.allow_pay_on_site && (
-            <select className="p-input p-ev-select" value={payFilter} onChange={e => setPayFilter(e.target.value as PayFilter)} aria-label="Betaalkeuze">
-              <option value="alle">Alle betaalkeuzes</option>
-              <option value="overschrijving">Overschrijving</option>
-              <option value="ter_plaatse">Aan de kassa</option>
-            </select>
-          )}
-          <select className="p-input p-ev-select" value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="Sorteren">
-            <option value="naam">Op naam</option>
-            <option value="nummer">Op nummer</option>
-            <option value="nieuwste">Nieuwste eerst</option>
-          </select>
-          <span className="p-toolbar-spacer" />
-          <PopoverMenu
-            label="Exporteren"
-            buttonClassName="p-btn p-btn--ghost"
-            trigger={<><IconLabel icon="fa-solid fa-file-export" label="Exporteren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
-          >
-            {close => (
-              <>
-                <button type="button" role="menuitem" className="p-menu-item" disabled={visible.length === 0} onClick={() => { close(); exportXlsx() }}>
-                  <i className="fa-solid fa-file-excel" /> Excel-bestand{visible.length !== regs.length ? ` (${visible.length} getoonde rijen)` : ''}
-                </button>
-                <button type="button" role="menuitem" className="p-menu-item" disabled={!sheetToken} onClick={() => { close(); setSheetOpen(true) }}>
-                  <i className="fa-brands fa-google-drive" /> Live Google Sheet…
-                </button>
-              </>
-            )}
-          </PopoverMenu>
-          <button type="button" className="p-btn p-btn--primary" onClick={() => { setModalError(''); setDraft(emptyDraft()) }}>
-            <IconLabel icon="fa-solid fa-plus" label="Manueel toevoegen" />
-          </button>
+          <div className="p-ev-regbar-actions">
+            <PopoverMenu
+              label="Exporteren"
+              buttonClassName="p-btn p-btn--ghost"
+              trigger={<><IconLabel icon="fa-solid fa-file-export" label="Exporteren" /> <i className="fa-solid fa-chevron-down p-btn-caret" aria-hidden="true" /></>}
+            >
+              {close => (
+                <>
+                  <button type="button" role="menuitem" className="p-menu-item" disabled={visible.length === 0} onClick={() => { close(); exportXlsx() }}>
+                    <i className="fa-solid fa-file-excel" /> Excel-bestand{visible.length !== regs.length ? ` (${visible.length} getoonde rijen)` : ''}
+                  </button>
+                  <button type="button" role="menuitem" className="p-menu-item" disabled={!sheetToken} onClick={() => { close(); setSheetOpen(true) }}>
+                    <i className="fa-brands fa-google-drive" /> Live Google Sheet…
+                  </button>
+                </>
+              )}
+            </PopoverMenu>
+            <button type="button" className="p-btn p-btn--primary" onClick={() => { setModalError(''); setDraft(emptyDraft()) }}>
+              <IconLabel icon="fa-solid fa-plus" label="Manueel toevoegen" />
+            </button>
+          </div>
         </div>
         {renderTable()}
         {visible.length > 0 && visible.length !== regs.length && (
