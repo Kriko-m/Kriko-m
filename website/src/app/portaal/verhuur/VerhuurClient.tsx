@@ -48,6 +48,8 @@ function editablePart(s: RentalSettings): RentalEditableSettings {
 export default function VerhuurClient({ initialRequests, initialOpenNights, initialSettings, initialTab, siteUrl, setupError }: Props) {
   const router = useRouter()
   const [tab, setTab] = useState<VerhuurTab>(initialTab)
+  // Vanuit de kalender: welke aanvraag meteen open moet in Aanvragen of Verhuringen.
+  const [openRequestId, setOpenRequestId] = useState<string | null>(null)
   const [requests, setRequests] = useState<RentalRequest[]>(initialRequests)
 
   // Na router.refresh() komt er een verse lijst van de server: neem ze over. Patroon "state uit props".
@@ -356,7 +358,7 @@ export default function VerhuurClient({ initialRequests, initialOpenNights, init
       <Tabs
         label="Verhuur"
         value={tab}
-        onChange={setTab}
+        onChange={t => { setOpenRequestId(null); setTab(t) }}
         tabs={[
           { id: 'aanvragen', label: 'Aanvragen', icon: 'fa-solid fa-inbox', count: newRequests || undefined },
           { id: 'verhuringen', label: 'Verhuringen', icon: 'fa-solid fa-house-flag', count: rentalTodo || undefined },
@@ -369,6 +371,7 @@ export default function VerhuurClient({ initialRequests, initialOpenNights, init
         <AanvragenPanel
           key={tab}
           view={tab}
+          initialOpenId={openRequestId}
           requests={requests}
           egwRates={saved.egw_rates}
           bankIban={saved.bank_iban}
@@ -386,7 +389,7 @@ export default function VerhuurClient({ initialRequests, initialOpenNights, init
           today={today}
           onOpenNights={setOpenNights}
           onRequestCreated={onRequestCreated}
-          onShowRequests={() => setTab('aanvragen')}
+          onOpenRequest={r => { setOpenRequestId(r.id); setTab(r.status === 'nieuw' ? 'aanvragen' : 'verhuringen') }}
           onToast={setToast}
         />
       )}

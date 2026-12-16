@@ -34,7 +34,8 @@ interface Props {
   today: string
   onOpenNights: (nights: string[]) => void
   onRequestCreated: (request: RentalRequest) => void
-  onShowRequests: () => void
+  /** Open een aanvraag of verhuur in zijn eigen tabblad (pop-up met de details). */
+  onOpenRequest: (request: RentalRequest) => void
   onToast: (toast: ToastState) => void
 }
 
@@ -77,17 +78,17 @@ const monthOf = (date: string) => date.slice(0, 7)
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export default function KalenderPanel({ openNights, requests, today, onOpenNights, onRequestCreated, onShowRequests, onToast }: Props) {
+export default function KalenderPanel({ openNights, requests, today, onOpenNights, onRequestCreated, onOpenRequest, onToast }: Props) {
   const [month, setMonth] = useState(monthOf(today))
   const [anchor, setAnchor] = useState<string | null>(null)
   const [focus, setFocus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [reeks, setReeks] = useState<ReeksDraft | null>(null)
   const [boeking, setBoeking] = useState<BoekingDraft | null>(null)
+  // Klik op één nacht met een verhuur: pop-upje met die verhuur.
+  const [peek, setPeek] = useState<RentalRequest | null>(null)
   const dragging = useRef(false)
   const lastPointer = useRef<string>('mouse')
-  // Geselecteerd met aanraken of toetsenbord: dan tonen we de tip "tik een tweede dag".
-  const [tapMode, setTapMode] = useState(false)
 
   // Slepen stopt overal waar je de muis loslaat, ook naast de kalender.
   useEffect(() => {
@@ -98,6 +99,20 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
       window.removeEventListener('pointerup', stop)
       window.removeEventListener('pointercancel', stop)
     }
+  }, [])
+
+  // Klik naast de kalender (op een lege plek) wist de selectie. Knoppen, velden, de actiebalk
+  // en pop-ups tellen niet mee: die gebruiken de selectie net.
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null
+      if (!t || !t.closest) return
+      if (t.closest('button, a, input, select, textarea, label, [role="dialog"], .p-modal-overlay, .vhk-cal, .vhk-bar')) return
+      setAnchor(null)
+      setFocus(null)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
   }, [])
 
   const openSet = useMemo(() => new Set(openNights), [openNights])
@@ -138,7 +153,6 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
     lastPointer.current = e.pointerType
     if (e.pointerType !== 'mouse' || e.button !== 0 || day < today) return
     e.preventDefault()
-    setTapMode(false)
     if (e.shiftKey && anchor) {
       setFocus(day)
     } else {
@@ -152,9 +166,25 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
     if (dragging.current && day >= today) setFocus(day)
   }
 
+  /** Muisklik zonder slepen op één nacht met een verhuur: toon die verhuur. */
+  function clickDay(e: React.MouseEvent, day: string) {
+    if (lastPointer.current !== 'mouse') { tapDay(day); return }
+    const held = heldBy.get(day)
+    if (held && !e.shiftKey && anchor === day && focus === day) {
+      clearSelection()
+      setPeek(held)
+    }
+  }
+
   function tapDay(day: string) {
     if (day < today) return
-    setTapMode(true)
+    // Een nieuwe selectie die op een verhuur begint: toon die verhuur in plaats van te selecteren.
+    const held = heldBy.get(day)
+    if (held && !(anchor && anchor === focus)) {
+      clearSelection()
+      setPeek(held)
+      return
+    }
     if (anchor && anchor === focus && anchor !== day) {
       setFocus(day)
     } else if (anchor === day && focus === day) {
@@ -251,14 +281,13 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
 
   // ── Weergave ────────────────────────────────────────────────────────────
 
-  const grid = monthGrid(month)
-  const monthNights = grid.filter(d => monthOf(d) === month && d >= today)
-  const monthOpen = monthNights.filter(d => statusOf(d) === 'vrij').length
+  const months = [month, shiftMonth(month, 1)]
 
-  function renderCell(day: string) {
+  function renderCell(day: string, inMonth: string) {
+    // Dagen van de vorige/volgende maand blijven leeg: ze staan al in de andere maand.
+    if (monthOf(day) !== inMonth) return <div key={day} className="vhk-cell is-out" aria-hidden="true" />
     const status = statusOf(day)
     const past = day < today
-    const out = monthOf(day) !== month
     const held = heldBy.get(day)
     // Naam van de groep op de eerste nacht van het verblijf en op elke maandag (nieuwe rij).
     const showName = held && (held.arrival === day || weekdayOf(day) === 1)
@@ -266,7 +295,6 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
       'vhk-cell',
       `is-${status}`,
       past && 'is-past',
-      out && 'is-out',
       day === today && 'is-today',
       selected.has(day) && 'is-selected',
     ].filter(Boolean).join(' ')
@@ -283,7 +311,7 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
         tabIndex={past ? -1 : 0}
         onPointerDown={e => onCellPointerDown(e, day)}
         onPointerEnter={() => onCellPointerEnter(day)}
-        onClick={() => { if (lastPointer.current !== 'mouse') tapDay(day) }}
+        onClick={e => clickDay(e, day)}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tapDay(day) } }}
       >
         <span className="vhk-daynum">{Number(day.slice(8))}</span>
@@ -300,43 +328,52 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
     if (!selection.length) return null
     const counts = { dicht: 0, vrij: 0, in_optie: 0, bezet: 0 } as Record<NightStatus, number>
     for (const n of selection) counts[statusOf(n)]++
-    const held = [...new Set(selection.map(n => heldBy.get(n)).filter((r): r is RentalRequest => !!r))]
-    const first = selection[0]
-    const last = selection[selection.length - 1]
+    const hasHeld = counts.in_optie + counts.bezet > 0
+    const summary = `${formatPeriod(selection[0], addDays(selection[selection.length - 1], 1))}, ${nightsLabel(selection.length)}`
     return (
-      <div className="p-card vhk-bar" role="region" aria-label="Selectie">
-        <div className="vhk-bar-text">
-          <strong>{formatPeriod(first, addDays(last, 1))} · {nightsLabel(selection.length)}</strong>
-          <span className="p-muted">
-            {[
-              counts.dicht && `${counts.dicht} dicht`,
-              counts.vrij && `${counts.vrij} open`,
-              held.length && held.map(r => `${r.group_name} (${REQUEST_STATUS_LABEL[r.status].toLowerCase()})`).join(', '),
-            ].filter(Boolean).join(' · ')}
-            {tapMode && selection.length === 1 && ' · Tik een tweede dag aan om tot daar te selecteren.'}
-          </span>
-        </div>
-        <div className="p-row vhk-bar-actions">
-          <button type="button" className="p-btn p-btn--primary p-btn--sm" disabled={busy || counts.dicht === 0} onClick={() => setSelection(true)}>
-            <i className="fa-solid fa-lock-open" /> Openzetten
-          </button>
-          <button type="button" className="p-btn p-btn--secondary p-btn--sm" disabled={busy || counts.vrij === 0} onClick={() => setSelection(false)}>
-            <i className="fa-solid fa-lock" /> Sluiten
-          </button>
-          {held.length > 0 ? (
-            <button type="button" className="p-btn p-btn--ghost p-btn--sm" onClick={onShowRequests}>
-              <i className="fa-solid fa-inbox" /> Naar aanvragen
-            </button>
-          ) : (
-            <button type="button" className="p-btn p-btn--ghost p-btn--sm" disabled={busy} onClick={startBoeking}>
-              <i className="fa-solid fa-calendar-plus" /> Boeking toevoegen
-            </button>
-          )}
-          <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" aria-label="Selectie wissen" title="Selectie wissen" onClick={clearSelection}>
-            <i className="fa-solid fa-xmark" />
-          </button>
-        </div>
+      <div className="p-card vhk-bar" role="region" aria-label={`Selectie: ${summary}`} title={summary}>
+        <button type="button" className="p-btn p-btn--primary p-btn--sm" disabled={busy || counts.dicht === 0} onClick={() => setSelection(true)}>
+          <i className="fa-solid fa-lock-open" /> Openzetten
+        </button>
+        <button type="button" className="p-btn p-btn--secondary p-btn--sm" disabled={busy || counts.vrij === 0} onClick={() => setSelection(false)}>
+          <i className="fa-solid fa-lock" /> Sluiten
+        </button>
+        <button type="button" className="p-btn p-btn--ghost p-btn--sm" disabled={busy || hasHeld} onClick={startBoeking} title={hasHeld ? 'Er loopt al een verhuur in deze selectie.' : undefined}>
+          <i className="fa-solid fa-calendar-plus" /> Boeking toevoegen
+        </button>
+        <button type="button" className="p-btn p-btn--ghost p-btn--icon p-btn--sm" aria-label="Selectie wissen" title="Selectie wissen" onClick={clearSelection}>
+          <i className="fa-solid fa-xmark" />
+        </button>
       </div>
+    )
+  }
+
+  function renderPeek() {
+    if (!peek) return null
+    const r = peek
+    const people = r.members + r.leaders
+    return (
+      <PortaalModal
+        size="sm"
+        title={r.group_name}
+        onClose={() => setPeek(null)}
+        footer={
+          <>
+            <span className="p-modal-foot-spacer" />
+            <button type="button" className="p-btn p-btn--ghost" onClick={() => setPeek(null)}>Sluiten</button>
+            <button type="button" className="p-btn p-btn--primary" onClick={() => { setPeek(null); onOpenRequest(r) }}>
+              {r.status === 'nieuw' ? 'Open aanvraag' : 'Open verhuur'}
+            </button>
+          </>
+        }
+      >
+        <dl className="vhk-peek">
+          <div><dt>Verblijf</dt><dd>{formatPeriod(r.arrival, r.departure)} · {nightsLabel(nightsBetween(r.arrival, r.departure))}</dd></div>
+          <div><dt>Status</dt><dd>{REQUEST_STATUS_LABEL[r.status]}{r.manual && ' (manueel)'}</dd></div>
+          <div><dt>Nummer</dt><dd>{r.reference}</dd></div>
+          {people > 0 && <div><dt>Groep</dt><dd>{r.members} leden + {r.leaders} leiding</dd></div>}
+        </dl>
+      </PortaalModal>
     )
   }
 
@@ -518,10 +555,10 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
         </button>
       </TopbarActions>
 
-      <section className="p-card p-card--flush vhk-month">
+      <section className="p-card p-card--flush vhk-cal">
         <div className="p-cal-head">
           <div className="p-cal-head-nav">
-            <h2 className="p-cal-head-title"><i className="fa-regular fa-calendar-days" aria-hidden="true" />{capitalize(formatMonth(`${month}-01`))}</h2>
+            <h2 className="p-cal-head-title"><i className="fa-regular fa-calendar-days" aria-hidden="true" />Nachten</h2>
             <div className="p-row">
               <button type="button" className="p-btn p-btn--secondary p-btn--sm p-btn--icon" onClick={() => setMonth(m => shiftMonth(m, -1))} aria-label="Vorige maand">
                 <i className="fa-solid fa-chevron-left" />
@@ -533,11 +570,18 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
             </div>
           </div>
         </div>
-        <div className="p-cal-weekdays" aria-hidden="true">
-          {DAG_LETTERS.map(d => <div key={d}>{d}</div>)}
-        </div>
-        <div className="vhk-grid" role="grid" aria-label={`Nachten in ${formatMonth(`${month}-01`)}`}>
-          {grid.map(renderCell)}
+        <div className="vhk-months">
+          {months.map(m => (
+            <div key={m} className="vhk-month">
+              <h3 className="vhk-month-title">{capitalize(formatMonth(`${m}-01`))}</h3>
+              <div className="p-cal-weekdays" aria-hidden="true">
+                {DAG_LETTERS.map(d => <div key={d}>{d}</div>)}
+              </div>
+              <div className="vhk-grid" role="grid" aria-label={`Nachten in ${formatMonth(`${m}-01`)}`}>
+                {monthGrid(m).map(day => renderCell(day, m))}
+              </div>
+            </div>
+          ))}
         </div>
         <div className="vhk-foot">
           <ul className="vhk-legend" aria-label="Legende">
@@ -545,16 +589,11 @@ export default function KalenderPanel({ openNights, requests, today, onOpenNight
               <li key={s}><span className={`vhk-swatch is-${s}`} aria-hidden="true" />{STATUS_LABEL[s]}</li>
             ))}
           </ul>
-          <span className="p-muted">{monthOpen} van {monthNights.length} komende nachten open deze maand</span>
         </div>
       </section>
 
-      <p className="p-muted vhk-help">
-        Klik een dag of sleep over meerdere dagen en kies <strong>Openzetten</strong> of <strong>Sluiten</strong>. Shift-klik breidt
-        je selectie uit, ook naar een andere maand. Elke dag staat voor de nacht die dan begint.
-      </p>
-
       {renderSelectionBar()}
+      {renderPeek()}
       {renderReeksModal()}
       {renderBoekingModal()}
     </>

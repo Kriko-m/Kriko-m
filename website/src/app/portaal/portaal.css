@@ -1911,7 +1911,16 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 
 /* Kalender: elke dag = de nacht die dan begint. Dicht = rood, open = groen,
    in optie = oranje, bezet = navy. Slepen selecteert, dus geen tekstselectie. */
-.vhk-month { margin-bottom: 12px; }
+/* Twee maanden naast elkaar in een kaart (onder elkaar op smalle schermen). */
+.vhk-cal { margin-bottom: 12px; }
+.vhk-months { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.vhk-month { min-width: 0; }
+.vhk-month + .vhk-month { border-left: 4px solid var(--p-surface-2); }
+.vhk-month-title { margin: 0; padding: 10px 14px; font-size: 0.95rem; font-weight: 800; color: var(--p-navy); background: #FFFFFF; border-bottom: 1px solid var(--p-line); }
+@media (max-width: 1100px) {
+  .vhk-months { grid-template-columns: minmax(0, 1fr); }
+  .vhk-month + .vhk-month { border-left: none; border-top: 4px solid var(--p-surface-2); }
+}
 .vhk-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -1920,7 +1929,7 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 }
 .vhk-cell {
   position: relative;
-  height: 84px;
+  height: 104px;
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -1941,7 +1950,8 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 .vhk-cell.is-bezet { --vhk-bg: #DCE3F0; --vhk-bar: var(--p-navy-2); }
 .vhk-cell:hover { filter: brightness(0.97); }
 .vhk-cell:focus-visible { outline: 2px solid var(--p-navy); outline-offset: -2px; }
-.vhk-cell.is-out { opacity: 0.55; }
+.vhk-cell.is-out { background: #FFFFFF; box-shadow: none; cursor: default; }
+.vhk-cell.is-out:hover { filter: none; }
 .vhk-cell.is-past { cursor: default; opacity: 0.45; filter: grayscale(0.6); }
 .vhk-cell.is-past:hover { filter: grayscale(0.6); }
 .vhk-cell.is-selected { box-shadow: inset 0 0 0 3px var(--p-navy), inset 0 -4px 0 var(--vhk-bar); }
@@ -1994,19 +2004,23 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 .vhk-swatch.is-vrij { --vhk-bg: #E3F4E8; --vhk-bar: var(--p-success); }
 .vhk-swatch.is-in_optie { --vhk-bg: #FDEBD3; --vhk-bar: #E07B1A; }
 .vhk-swatch.is-bezet { --vhk-bg: #DCE3F0; --vhk-bar: var(--p-navy-2); }
-.vhk-help { margin: 0 0 16px; font-size: 0.85rem; }
+.vhk-peek { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.vhk-peek > div { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 8px; font-size: 0.9rem; }
+.vhk-peek dt { color: var(--p-muted); }
+.vhk-peek dd { margin: 0; font-weight: 600; }
 
 /* Selectie: balk onderaan het scherm met de acties. */
 .vhk-bar {
+  align-self: flex-end;
   position: sticky;
   bottom: calc(var(--p-bottombar-h) + 12px);
   z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  padding: 12px 16px;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 10px 12px;
   border: 1px solid var(--p-navy-2);
   box-shadow: 0 8px 24px rgba(22, 37, 68, 0.18);
 }
@@ -2017,7 +2031,7 @@ th.is-num .p-ev-sort { flex-direction: row-reverse; }
 .vhk-days .p-chip { min-width: 44px; justify-content: center; }
 .vhk-presets { gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 @media (max-width: 767px) {
-  .vhk-cell { height: 64px; padding: 4px; }
+  .vhk-cell { height: 72px; padding: 4px; }
   .vhk-daynum { width: 22px; height: 22px; font-size: 0.78rem; }
   .vhk-name, .vhk-state { font-size: 0.66rem; }
   .vhk-state { display: none; }

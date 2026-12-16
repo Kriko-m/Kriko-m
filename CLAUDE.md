@@ -208,8 +208,10 @@ The API guard must match this table; hiding a button in the UI is not enough.
   Aanvragen / Verhuringen / Kalender / Tarieven en info, `?tab=`). Aanvragen = only `nieuw` (plus a folded archive
   geweigerd/ingetrokken); Verhuringen = goedgekeurd → bevestigd: "Af te handelen" (stay over, not afgehandeld) on top,
   then the coming ones per month, afgehandeld in a folded archive. A row opens one detail pop-up (`AanvragenPanel.tsx`,
-  `view` prop) with the status actions top-right. Kalender (`KalenderPanel.tsx`): month grid per night, click or
-  drag (shift-click extends) → Openzetten / Sluiten / Boeking toevoegen; "Reeks" opens or closes from/to + weekdays. Writes: `api/admin/verhuur/nachten`, `api/admin/verhuur/aanvragen[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
+  `view` prop) with the status actions top-right. Kalender (`KalenderPanel.tsx`): two months side by side, one cell per night, click or
+  drag (shift-click extends) → a bar with only buttons: Openzetten / Sluiten / Boeking toevoegen; clicking an empty spot
+  beside the calendar clears the selection; a single click on a night held by a request opens a small pop-up with
+  "Open aanvraag/verhuur" (opens its detail in Aanvragen or Verhuringen); "Reeks" opens or closes from/to + weekdays. Writes: `api/admin/verhuur/nachten`, `api/admin/verhuur/aanvragen[/id]` and `api/admin/verhuur/instellingen` (`requireVerhuur()`), always
   `revalidateTag('verhuur', { expire: 0 })`. Public writes: `api/verhuur/aanvragen` (honeypot, timing, rate limit
   `verhuur`), `api/verhuur/aanvraag/[token]` (intrekken), `api/verhuur/volgen` (rate limit `verhuurVolgen`).
 - Public `/verhuur` (Kampas-style): banner, then a photo carousel left (`components/verhuur/VerhuurCarousel.tsx`,

@@ -28,6 +28,8 @@ import {
 interface Props {
   /** Aanvragen = enkel nieuwe; Verhuringen = goedgekeurd tot afgehandeld. */
   view: 'aanvragen' | 'verhuringen'
+  /** Meteen open bij het laden (klik op een verhuur in de kalender). */
+  initialOpenId?: string | null
   requests: RentalRequest[]
   egwRates: EgwRate[]
   bankIban: string
@@ -126,7 +128,7 @@ function closeMessage(r: RentalRequest, kind: CloseKind, siteUrl: string): strin
 
 const numText = (n: number | null) => (n === null ? '' : String(n).replace('.', ','))
 
-export default function AanvragenPanel({ view, requests, egwRates, bankIban, contractDays, siteUrl, today, onChange, onToast }: Props) {
+export default function AanvragenPanel({ view, initialOpenId = null, requests, egwRates, bankIban, contractDays, siteUrl, today, onChange, onToast }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [settling, setSettling] = useState<SettleDraft | null>(null)
   const years = [...new Set(requests.filter(r => ['bevestigd', 'afgehandeld'].includes(r.status)).map(r => r.arrival.slice(0, 4)))].sort().reverse()
@@ -134,7 +136,7 @@ export default function AanvragenPanel({ view, requests, egwRates, bankIban, con
   const [closing, setClosing] = useState<CloseDraft | null>(null)
   const [deleting, setDeleting] = useState<RentalRequest | null>(null)
   const [notes, setNotes] = useState<Record<string, string>>({})
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(initialOpenId)
 
   // Aanvragen: nieuw (eerstvolgende verblijf eerst) + archief geweigerd/ingetrokken.
   const inbox = requests.filter(r => r.status === 'nieuw').sort(byArrival)
