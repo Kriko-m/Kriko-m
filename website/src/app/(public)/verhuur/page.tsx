@@ -7,6 +7,7 @@ import PrijsRekenhulp from '@/components/verhuur/PrijsRekenhulp'
 import VerhuurBoeking from '@/components/verhuur/VerhuurBoeking'
 import VerhuurCarousel from '@/components/verhuur/VerhuurCarousel'
 import VerhuurTabs from '@/components/verhuur/VerhuurTabs'
+import { BUURT } from '@/components/verhuur/verhuurTeksten'
 import './verhuur.css'
 import { getPublicVerhuur } from '@/lib/verhuur-db'
 import { todayInBrussels } from '@/lib/evenementen'
@@ -34,14 +35,6 @@ const SPECS = [
   { id: 'sanitair', icon: 'fa-shower', title: 'Sanitair', text: 'Recent vernieuwd sanitair blok met 3 toiletten en 3 douches.' },
   { id: 'speelterrein', icon: 'fa-tree', title: 'Speelterrein', text: '3.500 m² omheind terrein met een verhard deel, een groot grasveld en schaduw onder de bomen.' },
   { id: 'afspraken', icon: 'fa-shield-halved', title: 'Voor wie', text: 'Enkel voor jeugdbewegingen (scouts, chiro, KSA, KLJ, ...). Geen fuiven en geen studentenverenigingen.' },
-]
-
-// Eerste versie, na te kijken door de groepsleiding (Live bewerken).
-const BUURT = [
-  { id: 'bereikbaarheid', icon: 'fa-train', title: 'Bereikbaarheid', text: 'Station Sint-Niklaas heeft rechtstreekse treinen uit Antwerpen en Gent. Van daar kom je met de bus of de fiets tot aan het lokaal.' },
-  { id: 'winkels', icon: 'fa-basket-shopping', title: 'Winkels', text: 'Supermarkten, bakkers en andere winkels vind je in Sint-Niklaas, op korte afstand met de fiets of de auto.' },
-  { id: 'natuur', icon: 'fa-person-hiking', title: 'Spelen en wandelen', text: 'Op het eigen terrein is plaats genoeg. Voor een tocht of een groot spel kan je ook naar recreatiedomein De Ster in Sint-Niklaas.' },
-  { id: 'gezondheid', icon: 'fa-kit-medical', title: 'Gezondheid', text: 'Noodgevallen: 112. Huisarts van wacht: 1733. Apotheek van wacht: 0903 99 000 of apotheek.be. Ziekenhuis: AZ Nikolaas in Sint-Niklaas.' },
 ]
 
 const FAQ = [

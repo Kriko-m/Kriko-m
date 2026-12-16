@@ -190,7 +190,9 @@ The API guard must match this table; hiding a button in the UI is not enough.
   `niet_open`, `niet_vrij`, `te_kort`, `data_ongeldig`), change status only through `rental_request_set_status()`.
   `manual = true`: a booking entered in the portaal (`POST api/admin/verhuur/aanvragen`, e.g. via Kampas): no open
   nights or minimum needed, no mails. `status_token` = secret link to the
-  public status page `/verhuur/aanvraag/<token>`; never list it in the portaal or other pages.
+  public huurder page `/verhuur/aanvraag/<token>` (stepper Ontvangen → … → Afgerekend, "wat nu", betalen with IBAN +
+  reference, afrekening, verblijf + `.ics` via `api/verhuur/aanvraag/<token>/ics`, vertrek-checklist, buurt, contact;
+  shared texts in `components/verhuur/verhuurTeksten.ts`); never list the token in the portaal or other pages.
 - Afrekening (on `rental_requests`): `meter_readings` (snapshot of the EGW rate + begin/end reading),
   `extra_costs`, `deposit_settled`, `settlement_sent_at`. `computeSettlement()` in `lib/verhuur.ts` is the single
   rule: waarborg − EGW − kosten = terug (+) / nog te betalen (−). PDF: `lib/verhuur-pdf.ts`; GET/POST
